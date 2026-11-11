@@ -1094,6 +1094,14 @@ def first_request(root: Path, model: str, runner: "Runner | None" = DETECTED) ->
     return build_request("", (), render_snapshot(take(root)), model=model, runner=found, questions_left=True)
 
 
+def first_requests(root: Path, model: str, runners: "tuple[Runner | None, ...]") -> list[dict[str, Any]]:
+    """`first_request` for each of `runners`, over one walk of the folder:
+    the guide prices the description before the test command is chosen, so
+    it says the largest."""
+    snapshot_text = render_snapshot(take(Path(root)))
+    return [build_request("", (), snapshot_text, model=model, runner=runner, questions_left=True) for runner in runners]
+
+
 def run(
     root: Path,
     *,

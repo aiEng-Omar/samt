@@ -2852,15 +2852,25 @@ COUNT_HINTS = "↑↓ count lines  enter open or close  pgup pgdn scroll  ← me
 """In a conversation's lines once it ended with count lines (`Transcript`)."""
 
 
-def fitted(parts: Sequence[str], width: int | None) -> str:
+QUIT_KEY = "ctrl+q quit"
+"""The one part of a hints row `fitted` never drops (item 5c of
+the plan: at 80 columns `ctrl+q` fell off seven
+panes, the one way out from anywhere)."""
+
+
+def fitted(parts: Sequence[str], width: int | None, keep: str = QUIT_KEY) -> str:
     """`parts` joined two spaces apart, the last ones dropped while they do
     not fit `width` -- one row, always (item 15 of
     the plan: at 120 columns the hints wrapped to two
     rows, and at 80 the later keys were cut). The first part stays whatever
-    the width; None keeps them all."""
+    the width, and so does `keep`, in its place, so the parts before it drop
+    in their turn; None keeps them all."""
     kept = list(parts)
-    while width is not None and len(kept) > 1 and len("  ".join(kept)) > width:
-        kept.pop()
+    while width is not None and len("  ".join(kept)) > width:
+        droppable = [at for at in range(1, len(kept)) if kept[at] != keep]
+        if not droppable:
+            break
+        kept.pop(droppable[-1])
     return "  ".join(kept)
 
 
@@ -5048,10 +5058,15 @@ class WatchApp(App[None]):
 
     def _agents_stored(self, at: str) -> None:
         """On the loop: the run on the Agents pane stored its result at `at`
-        (`ran_shown` compares the newest stored result's with it)."""
+        (`ran_shown` compares the newest stored result's with it). Drawn at
+        once: the instant can arrive after the look that follows has drawn
+        the pane, and then nothing else draws it again until a key does (item
+        5a of the plan: the result vanished until
+        `ctrl+c`'s full render brought it back)."""
         talked = self.session.talks.get("agents")
         if talked is not None:
             talked.stored_at = at
+            self._render()
 
     def action_write_next(self) -> None:
         """Enter on the Next pane's row: `samt next`'s body as its conversation, with
@@ -5855,7 +5870,12 @@ class WatchApp(App[None]):
         agents = session.talking == "agents"
         ran = ran_shown(session)
         self.query_one("#pane-agents").set_class(agents, "-talking")
-        self.query_one("#pane-agents").set_class(ran, "-ran")
+        agents_pane = self.query_one("#pane-agents")
+        if agents_pane.has_class("-ran") != ran:
+            agents_pane.set_class(ran, "-ran")
+            # The row beneath the run is displayed only from here: its height
+            # is counted again once the layout has moved, as the ask row's is.
+            self.call_after_refresh(self._render_talks)
         self.query_one("#pane-agents").set_class(
             not agents and not ran and talk_shown(session, "agents") is not None, "-both"
         )

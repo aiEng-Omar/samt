@@ -6275,6 +6275,61 @@ async def test_the_agents_from_their_pane_are_the_command_s_screen_and_store_wha
     ]
 
 
+def on_screen(app, line: str) -> bool:
+    """Is `line` in the pane as drawn, wherever the pane broke it? The
+    frame's rows right of the sidebar, joined, spaces collapsed."""
+    rows = [row.split("│", 1)[-1] for row in frame(app)[0].splitlines()]
+    return " ".join(line.split()) in " ".join(" ".join(rows).split())
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("order", ["stored first", "stored after the end", "stored after the look"])
+async def test_the_agents_result_stays_on_screen_at_80_by_24_whatever_order_its_events_arrive_in(
+    tmp_path: Path, monkeypatch, agents_keyed, order
+):
+    """Item 5a of the plan: the result of a run on
+    the Agents pane vanished once the run ended, and `ctrl+c` -- one full
+    render -- brought it back. Three events end a run: the result stored
+    (`_agents_stored`, from the worker), the conversation's end
+    (`_talk_done`) and the look that follows (`Session.on_look_done`). In
+    each order, the result's last line is on screen with no key pressed."""
+    root, _, _ = sample_project(tmp_path)
+    agents_client(monkeypatch)
+    app, calls, _ = make_app(root, typed_timeout=5)
+    held: list[str] = []
+    if order != "stored first":
+        # The worker's instant held back, and delivered on the loop later.
+        monkeypatch.setattr(app, "_stored_from_thread", held.append)
+    if order == "stored after the end":
+        ended = app._talk_done
+
+        def talk_done(code):
+            said = ended(code)
+            for at in held:
+                app._agents_stored(at)
+            return said
+
+        monkeypatch.setattr(app, "_talk_done", talk_done)
+    async with app.run_test(size=(80, 24)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await run_agents_row(app, pilot)
+        await answer_setup(app, pilot, ["y"], screen="agents")
+        talked = app.session.talks["agents"]
+        assert talked.code == 0
+        await reached(app, pilot, lambda: app.session.findings != ())
+        if order == "stored after the look":
+            await settle(app, pilot, lambda: finished(app, Tier.LOOK) >= 2)
+            for at in held:
+                app._agents_stored(at)
+        await reached(app, pilot, lambda: samt.watch.ran_shown(app.session))
+        await settle(app, pilot, lambda: True)
+        last = next(line for line in reversed(talked.lines) if line.strip())
+        # The run keeps the pane: the stored section is not drawn above it,
+        # and the transcript ends on the result's last line.
+        assert not app.query_one("#agents-scroll").display and not app.query_one("#title-agents").display
+        assert on_screen(app, last), frame(app)[0]
+
+
 @pytest.mark.anyio
 @pytest.mark.parametrize("answer", ["", None, "n"])
 async def test_enter_alone_escape_or_no_at_the_agents_question_spends_nothing(planted: Path, monkeypatch, agents_keyed, answer):
@@ -8397,14 +8452,14 @@ async def test_the_check_s_notes_have_a_block_on_the_report_tab_and_the_status_l
 
 HINTS_KEPT = {
     80: {
-        "home": "↑↓ move  enter open  ← menu  shift+c check (1 model call)  / ask",
-        "report": "↑↓ move  enter fold/unfold  ← menu  shift+c check (1 model call)  / ask",
-        "agents": "↑↓ move  enter start  ← menu  shift+c check (1 model call)  / ask",
+        "home": "↑↓ move  enter open  ← menu  shift+c check (1 model call)  ctrl+q quit",
+        "report": "↑↓ move  enter fold/unfold  ← menu  ctrl+q quit",
+        "agents": "↑↓ move  enter start  ← menu  shift+c check (1 model call)  ctrl+q quit",
         "answering": "type the answer  enter answers  esc no answer (never a yes)  ctrl+q quit",
     },
     100: {
         "home": "↑↓ move  enter open  ← menu  shift+c check (1 model call)  / ask  ctrl+q quit",
-        "report": "↑↓ move  enter fold/unfold  ← menu  shift+c check (1 model call)  / ask",
+        "report": "↑↓ move  enter fold/unfold  ← menu  shift+c check (1 model call)  ctrl+q quit",
         "agents": "↑↓ move  enter start  ← menu  shift+c check (1 model call)  / ask  ctrl+q quit",
         "answering": "type the answer  enter answers  esc no answer (never a yes)  ctrl+q quit",
     },
@@ -8417,7 +8472,8 @@ HINTS_KEPT = {
 }
 """What the hints keep at 80, 100 and 120 columns (item 15): one row, the
 pane's own keys first, then the check, the chat, the quit and the look, the
-last that does not fit dropped first."""
+last that does not fit dropped first -- but the quit, which stays whatever
+the width (item 5c of the plan)."""
 
 
 @pytest.mark.parametrize("columns", [80, 100, 120])
@@ -8432,11 +8488,29 @@ def test_the_hints_are_one_row_at_every_width_and_keep_their_parts_in_order_of_n
         if screen in ("phases", "files", "history", "settings"):
             continue
         for flags in ({}, {"menu": True}, {"answering": True}, {"working": True}, {"quitting": True}, {"counting": True}):
-            drawn = hints(showing(s, screen), width=width, **flags)
-            full = hints(showing(s, screen), **flags)
-            # One row, and a beginning of the whole: only the end is dropped.
-            assert len(drawn) <= width and full.startswith(drawn), (columns, screen, flags, drawn)
+            for price in (samt.watch.MODEL_CALL, samt.watch.NO_MODEL_CALL):
+                shown_here = showing(s, screen)
+                shown_here.model_needed = None if price == samt.watch.MODEL_CALL else False
+                assert samt.watch.run_price(shown_here) == price
+                drawn = hints(shown_here, width=width, **flags).split("  ")
+                full = hints(shown_here, **flags).split("  ")
+                # One row; the quit kept wherever the whole has it (item 5c),
+                # and of the rest only the end is dropped.
+                assert len("  ".join(drawn)) <= width, (columns, screen, flags, drawn)
+                if samt.watch.QUIT_KEY in full:
+                    assert samt.watch.QUIT_KEY in drawn, (columns, screen, flags, price, drawn)
+                rest = [part for part in full if part != samt.watch.QUIT_KEY]
+                assert [part for part in drawn if part != samt.watch.QUIT_KEY] == rest[: len(drawn) - (samt.watch.QUIT_KEY in drawn)]
     assert samt.watch.fitted(["a long first part"], 3) == "a long first part"  # the first always stays
+    assert samt.watch.fitted(["first", "second", "ctrl+q quit", "third"], 20) == "first  ctrl+q quit"
+    # Home after the guide, and every screen of the guide, keep it too.
+    assert samt.watch.QUIT_KEY in samt.watch.fitted(samt.watch.FRESH_HOME_HINTS.split("  "), width)
+    guide = session(pane="guide")
+    for keys in (samt.cli.WELCOME_KEYS, samt.cli.KEY_KEYS, samt.cli.KEPT_KEYS, samt.cli.GOAL_KEYS,
+                 samt.cli.RUNNER_KEYS, samt.cli.READY_KEYS, samt.cli.DRAFT_KEYS):
+        guide.talks["guide"] = samt.watch.Talked("samt", hint=keys)
+        drawn = hints(guide, width=width)
+        assert len(drawn) <= width and drawn.endswith(samt.watch.GUIDE_QUIT), (columns, keys, drawn)
 
 
 @pytest.mark.anyio

@@ -18,8 +18,13 @@ becoming a second judge or a quiet spender:
   other: it judges nothing, and it spends only on the description's typed
   yes, priced before the call. Each screen replaces the last (`Talk.page`),
   says its own keys (`Talk.hint`, `ctrl+q quit` always kept), and a choice
-  is rows with a mark that ↑↓ move (`Talk.pick`); Escape goes back one
-  screen. *Not now* opens Home with *Set up this folder* as its first row,
+  is rows with a mark that ↑↓ move (`Talk.pick`), its question line saying
+  what Enter does (`cli.PICK_ENTER`), never a question that reads as if
+  something must be typed (the walkthrough of 2026-11-10); Escape goes back
+  one screen. Where no test command is found, it is chosen on a screen of
+  its own after the description, which says what a test command is for and
+  marks the one a language the description names; the description's price
+  covers the largest first call any of them makes. *Not now* opens Home with *Set up this folder* as its first row,
   which opens the guide again. Once the guide sets the folder up, Home says
   what to do next until the first check: the coding agent to start, the
   first message to send it (`notes.FIRST_MESSAGE`), the check; `ctrl+c`
@@ -292,7 +297,11 @@ becoming a second judge or a quiet spender:
   `samt agents` in this window ended and the newest stored result is that
   run's (`ran_shown`, by the instant the body hands back), the run keeps
   the pane and the stored section is not drawn above it; when the stored
-  result is another run's, both are shown (item 8). The window's finding
+  result is another run's, both are shown (item 8). The run's instant is
+  drawn the moment it arrives (`_agents_stored`), and the layout is counted
+  again once the row under the run is displayed: arriving after the look
+  that follows, it was drawn by nothing until a key, and the result
+  vanished (item 5a of the plan). The window's finding
   lines put the concern on its own line (`findings.shown_lines`);
   `findings.finding_lines`, which `samt next`'s writer is shown, stays byte
   for byte. No pane names a command typed in a terminal for what the
@@ -314,7 +323,9 @@ becoming a second judge or a quiet spender:
   and where (item 12). The hints are one row, always (item 15): the pane's
   own keys, then `shift+c` with its price, `/ ask`, `ctrl+q quit`, `ctrl+l
   look again`, the last that does not fit the width dropped first
-  (`watch.fitted`); the pane letters are the sidebar's to show, and `←
+  (`watch.fitted`) but `ctrl+q quit`, which is never dropped (`QUIT_KEY`,
+  item 5c of the plan: at 80 columns it fell off
+  seven panes); the pane letters are the sidebar's to show, and `←
   menu` says how back to it. With no goal file the hints offer no check
   and no look, and `shift+c` starts nothing and says `no goal yet: Home
   starts one` (item 13). Every scrollbar is a thin line in the secondary

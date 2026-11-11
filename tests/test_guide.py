@@ -200,8 +200,9 @@ def test_a_key_typed_is_stored_and_the_model_is_said_not_asked(tmp_path: Path, u
 
 
 def test_an_empty_description_writes_the_scaffold_and_nothing_else(tmp_path: Path, keyed, no_git):
-    # Set up; the tests row (Enter takes uv run pytest); an empty description; n.
-    run(tmp_path, ["", "", "", "n"], window=True, home=True)
+    # Set up; an empty description (no test command asked); n.
+    scripted = run(tmp_path, ["", "", "n"], window=True, home=True)
+    assert samt.cli.TESTS_TITLE_WORDS not in "\n".join(scripted.lines)
     assert (tmp_path / FINAL_RESULT).is_file()
     assert sorted(path.name for path in tmp_path.iterdir()) == [FINAL_RESULT]
 
@@ -223,12 +224,67 @@ def test_the_description_is_the_drafts_yes_and_the_review_writes_the_goal(tmp_pa
     from test_draft import drafted
 
     use_client(monkeypatch, ScriptedClient(drafted()))
-    # Set up; uv run pytest; the description; the review's y; n at the last screen.
-    scripted = run(tmp_path, ["", "", "a todo app", "y", "n"], window=True, home=True)
+    # Set up; the description; uv run pytest; the review's y; n at the last screen.
+    scripted = run(tmp_path, ["", "a todo app", "", "y", "n"], window=True, home=True)
     assert "Drafted by" in (tmp_path / FINAL_RESULT).read_text(encoding="utf-8")
     goal = next(shown for shown in scripted.screens() if any("What you are building" in line for line in shown) and any(line.startswith("  Cost:") for line in shown))
     for label in screen.LABELS:
         assert any(line.startswith(f"  {label}:") for line in goal), label
+
+
+@pytest.mark.parametrize(
+    ("description", "marked"),
+    [("a Python CLI that keeps notes", "uv run pytest"), ("a small Rust tool", "cargo test"), ("a todo app", "uv run pytest")],
+)
+def test_the_test_command_is_asked_after_the_description_with_the_row_its_language_marks(
+    tmp_path: Path, monkeypatch, keyed, no_git, description, marked
+):
+    """The walkthrough of 2026-11-10: the test command was asked before the
+    description, under "What you are building", and a new user may not know
+    what `uv run pytest` is. Now the description comes first; the tests
+    screen after it says what a test command is for, each row says what it
+    is for, the one marked is the language the description names, and the
+    command chosen is the one the draft is told."""
+    from test_draft import drafted
+
+    client = ScriptedClient(drafted())
+    use_client(monkeypatch, client)
+    # Set up; the description; Enter takes the row marked; the review's no; then the end.
+    scripted = run(tmp_path, ["", description, "", "n"], window=True, home=True)
+    screens = scripted.screens()
+    goal_at = next(at for at, shown in enumerate(screens) if any("What you are building" in line for line in shown))
+    tests_at = next(at for at, shown in enumerate(screens) if any(samt.cli.TESTS_TITLE_WORDS in line for line in shown))
+    assert goal_at < tests_at
+    assert not any(line.startswith(("▸ ", "  uv run pytest")) for line in screens[goal_at])
+    assert samt.cli.NO_TEST_NEXT in flat(screens[goal_at])
+    tests = screens[tests_at]
+    assert "A test command runs your project's tests." in flat(tests)
+    rows = [line[2:] for line in tests if line[:2] in ("▸ ", "  ") and line[2:].split("  ")[0].strip() in {samt.cli.runner_words(argv) for argv in CHOSEN}]
+    assert [row.split("  ")[0].strip() for row in rows] == [samt.cli.runner_words(argv) for argv in CHOSEN]
+    assert "Python, with uv" in rows[0] and "Rust" in rows[3]
+    assert [line for line in tests if line.startswith("▸ ")][0][2:].startswith(marked)
+    for line in tests:
+        assert len(line) <= 80 and not screen.banned(line), line
+    [call] = client.calls
+    assert f"This project's test command is {marked} " in call["messages"][0]["content"] or marked in str(call)
+
+
+def test_a_choice_in_the_window_says_what_enter_does_and_at_a_terminal_asks_for_a_number(tmp_path: Path, keyed):
+    own_goal(tmp_path)
+    window = run(tmp_path, ["2"], window=True, home=True)
+    assert window.asked == [f"{samt.cli.PICK_ENTER} "]
+    assert GUIDE_CHOICE not in "\n".join(window.lines)
+    terminal = run(tmp_path, ["2"])
+    assert terminal.asked == [f"{GUIDE_CHOICE} Enter is 1; or a number: "]
+
+
+def test_the_description_is_priced_on_the_largest_first_call_any_test_command_makes(tmp_path: Path, monkeypatch):
+    from samt import draft
+
+    runners = tuple(chosen_runner(argv) for argv in CHOSEN)
+    requests = draft.first_requests(tmp_path, "some/model", runners)
+    assert requests == [draft.first_request(tmp_path, "some/model", each) for each in runners]
+    assert len({samt.cli.request_tokens(each) for each in requests}) > 1
 
 
 # --- the last screen --------------------------------------------------------------
@@ -290,8 +346,8 @@ def test_quitting_after_the_review_starts_again_at_the_last_screen(tmp_path: Pat
     from test_draft import drafted
 
     use_client(monkeypatch, ScriptedClient(drafted()))
-    # Set up, the runner, the description, the review's y; then end of input.
-    run(tmp_path, ["", "", "a todo app", "y"], window=True, home=True)
+    # Set up, the description, the runner, the review's y; then end of input.
+    run(tmp_path, ["", "a todo app", "", "y"], window=True, home=True)
     scripted = run(tmp_path, ["", "n"], window=True, home=True)
     titles = [line for line in scripted.lines if line.startswith("Step ")]
     assert titles == ["Step 1 of 1 · Ready to go"]
@@ -412,12 +468,13 @@ async def test_the_window_walks_a_new_folder_from_the_welcome_to_home(tmp_path: 
         await reached(app, pilot, asking("key stored in"))
         await _shot(app, "2-key-stored", size)
         await _enter(pilot)
-        await reached(app, pilot, asking("Which test command?"))
-        await _shot(app, "3-tests", size)
-        await _enter(pilot)
         await reached(app, pilot, asking("Cost:"))
         await _shot(app, "3-describe", size)
         app.focused.value = "a todo app"
+        await _enter(pilot)
+        await reached(app, pilot, asking("A test command runs your project's tests."))
+        assert talked.asking.strip() == samt.cli.PICK_ENTER
+        await _shot(app, "3-tests", size)
         await _enter(pilot)
         await reached(app, pilot, asking("Write this to FINAL_RESULT.md?"))
         await _shot(app, "3b-review", size)

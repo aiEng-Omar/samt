@@ -129,6 +129,7 @@ without gaining a say in what Samt runs.
 
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -2410,6 +2411,12 @@ def _tell(line: str, *, say: Callable[..., None] = print) -> None:
 # --- a command's questions and lines: the terminal's, or a pane's ------------------
 
 
+PICK_ENTER = "Enter chooses the one marked ▸"
+"""A choice's question line in the window, whatever the question at a
+terminal is: the rows move with ↑↓, and "Your choice?" under them read as if
+something had to be typed (the walkthrough of 2026-11-10)."""
+
+
 @dataclass(frozen=True)
 class Talk:
     """Where a command's questions are read and its lines printed (step 4 of
@@ -2473,7 +2480,9 @@ class Talk:
                 self.say(line)
         while True:
             if self.pick is not None:
-                answer = self.pick(question, rows, default)
+                # Rows moved with the arrows: the line says what Enter does,
+                # never a question that reads as if something must be typed.
+                answer = self.pick(PICK_ENTER, rows, default)
             else:
                 answer = self.ask(f"{question} Enter is {default + 1}; or a number: ")
             answer = answer.strip()
@@ -3724,14 +3733,61 @@ GOAL_PROSE = (
     "the draft before writing anything. For example: a command-line expense tracker; money in "
     "whole cents; it never touches the network."
 )
-NO_TEST_YET = "none found here; the goal will quote"
-NO_TEST_HERE = "none found here: choose the command the goal will quote"
+NO_TEST_NEXT = "none found here; you choose one after the description"
 TEST_QUESTION = "Which test command?"
+GOAL_TITLE_WORDS = "What you are building"
+TESTS_TITLE_WORDS = "Your tests"
+DRAFTED_TITLE_WORDS = "Your goal, drafted"
+TESTS_PROSE = (
+    "A test command runs your project's tests. With one, a line of the goal can say "
+    "that a test passes, and samt runs it to check the line; without one, samt checks "
+    "only that the code declares each thing, not that it works."
+)
+TESTS_CHOOSE = (
+    "Choose the one this project will use; your coding agent sets it up. "
+    "Not sure? The one marked fits what you described, and none yet is fine too."
+)
+"""The tests screen, after the description (the walkthrough of 2026-11-10:
+asked before it, under "What you are building", a new user did not know
+what `uv run pytest` was)."""
+RUNNER_FOR: dict[tuple[str, ...] | None, str] = {
+    init_module.CHOSEN[0]: "Python, with uv",
+    init_module.PYTHON_PYTEST: "Python",
+    init_module.NPM: "JavaScript or TypeScript",
+    init_module.CARGO: "Rust",
+    init_module.GO: "Go",
+    None: "the goal checks what the code declares",
+}
+"""What each row of `init.CHOSEN` is for, in a new user's words."""
+RUNNER_NAMED: dict[str, tuple[str, ...] | None] = {
+    "python": init_module.CHOSEN[0],
+    "javascript": init_module.NPM,
+    "typescript": init_module.NPM,
+    "node": init_module.NPM,
+    "rust": init_module.CARGO,
+    "golang": init_module.GO,
+}
+"""A language the description names, as a whole word, and the row marked
+for it: only the mark, never the choice (the person's Enter is)."""
 SCAFFOLD_WRITTEN = f"{FINAL_RESULT} written for you to fill in: every TODO is yours to replace"
 
 
 def runner_words(argv: tuple[str, ...] | None) -> str:
     return "none yet" if argv is None else " ".join(argv)
+
+
+def runner_rows() -> list[str]:
+    """`init.CHOSEN` as the tests screen's rows: the command, then what it is for."""
+    width = max(len(runner_words(argv)) for argv in init_module.CHOSEN) + 2
+    return [f"{runner_words(argv):<{width}}{RUNNER_FOR[argv]}" for argv in init_module.CHOSEN]
+
+
+def named_runner(description: str) -> tuple[str, ...] | None | Literal[False]:
+    """The row a language named in the description marks, or False when it
+    names none (or two that disagree)."""
+    words = set(re.findall(r"[a-z]+", description.casefold()))
+    found = {RUNNER_NAMED[word] for word in words if word in RUNNER_NAMED}
+    return found.pop() if len(found) == 1 else False
 
 
 @dataclass
@@ -3791,7 +3847,7 @@ def _guide(root: Path, talk: Talk, *, start: str, home: bool) -> None:
         if step == "key":
             went = "next" if _guide_key(root, talk, guide_title(number, total, "Where model calls go")) else "back"
         elif step == "goal":
-            went = "next" if _guide_goal(root, talk, guide_title(number, total, "What you are building"), guided) else "back"
+            went = "next" if _guide_goal(root, talk, guided, number, total) else "back"
         else:
             went = _guide_ready(root, talk, guide_title(number, total, setup_module.READY_TITLE_WORDS), guided, home=home)
         if went == "back":
@@ -3917,30 +3973,24 @@ def _other_provider(talk: Talk, current: providers.Provider) -> providers.Provid
     return rows[at].provider
 
 
-def _guide_goal(root: Path, talk: Talk, title: str, guided: Guided) -> bool:
+def _guide_goal(root: Path, talk: Talk, guided: Guided, number: int, total: int) -> bool:
     """Screen 3, and the draft's questions and review after it. False on
     Escape (back). The description is the yes to the priced call; Enter on
     an empty line writes the scaffold. Where no test runner is found, the
-    closed list chooses one, handed to the draft as a detected one is."""
+    closed list chooses one after the description (`_guide_tests`), handed
+    to the draft as a detected one is; Escape there comes back here. The
+    draft's questions and review then have a screen of their own."""
+    title = guide_title(number, total, GOAL_TITLE_WORDS)
     detected = detect_runner(root)
     while True:
-        talk.new_screen(RUNNER_KEYS if detected is None and not guided.chosen else GOAL_KEYS)
+        talk.new_screen(GOAL_KEYS)
         talk.lines(guide_lines(screen.Screen(title, body=(GOAL_PROSE, ""))))
-        if detected is None and not guided.chosen:
-            rows = [runner_words(argv) for argv in init_module.CHOSEN]
-            talk.lines(screen.body_lines((screen.Row("Tests", NO_TEST_HERE),)))
-            try:
-                at = talk.choose(TEST_QUESTION, rows, init_module.CHOSEN.index(guided.runner))
-            except EOFError as exc:
-                return _back(exc)
-            guided.runner, guided.chosen = init_module.CHOSEN[at], True
-            continue
-        runner = detected if detected is not None else init_module.chosen_runner(guided.runner)
-        tests = (
-            f"`{detected.command}` ({detected.source})"
-            if detected is not None
-            else f"{NO_TEST_YET} {runner_words(guided.runner)}"
-        )
+        if detected is not None:
+            tests = f"`{detected.command}` ({detected.source})"
+        elif guided.chosen:
+            tests = f"{runner_words(guided.runner)}, as you chose; asked again after the description"
+        else:
+            tests = NO_TEST_NEXT
         consent, _ = load_trust(root)
         found = resolution(None, root)
         selection = selected(root)
@@ -3950,7 +4000,10 @@ def _guide_goal(root: Path, talk: Talk, title: str, guided: Guided) -> bool:
         if ready:
             try:
                 named, notes = model_item(root, consent, model, measured=False, why=True)
-                first = draft_module.first_request(root, model, runner)
+                # Priced on the largest first call the choice after the
+                # description can make: never a lower price than it may pay.
+                runners = (detected,) if detected is not None else tuple(init_module.chosen_runner(argv) for argv in init_module.CHOSEN)
+                first = max(draft_module.first_requests(root, model, runners), key=request_tokens)
             except (ProposerError, SnapshotError) as exc:
                 talk.say(f"samt: {exc}", file=sys.stderr)
                 ready, notes = False, ()
@@ -3979,22 +4032,40 @@ def _guide_goal(root: Path, talk: Talk, title: str, guided: Guided) -> bool:
             else:
                 talk.ask("Enter writes it: ")
                 description = ""
-        except screen.Cancelled:
-            if detected is None:
-                guided.chosen = False
-                continue
-            return False
         except EOFError as exc:
             return _back(exc)
         if not description:
             _write_scaffold(root, talk)
             return True
-        if talk.hint is not None:
-            talk.hint(DRAFT_KEYS)
+        runner = detected
+        if detected is None:
+            if not _guide_tests(talk, guide_title(number, total, TESTS_TITLE_WORDS), guided, description):
+                continue  # Escape: the description again
+            runner = init_module.chosen_runner(guided.runner)
+        talk.new_screen(DRAFT_KEYS)
+        talk.lines(guide_lines(screen.Screen(guide_title(number, total, DRAFTED_TITLE_WORDS))))
         approved = _guide_draft(root, talk, consent, model, description, runner)
         if approved:
             return True
         # Not written: the screen again, to describe it otherwise or write it yourself.
+
+
+def _guide_tests(talk: Talk, title: str, guided: Guided, description: str) -> bool:
+    """The tests screen, after the description, where no runner is found:
+    what a test command is for, then `init.CHOSEN`'s rows, the one a language
+    named in the description marked (or the one chosen before). False on
+    Escape. The paid call waits for this answer: the description was its
+    yes, and the price said covers every row."""
+    talk.new_screen(RUNNER_KEYS)
+    talk.lines(guide_lines(screen.Screen(title, body=(TESTS_PROSE, "", TESTS_CHOOSE, ""))))
+    named = named_runner(description)
+    default = guided.runner if guided.chosen or named is False else named
+    try:
+        at = talk.choose(TEST_QUESTION, runner_rows(), init_module.CHOSEN.index(default))
+    except EOFError as exc:
+        return _back(exc)
+    guided.runner, guided.chosen = init_module.CHOSEN[at], True
+    return True
 
 
 def _write_scaffold(root: Path, talk: Talk) -> None:
