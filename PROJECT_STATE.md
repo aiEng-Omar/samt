@@ -3799,8 +3799,8 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 756 files in 191 directories; 2882 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
-- languages by extension: 270 .json, 252 .py, 159 .md, 40 .txt, 9 (no extension), 6 .reflog, 3 .cs, 3 .php, 2 .java, 2 .rb, 2 .swift, 2 .ts, 1 .example, 1 .kt, 1 .lock, 1 .toml, 1 .tsx, 1 .yml
+- 759 files in 191 directories; 2884 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
+- languages by extension: 272 .json, 252 .py, 159 .md, 40 .txt, 9 (no extension), 6 .reflog, 3 .cs, 3 .php, 2 .java, 2 .rb, 2 .swift, 2 .ts, 1 .example, 1 .kt, 1 .lock, 1 .prompt, 1 .toml, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
@@ -3808,8 +3808,8 @@ Observations, not claims: nothing here says an acceptance criterion is met.
 - `docs/boundaries/` — 20 files
 - `src/` — 333 files, 24 test functions; 1 subdirectory: samt (1755 top-level symbols)
 - `src/samt/` — 333 files, 24 test functions; 2 subdirectories: agent_baselines, goldens; 41 files here (1755 top-level symbols)
-- `tests/` — 372 files, 2858 test functions; 2 subdirectories: fixtures, golden; 56 files here (3548 top-level symbols)
-- `tests/fixtures/` — 230 files; 10 subdirectories: agents, deep, draft, gemini, golden, hooks, next, observe, plain, probe; 2 files here: proposer_response.json, self_run_20261001.json
+- `tests/` — 375 files, 2860 test functions; 2 subdirectories: fixtures, golden; 56 files here (3551 top-level symbols)
+- `tests/fixtures/` — 233 files; 10 subdirectories: agents, deep, draft, gemini, golden, hooks, next, observe, plain, probe; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 86 files, 114 test functions; 1 subdirectory: expected; 7 files here: __init__.py, test_agent_goldens.py, test_agents_measured.py, test_golden.py, test_investigated.py, test_next_recorded.py, test_observed.py (194 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted
 <!-- samt:derived end -->

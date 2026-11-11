@@ -1,5 +1,6 @@
 {
   "model": "openai/gpt-6-luna",
+  "prompt": "e3cedec9d6d6ef16",
   "provider": "openrouter",
   "base_url": "https://openrouter.ai/api/v1",
   "case": "converter",
@@ -10,20 +11,20 @@
     "Tests go in tests/test_convert.py."
   ],
   "seconds": [
-    2.781,
-    2.547,
-    2.906,
-    8.234
+    3.812,
+    3.125,
+    3.015,
+    14.562
   ],
   "costs": [
-    7.778e-05,
-    8.4655e-05,
-    8.718e-05,
-    0.000413465
+    0.00013781,
+    9.3185e-05,
+    0.000135625,
+    0.00078437
   ],
   "completions": [
     {
-      "id": "gen-1793151964-anGg2x9sz5M0uSEJpCNR",
+      "id": "gen-1794423284-7X3Wjp0PPM4q6fBYlg8u",
       "choices": [
         {
           "finish_reason": "tool_calls",
@@ -38,36 +39,30 @@
             "function_call": null,
             "tool_calls": [
               {
-                "id": "call_dJ3jv29HBjKjm6XybFd0Q2VN",
+                "id": "call_1q4J5oPKmTaZWYFf74HoyJn8",
                 "function": {
-                  "arguments": "{\"turn\":{\"kind\":\"question\",\"text\":\"Which temperature conversions should the CLI support (for example, Celsius↔Fahrenheit and Celsius↔Kelvin), and how should a user choose the conversion and provide the temperature?\"}}",
+                  "arguments": "{\"turn\":{\"kind\":\"question\",\"text\":\"Which temperature scales should the CLI convert between, and what should a user type and see for one conversion (for example, `python -m converter 20 C F` → `68 F`)?\"}}",
                   "name": "draft_goal"
                 },
                 "type": "function",
                 "index": 0
               }
             ],
-            "reasoning": "**Clarifying temperature conversion**\n\nI need to ask a clarifying question since the temperature conversion details are vague. It’s important to determine which conversions are being referenced, especially regarding any specific input methods or interfaces. The description doesn’t settle the matter sufficiently, so I want to ensure I get this right. Asking one focused question will help me understand better and provide the user with the right information they need.",
+            "reasoning": null,
             "reasoning_details": [
               {
-                "type": "reasoning.summary",
-                "summary": "**Clarifying temperature conversion**\n\nI need to ask a clarifying question since the temperature conversion details are vague. It’s important to determine which conversions are being referenced, especially regarding any specific input methods or interfaces. The description doesn’t settle the matter sufficiently, so I want to ensure I get this right. Asking one focused question will help me understand better and provide the user with the right information they need.",
-                "format": "openai-responses-v1",
-                "index": 0
-              },
-              {
                 "type": "reasoning.encrypted",
-                "data": "gAAAAABq4VPfv_Y0_jf92c1st2D7DtpGJRiIdiCrOjGVgw3kq6-c-2DvQGrr9v8OWZdJFnSzE1bQTbfu_9m_syne4dmbRukmpeZIJPRf2-2EDpPnCS5xdirEBUxhIOgfGL08MSVucrJzh7ESnH2hivpxN65pN76tLZTVaPA3R2oDLFMiOiS8g-hozQRUCREj7iVbIEQfjo-jI8jaqJO1QnxXAr0wv68s-0yaYU70AP0BPKIs93IloUhvksBNOeIw2FGIXISKVsBQ1dlFLtsOmN_2YT72RLwvoC-Y3Awtbt6bSWzCYyDUSAngcG6p6Xhq8KCSq4JSlNlUiGWn1zVjdXWf9uqWFrISgDLxQGQ8xEY23vwXs6DPwAiXQnVkAc5EnnRMmWq9jABjdqDFpzSmH9leYttR9AKk6VmGFYwpQcX3A83gwsA3kaIaIc0d3QqV3UwkPqvCvGohsSTLkaqPn1VqYMDAaM6YPJEQYm_NFnEzh3RpnVEqycijtUZ2kpIlF7mtehjFPDVTsgRCtap560iG7oE0_0mWR1Oszjo9j9kGzVoBgui_y28VY5GdkP1UxXoaVhAHuM5WjrmvrGUOjXuqVo6A02wwiniYg_K9WxCImBA4K1YPfOTi_o5TCpIyVYpvTkDO4E8S5t9KStB8bpaI-EYp_7k-WJOrzYVidmpI2MlnjPeH55bIHS2_B995XyVuQqZNz_1WOncpQ4TyVNr4-ZqSnHIShPX9ZaFB2bnCqpgDRh7J9e64Oap3uizGjWgL641fPLKGiHhLjp7lYBOegsWa5h5eouXJc4ENLQWU2axPvZ472XwCcX-qFqlvWHz-9kFjgLm3ZkfHtN6Re-J9fiJVMfZwP5X1fNQnidxuqpcCfX0FOP1f4MDISF_TLOL9WQAAr3Wgsqbeu0LaR-kI2QmgggIdXVFnVlDiM_Er5MssDVwDYVbp6bvbv1N6-mudad513L1Na5mxqjbvVwdPH1kO3VT8gx04K7G_ZBS8hrVVY4NJAJTopXzGgE7lQaD2mQra44H1Af07UgZ6DVm3APU9IQkX8Z3owzpTBrZ5DJT7vE5E6CdLMntrVwDGb7FqIR6U97A8f4HDd7wbpiXRIuR38-xSAF5_aJuhjZ9UrUKdpk1gwh5ZgoR6XQWOef1CcLFxy3qbxdc0fvilFUX-d05z9XNnsWMGy3QPmMs5qECAdJr7xHB60jf5Wt72p6wBladgFtBC44vw6uIt1l1vMiVtmd9fcI6tathIMi8yiuTc90-7Hmpy0iCEvUOVisJT6Kb5OkwbCvRwI-xEdqZuMyOWCaADzdSKOy5AW3th7JXzNv9fiFom3P7mlJn-xhNLOznrvyguNwEhanSf1hJKJ_JmHsDO1eg6tGWHGSiNHQQKxSJzCPLdL9aBGzZJEZq8XMvpSk_2bc1hxdOy0Td_qm-lE0nY-R4d-qRw9WArD3mpMaXNk_HsQm3Xc8tjFMoSy39Gp621KL8v3RuLTt0qcoF1jHX1-wtnqQggINX1wphs7yd85O8rOgE-zM-ATXAIgqXZuPSXY5MaFvqu2XnuBuhryzsjTy8OBQqoWl-bsHpHJifnkF9pdEZHvbAVytseN5O9WwFY5ifFCul2eP2mQvTdxx6pG7gZ2iiBVT8Z9Wg4APV2KZDqlk4Z-Vz2EtYlrRlWlEFCVMlUmEBqNDGQDI7MbVlaE5UQzCPZee_mGwL4sQz-LUl1q89OAXE2gHBN_0vUMf0lXyQIq4lKYihW5xEsi--zTM0lsVCq234-VUJav7THSTeMlobNgxIMn-gWXtOOXjtvKiyjUEMwzfAaxIWRg4JH0Elxy1kiAWpE7jKKwcx__5B_xc98rhdFEBOt48hcPdvp5iLqkQE9mqIuTSqSlpbCKpWPU3osyhKq4G0HbG0HZi43RQi-EUez3DL_uQCV7qLx6EB_m3ItVT9edIMVUChP36l0rLx9hWpfSesHDx-bTATpNYNCltLTVCwPIE3iHx9vM0Y0K442K5QjlU216vouLNVAixnBOrQ8Ougk4Otm0k0t6l2DHkmS5J8fWuoA6GAQ.eyJlbmRwb2ludF9zbHVnIjoib3BlbmFpL2dwdC02LWx1bmEtMjAyNjA5MjJ8b3BlbmFpIn0",
+                "data": "gAAAAABq9Ln4Fbnp8Do8GOIZraoTc0ckE87BcLnxQhaEF5WkjU5hNfWydBHvrpXOIR6YHMv2CuNcmaBO8RT-IftjDIkmDyzRwYOaJK3w04LJKqqocslMVFEPLr6jms5R2PGJIToZkPeTq48ffmzPLGMlLmXvvUbUYhybejegPHyuj3zVCIHoGTS0zOr3eA0jaZp3ytox_Q-288PzrkUd9vQw7GxEoRP5f-QiUZ5ZcOe7vJkdbsBcIoT3BXs1xlmYKk3xaZP4mVbvQ66s_ALQ4hBHh16B4QD3wuPs7_nvmxhxaBMNgVA1uXVkvHol3wem7ktUkR5bHU2mxIFpRefdPs6O10VozZvMHx1AJyeIrKs0ZWcTSToq07qiHDS6IEmGJqnCdB0BYTPEKnoKdbxRd7aMrcZ_zYUmG6tRX5X9OPXjVrAK4L7m2N66WDVk5URlHfT28XN62xhM65n8hGU0g7V2aTO61Cr1CaGDJzbGXXrXvnZNWo_51RxKk1f7V4_lYM6mX01Tlohf05_aGKymRgpRWWUNHPJqTaawP2gJqJqpqw_ilkOLxsKry2b2BQ5nNqMgKKvbqCmlrRGhTW28D8-TZu7WRVzn2e_QEFP-eU5xcT7FUPk3VJ7-1GYZJ8i-k_faVv8JD_2r4A5p7Dl_1IH268XT56y9qFv1MRDCUrvV0VFhVeCao0EaldmFghLofO9-z4XWOALAFJl_C1KW4xWZVqnNr06xPxU-S1f2318UYiORQGxaZoJE8kSld66iflqFFyrQ0pdTXqyw5tUAdGDgfmOeJfTZHf4XW-21yQ9LuZbjqegfLLMS6KyaUbf3qvUslASsb8W9LDbplPQaOP4wEa1NMVRszQdMD9egJyUDLMl41TqMQ9EmaYiaVgGxLd7-o_gtkRsB0k2GAfjf0u7C0v-WtT8vQUf43kVBxCsKASaA5KahAr-uoRcloUsPuYjEK2Muh0EL8LnZDDTOG9PF1A7p7exnz_d2gHHB1iCDCH01widq6ef8w5hrPL4Eyf38st_Kmt-Tk9TGhrbefg9JD-j35HPok7TWBuHGNX2YB8a6DPc-v73T4eoVnmYOy8OizcVjEDIIdtQJCFg-irDBCWSqxHrOTDJyZ992OJnq6SIGBGTv9GgvrYbBXP5Q5tt_S2PqE4AiWZsakV7-jgIQw7SNAY5VQhGTGjdtIrV_m6auFx6rDdYKPN6a1RLAU4Y9JcSjlCicAsVI9ODqDhnfOGMuiDtsHfLsdgIiKOTzfBueoxQXlK_JTJzKSkDrhSHDIQueHUC--nCIyi-BZik8MsDsHxYeTn7dRXkISYueronqK9ZEtts7Vty_9tdtVAREdoTfpnOB-QSttH8LIERo-3ljgK5WP3mMNMv9KlUvE2UY4xDXFVd3nMSiB9ofU77POPIzS4n1xLbKaqP7jLY5F7Z_T4w6uJeM5uxnP2co0KAK_u071471vrzGAexDP-dljMZga_jJTogW4ffNmJfjIw6DTq0UXuNmCd3aFbIHBwpClzEANhvju4-gGlOVHsAlmbtM_dMip7ZIcuMLirl_othPXzATHirf5BMTPy5cFXJNi9tohfNRsi0zpKu3sIO0cB0AqhMmz0Gfpm_4IxaC049Ntji9pP33a60UzX67xnlUp_61tMiet8-9o8x-y8e5TR0yTNF6IDX0cfGPbDDdtx9OmkWiXoU3r3iaKNUipXTv39cm3wfWomRbnyAIpQ3emVd4mRB4gXwEhyYGWzS-qz-pVAQM5IZLWyQO08Xf8L1DCpslwtRmxoEB8CNM3igJegjgkFNZQj41O1KEJmhm0Sf5QuQuRxI5M7VRs2_ptUex94TpRO3Hss2sU4CUClml8suhFkOyRWGLGyjsq3FIz49OVkwxExrB_Cg4hBZC1L0rn2golWAGFN3LAjDhXfkeeB2BDi2ZqgYDospXI9iKMrXE027hoyOmCJ3duSYeqwmCAYCbh2tbdrdWyxXU9I_dmK53c8nk-ei3GItD3H-WomdMUDhJriZ_QXq6qdzhY0nqaKvMeV5gfQokq-tz0IFa3hmyulbJRFHPFW0eyqXOkN_esf7ibxbVFueIACt0w2msLhW3H1QzqiyBV1tfPzUsKo56Cl33YZ3zU42AbOgPVAO00SFbM0_fzyMmShoAtmTmjRE76atK17aWyy2jb3T8McMu6-0ao-Lw_p0JjFO_hdaIgSfm_pYacOr4AH6O9r3SujgXWAu7GG5Kn8Pws3UosyG-kknMaZ6qnSQB5MExRzt2pCX1MRauR_Dr2C5daav0myIi00lWnnkNaBCSNnUwlMEvbuJvyfEw5Q3YjrWPqLkr91_cvKFJClXzxL8IW018hGWrbLW0DfWO-6LY_9jKy7RZHmO9pYKA7G5maT2CCLOhMyGOcG5gZaEZsiKrzNWXN4xIdwxZjkK8MAJ5OVi4Ov2e1x4ZfMZ0Oc-OBk16jN-l3CufdDcxoGYbcuywuhKc5mrmJ_jY75USZbslk2fgeHORcLcADsnk7ZL_gRHy3m7srxdZqJ309KL-huJW2Nq-VSjTa6Arqtk0OBpAo9u3mVU-XsJe_CAU2EqvKDY06CZ7vxY_UhSVr8e6G_inyQtld23n01ZKR7F3ZgylFjC1bXcRYp3trpi1QJoTdUabwnYfDpuIOkbYt6Ka97xW4FVU9Qlvv4SC4utf-FZZa2c6QevAg01iAgk6Y5DBijd7L67VyDUzbjv3SOh-A5aCmg9NaOmR5YxOPAmbaBgYOlpVE8Blq9QV8-GxY96KkT3c4v5uZXISWtKq5_9SW-pzgVUaHVmj7bI25iW_V0V5riX8UIZU2VO8ufGTwKjp1LhOUNfwwXwJjdty7sL55TjIgMXQlSjw30DozzmoFJbjlJ-e7IWgrmBJBT--WIuBFl04CPC_FxNS051Dn34ZvwRRW_9-Wru7BtIJbFKB3EzKC9vttf7TAEk2nsS8x0ZBD9cROfERwL-OQ3X4YPBeK38gdrjf7ZOxJ_V09v4pfTKdNJLFmaDsDYltgnjTpLQ1rexCXntQGs3aD7MUS8HBfcQDNyTutQTNf99-PUS6B7kbb81JLF1Weki5wYFMNeVzYzxEoz7kSkoQWYP5xeYFGnN-fd4a-QB0szrdQhz_SZyEGfwl1O4VFjSIy4X_s76mA8rBxYiVjmw4cCfo5dAImYi7kqTpKXrWFUmykHlbd0wX60rwKY-tz-uxVegns4MkXLhC5_yOUDZeeTqJH6JOHs7soHfqheWKoc4-IrrGjEcdaeLdfDOaTrMhsOIUwqtyFEpxgMyCpHTywqtGhQdz6tMjqnePADQ1eRcCN3njtTCNevBu0FRCi6ZrxDnRoUdFrzBWzMdED_JUNu2y76_h12aGEY5YZpxdE2xDC_pQXBJR-IKIhUJ6rScYXgR9YYLcx8LpihOQ5OJT4j1NqG3XmbGymoOQ3f1xIrQCtzb9e4MGMbf6fzUJ59GEJ--0vYfnpjqQ3TYMGWmkYqyLA81i8YvbNs5gMYnOoI05RIuTkrZxaFSUSgL7TNf-VzAU_XNGJU6jCVrdcJfrL47QBSyjcoOYumN8dDgEJgtI2w67seAGOLhaVBKs8NFQNFBQY7U2VBcf21D7ppGsEgCptQz0h-YOF4vG1iV1FxlT28GXGGxKPJ0GZoYsltg0B_Pdq6W10K4OKxQvwuieOfpwQJJ93fxAbu3rgXcGFdsvd6usjcjji7wy8CFSoMyVEt-GBnJC3rZuMpbMEQQ1gA==.eyJlbmRwb2ludF9zbHVnIjoib3BlbmFpL2dwdC02LWx1bmEtMjAyNjA5MjJ8b3BlbmFpIn0",
                 "format": "openai-responses-v1",
-                "id": "rs_0ed400788ff75750016ae153dd9dac87d1ab930bbfc2806d53",
-                "index": 1
+                "id": "rs_0bb92ec210b46d5c016af4b9f5db1c87d1acc0144ae3b6fe4b",
+                "index": 0
               }
             ]
           },
           "native_finish_reason": "completed"
         }
       ],
-      "created": 1793151964,
+      "created": 1794423284,
       "model": "openai/gpt-6-luna",
       "object": "chat.completion",
       "metadata": null,
@@ -75,13 +70,13 @@
       "service_tier": "default",
       "system_fingerprint": null,
       "usage": {
-        "completion_tokens": 95,
-        "prompt_tokens": 1256,
-        "total_tokens": 1351,
+        "completion_tokens": 209,
+        "prompt_tokens": 1559,
+        "total_tokens": 1768,
         "completion_tokens_details": {
           "accepted_prediction_tokens": null,
           "audio_tokens": 0,
-          "reasoning_tokens": 33,
+          "reasoning_tokens": 143,
           "rejected_prediction_tokens": null,
           "text_tokens": null,
           "image_tokens": 0
@@ -89,23 +84,23 @@
         "prompt_tokens_details": {
           "audio_tokens": 0,
           "cache_write_tokens": 50,
-          "cached_tokens": 1073,
+          "cached_tokens": 1376,
           "image_tokens": null,
           "text_tokens": null,
           "video_tokens": 0
         },
-        "cost": 7.778e-05,
+        "cost": 0.00013781,
         "is_byok": false,
         "cost_details": {
-          "upstream_inference_cost": 7.778e-05,
-          "upstream_inference_prompt_cost": 3.028e-05,
-          "upstream_inference_completions_cost": 4.75e-05
+          "upstream_inference_cost": 0.00013781,
+          "upstream_inference_prompt_cost": 3.331e-05,
+          "upstream_inference_completions_cost": 0.0001045
         }
       },
       "provider": "OpenAI"
     },
     {
-      "id": "gen-1793151967-DPBrZqQ7coRQO0BMzmFg",
+      "id": "gen-1794423288-fI3uCng36UypTw5s3hso",
       "choices": [
         {
           "finish_reason": "tool_calls",
@@ -120,28 +115,28 @@
             "function_call": null,
             "tool_calls": [
               {
-                "id": "call_Cjvhg6RE7TdwvFsLJRgyH81E",
+                "id": "call_0bqStmVd3W1xggz4vymeWsgU",
                 "function": {
-                  "arguments": "{\"turn\":{\"kind\":\"question\",\"text\":\"How should the CLI let the user choose Celsius-to-Fahrenheit versus Fahrenheit-to-Celsius and provide the temperature?\"}}",
+                  "arguments": "{\"turn\":{\"kind\":\"question\",\"text\":\"What should a user type to run a conversion, and what should the CLI print (including how the user chooses Celsius-to-Fahrenheit versus Fahrenheit-to-Celsius)? \"}}",
                   "name": "draft_goal"
                 },
                 "type": "function",
                 "index": 0
               }
             ],
-            "reasoning": "**Figuring out CLI interaction**\n\nI need to resolve the CLI interaction. Initially, I thought it simply converts temperatures, and tests pass according to the README. The user provided code functions with specific directions, but the description leaves the CLI interface unclear. I should ask one more question: How does the CLI select its direction or input? It seems I need to call the tool to clarify this further. I’m on the right track, let’s proceed!",
+            "reasoning": "**Clarifying CLI questions**\n\nI realize I need to focus on the CLI behavior since it's not clearly defined in the tests or README. While the user mentioned scope functions, I still have uncertainties about the specific CLI commands and outputs. It seems crucial to understand the test targets and what outcomes are expected in the README. I think I could benefit from asking about one thing at a time, so I’ll start by figuring out what the CLI should accept or show.",
             "reasoning_details": [
               {
                 "type": "reasoning.summary",
-                "summary": "**Figuring out CLI interaction**\n\nI need to resolve the CLI interaction. Initially, I thought it simply converts temperatures, and tests pass according to the README. The user provided code functions with specific directions, but the description leaves the CLI interface unclear. I should ask one more question: How does the CLI select its direction or input? It seems I need to call the tool to clarify this further. I’m on the right track, let’s proceed!",
+                "summary": "**Clarifying CLI questions**\n\nI realize I need to focus on the CLI behavior since it's not clearly defined in the tests or README. While the user mentioned scope functions, I still have uncertainties about the specific CLI commands and outputs. It seems crucial to understand the test targets and what outcomes are expected in the README. I think I could benefit from asking about one thing at a time, so I’ll start by figuring out what the CLI should accept or show.",
                 "format": "openai-responses-v1",
                 "index": 0
               },
               {
                 "type": "reasoning.encrypted",
-                "data": "gAAAAABq4VPhRFipIzChsvtlUT1B2Axc4g-yKluKawopQb0djMXCJTLAIjlljCuYcD77bxQsdMcaW8Ybzobuhgj6XEyB8SimnNo2JaEM8JSLVQQ8dVPDGuL2Sm0vETCKvcexpV60EYkkPcdyL5OmNFBpesOJ5BxexvOYMC32kkCqPFwqAMm0UXpT8C9RQzIzqxSqORi8uOiwq8l-86mFNNyMdo3vXu0a5KGv6qbZy0waUwun-QOKSVG9Q1SMIhM5a7P6qgmQ_c_bpaxKpUTkwc5tp01XluqPVcNOj0Eqn9kWHA3yShHqLocoQKhAb0nJhOZes3xKoqssupw_poW4dWYSy-DHnj0KO1x9dk1ekfSfy0Rjxe9ZMJqpXvIpb_JqEsSxtE4p1-3mYgx7jPhuaIet4YB8KQYef7oDUPwTVDjKKT-rpp5lojVtmAAYR6kvRM0Xt0Tlu3doUkj15SVku7olsB89QnjJoVMYZTqFzMqifE9oTrXEQDgplMLmyK9i6L1SRF6tztjKKOrWGa5eV0sC6hE3xcUxYCm-WuZdUihWfacfHSO6QElZI63hxkhh4XtTgwi9r36avBNF0UoBAzFZh5DUvOvZFOViTzOXPqTYKRrfUESYGiOzAXZmbrndTk7VVBhg_Wjh98lAM8MsFyFDJux1Ce7QuEyinlWMt5bwV6b4BMvF2t4YYh947S9fgGDgv54zagQLSoKzo-za_g7vWkHc5CduskkDj71BCQ-q-z1M55Qtz1dyFpc_n09nkb5oI7YFvQ3d94SHnYk2Wp8pLc9jYDvIB3k2fKOWjCxaaJzOdHW9pFFdrl-YRge9e6wESOuhrLM_SMsIrEKG_MVUc6bYradoWWIxSzuAgdRepZZIr-lFZaw9BK6WeJc083nqcF5HB3lV5etCycfILkqTYP3AU6aRBMoK9SeonhjPM3ohLVjwltX-XyBL2ZNNjGD1IO2mlNdrp8Xn8NQkb9KGNDaMnxw0rVqHtB1OhHWEK4snf5edMpJHTI8vge4nKJeApKUY1uhJfcv-NSxR5zhhaaWI_yuN9Ub7cusJo33RnGebgaA8NVuAJVE_voKPeifPvTC8TaNbZJsuwvJGHZTA4v6rDETeA0TvYR0zGb5o3TOq3Y0NN5zfao-qsNEf6uSIKHr35IvnaHOSYUSo3akD7qey4efh-U4KTMfTQ5vJ01c0R9i96SBK89Ljn_6qhYYYJL_S8kdj57xNfHgV5yK7m6CN0tAftuBAV3Mr0PgHoiN8ZcjHu95O6ks9-gLgkJQtiYsdgus7ufpbCnaFvBXBiZ-shtf7S3aAp674iC6v1rQ1wiIXRIaC4UDYlM9qV221xoEyJ_jw8QUkQY4ylWV_SbOmfKJyPcp0wpWaex85p3Q1_aRfv9jy-BVfxor3V37023r0xdAKS5M55uBWmWoeInwSG7Wy8ibd_IDyrgh8kUrRxqdfYzhOPIKcS3VJAPKBnPwsEwQQQ4AxZyfpmZdIakL8WqBBOOgYBxFnoZ1w5i11RX5tL2a6I6Fw5XzuN1lyF95jNMP3wyoYefEdU2v5gdXtCX-KGH7uCUK28nDFc4HdOKoLewmfrS06CSDOq0v9ajZt_fdTbFQR8u8t0FlYh_Tyh60688idtibLDRTNT-zyM-fZfC6QAJMJWG58LJmbsMWJEC7PITKNWkRiW2M3CFrxFQ-PfHgIliNR56Xd2w1r1e-IfL6x1QpcE-RoPexRLssUcNyuHYaYWkVQpUEX0XaVswRrjouc8QzicBK93fToaSbqNQzAw5DOiJyW27H1SYqT6M9sTxjOzOaA78vBJ7UtUoUrM6zUweZCPmkW7z0VpcyuVYuRMO5u8NKry-ZtSQG3aE7gJs4ETmgLfM3lOmq0c5M7shhApssYJ_Mt802FIKlcOuF50kBURQRDv4BSSpj4-d203tuCHwasNynXQG_hICspLHo5tPPxpLYDT2jHvO0V5JSCM8grwpD9zv17DoSPIHak8MlFmf-vrmBB7LfcQfzQ4fn9lJszzhFg28zRGWQE4TrA5A4N4FVcEso_J_pwZRcNgxUfbo-ov_eY9kpldapAvgj6AEeogApp6Qp0cgVM-ccFCo2c7vDoJIo0T6g3bko3U58UnoLCCEeBL-1LbrLd9iCu7u_tPiIrftDZmgv9es_7HwpoPO-JVUBY8XL3mdi8yYMFyJBHCKFqBT89Oaf33nDWdAF4pH2jrJM-XIo9gAN8bU2Wfzo838QMsW37uvsJaBWF_v3dZR-wbIATtvEe_HDiOtIIIalagJk5tHv7x4FTTTh93GBlSGkvy0GFmBRJ_lMMeJEr4kXp_cb4Y3Iidl96ecczhkkSPXl4s6ja0_Tcd6T4F2zob29urfJhFGTw.eyJlbmRwb2ludF9zbHVnIjoib3BlbmFpL2dwdC02LWx1bmEtMjAyNjA5MjJ8b3BlbmFpIn0",
+                "data": "gAAAAABq9Ln6oLClTBDV6TZ3KXTQ_m8OXj0zEqd-3pYdiHGh0j2x4kev3-qA8rYVFzj9RB1zA9pPc_jbrktoZmT-leykK90JRYYacAiOyVdB3JvM7N6OsvR7JJnlNnF6KElxGww7P_Lw5QY02zJ5lLdgnzw_B9Sa8OhE2n_Hyo07VOoGdLXaAi23Kcs_snCjiKzCfmAsckvJuTBnAUBxEiH6pU5tm4E_yF15fcVx_5UFhUrpXDYPYsorEWoNnnuKC9ikYiBUuEDG9rZGiXkpPOGO9pnWfLsszyPThhafOwViwxkNV9a_4dTcYXHl_-Vm3m6TJOHc1Rzu5jdiO0jxr_LG__0G45t-qBHkvPhh3ILDCgpBMuG-joCSUJztCGSqK-9CrfnwyD6lsINjtsoi37XzwGgZHve5SGg-dJYx-Eu3ZaYUmNWCnnD7fXkbl9AtT37pyeLBd7ZcUxyky7-KEvlNVmdTdGHcpWOV7U3ifulA3C-aQ9RVxswu3y3_m7G5lPYfNdJxEQ2foCCaAyEkZVUkN6VafkNMhzyuad-JAu249Htompx5jBXQbM-dcWyDDme3MwI3byJ__R7fBQxx6k08LAYcMpEiOr30c1nAdSurDNjbB7PrJdbeQDycUoK4oHGXR2xKRf02Bp-PMy_Qg7gbFeFydgillgoFrw75byHuZZE3vt5dt1uUOlrPMtfKH6T03mgnuKQSIThwA2Bm_LaNwGeFpbUYODYRj4-wlm0N6L8PIM9yzfh9CD2oAhA2EwhIFZWbpuMcaJSjHAkFqySgFZgchB2_jtt-zqidObahhbT_k4Pw4l4MgRDGk8W-vje_-ikHh6BwYHlGRk-iLp-WgMcFi0n4comGmlfAcJnVBcjSQ_LXaVw7IFdVYo98M-7Ls4YXEA94hlqdjNudyNqZhrqxDd9hy2aGM0dGXp8oXmmnbOVvUHb3jzJo6jxajtptitdJCgr_FF7PeuhSftzG-ERN2kHeuOgR0B3Wl8eIgk9-1T8-PVJLdqzVMm6aM644Yq0DbiJYO04NkX9CMc-1z0v9cATn06R1pW0DsogPJpsTdI5w62d9ho7Xv8ILAISAEYi7vHuoEAwdg3PnlOvNKuMpZtBxRI27GpvbLuAUGJ496XPtWEoTdLI0GNB3E1vKpYg81ZpDi_eqjH-L_dF-xrZvHZHCglzCl9rAa2keHtlfuvC7iem6w7dMEFLHNmnifSt5uMdtmyoKVm1VegNFbvSX7wcXfGUeZuKG6aAN-QmD1rvbRzkLHlBaEAjLDxoYKSSzA1uu3VtnqGDn8t8LX8DpQ_F8qhxMEBWlpAx-HuOjSsoGkbhP0f6UVsqs7t7Ho_075jTW1ITpESP0ApLsMet05tbKfYiBEs0JCVoqcCSsVZVh57vQcnCrFw1qO2Gq_q6jktptop3EsUd0vk7CSnadcxePEwT2gi3g80ewJDw1l9rEL1SiJCnCyeYuKwiD--LsQPEjLtcDJfv0tu_OYSn4_DO7tbZkrlYizEoIsP5y8Sch9s72lN2eEObn1ZNNPlvxnaE_PqaqAqDXJVxt86MHH04GzSnU0wxqwFcky_3a1Inzv5FwoKvRGqr5nG5IyjBqHc_3qWO120gjrOMpBFW5lmzxIhjERyrCfbqezftNrMtePFW34WrSzYxVNbXulZH1L-p7RYsqwbo6QPoU4W_KZ336AvAtIaZ1L6XgOu5QSBm21q6Y77-kRltsS1KIwqRP27bhGOfctz_KhX8CKsLBB_dGG1ZD3qh9_XnMpYs2amIlhjqMPQjGDnxqF7qHQGuB6LEclFEwntAYZKSob2FGoNhh0WWfkjRPZmZItNMGH4d-DuckkaGTirJl52rtWWwcxsT6c1U6z8r-ZO1MjItPkhqgSgJwn1F6Fmi5NfaMmvw4Y0gYjuZgwCfQ9OCVHNUyMDFmyk8soFD0kORpXb78rghlYAbvHoRPXvIl-sX5B3FN_TcNMBjEnM677kE0vr-Hprw8DLoAH_S56oA0-_ceUhCREgI9wCtFA5myDilsmeuCxjSgecKMK75qVb2yx5mTwEc0qBNViVPKmxrVHB92RblGersBgzi5NFpefGPA7XCLhWwvPyerrrR_LbQtTvspVYITrpVyZyJ5iVnqF1p_bs873DB0isPF8Fo0d6f58M5DdrNjue3cfJ8dQIQDvB1GlOWxC-yp73EvgLfuz0iKtHZxN_B_-yNfH_0Nt4Gpgo3YP1KNr4GGVzFN3uo9VTgQtVexnCnGHAhdjONIngRuVlogUXC0Gf7z1yIF2EwAJlk1g1_FjctsNc0rxqjCHmwq9hvQnuEPS_caATRFrDqBUFZQfqZ46_MBEP4ltOxH0Z24IP8ah7mdJwW9v6Grzo5g3lImn0kDvbb1Mdm5hAtffO9HpomFHPuXGHUmawXWkqIirc5fGn9JI0o7j7pPpoxC9jTXmhTL5IRHf_IPTBToWxnsUnh1EqULhnZstR0FVcjlGXo=.eyJlbmRwb2ludF9zbHVnIjoib3BlbmFpL2dwdC02LWx1bmEtMjAyNjA5MjJ8b3BlbmFpIn0",
                 "format": "openai-responses-v1",
-                "id": "rs_097789e017c50ea6016ae153e01ae087d19ae67a6291abae6d",
+                "id": "rs_042a83d687cc152b016af4b9f924dc87d1874427021acc6b18",
                 "index": 1
               }
             ]
@@ -149,89 +144,7 @@
           "native_finish_reason": "completed"
         }
       ],
-      "created": 1793151967,
-      "model": "openai/gpt-6-luna",
-      "object": "chat.completion",
-      "metadata": null,
-      "moderation": null,
-      "service_tier": "default",
-      "system_fingerprint": null,
-      "usage": {
-        "completion_tokens": 104,
-        "prompt_tokens": 1321,
-        "total_tokens": 1425,
-        "completion_tokens_details": {
-          "accepted_prediction_tokens": null,
-          "audio_tokens": 0,
-          "reasoning_tokens": 56,
-          "rejected_prediction_tokens": null,
-          "text_tokens": null,
-          "image_tokens": 0
-        },
-        "prompt_tokens_details": {
-          "audio_tokens": 0,
-          "cache_write_tokens": 65,
-          "cached_tokens": 1123,
-          "image_tokens": null,
-          "text_tokens": null,
-          "video_tokens": 0
-        },
-        "cost": 8.4655e-05,
-        "is_byok": false,
-        "cost_details": {
-          "upstream_inference_cost": 8.4655e-05,
-          "upstream_inference_prompt_cost": 3.2655e-05,
-          "upstream_inference_completions_cost": 5.2e-05
-        }
-      },
-      "provider": "OpenAI"
-    },
-    {
-      "id": "gen-1793151970-gNtAYakZy0y2DIdiLlr5",
-      "choices": [
-        {
-          "finish_reason": "tool_calls",
-          "index": 0,
-          "logprobs": null,
-          "message": {
-            "content": null,
-            "refusal": null,
-            "role": "assistant",
-            "annotations": null,
-            "audio": null,
-            "function_call": null,
-            "tool_calls": [
-              {
-                "id": "call_cdbkkCjN1X31to6QAptPF0Mi",
-                "function": {
-                  "arguments": "{\"turn\":{\"kind\":\"question\",\"text\":\"How should the CLI let the user choose a conversion direction and provide the temperature?\"}}",
-                  "name": "draft_goal"
-                },
-                "type": "function",
-                "index": 0
-              }
-            ],
-            "reasoning": "**Clarifying tool usage**\n\nI see I need to make a tool call, but there's still some ambiguity around the CLI interface. The user wants to test a location, which may mean they still have questions about the README. I think it's best to focus on one question at a time. The original Python CLI converts temperatures, and I have clarified that it works both ways. I'll need to call draft_goal with a specific question about the CLI interface to get things moving.",
-            "reasoning_details": [
-              {
-                "type": "reasoning.summary",
-                "summary": "**Clarifying tool usage**\n\nI see I need to make a tool call, but there's still some ambiguity around the CLI interface. The user wants to test a location, which may mean they still have questions about the README. I think it's best to focus on one question at a time. The original Python CLI converts temperatures, and I have clarified that it works both ways. I'll need to call draft_goal with a specific question about the CLI interface to get things moving.",
-                "format": "openai-responses-v1",
-                "index": 0
-              },
-              {
-                "type": "reasoning.encrypted",
-                "data": "gAAAAABq4VPkIADzovw410bR6XZ_zKtHUjVa5fbOzid5fb39HdyWs8SgmB-iyRUP34GEUzJneVzoqHs1M4nwDWNAusa5SJcw3pPWXdBTypO5hLZkHhvR_wJ_P-DkAEu0Op2MUdIbdpUSwMnt7kysztGl0IF81s65poPG3EXIlkSGL3CZZRunFuEwNIqEWlc4FGIaUfwMs00rDWZ-UolHL8hJrxqYBIXbi-xqhatdRyrzq2FCGH3G_ev83hQ_q8vE8CCRrLQ_3ARcEaIB1mVDNQNGotLrMiKOcgLFmcnlwFpTubpwBH4rGQeiaiUT1zCBN5X-o1O3aB1qzBZGbtXps7BbaDWZmZsExkzl5MX9-UZOZly1gBtQ7wHTpXPq35TjiQts-E6G2M-WywrC9rZesT1M2A8Jheo0L6hwlzd5-Yo3-dUsVm6iznM884csahi1MsG63FM775PGWVOSCwflGdxdvo5d3tZV2kFfb0OfgHGKzmtAafn0ui9gMTt0IBeugIm1mLcUCjGEWuSLdqwFpsss7i7mCaewLCCqPSpx0ZvWtm3pdj9BHH0qu8xEg7oZ-LH0h-j4H0IF7UFQbRYGZ6KI5nI-vSp8_j3F-abGACSj9CHInuJMjYIOQeCE1lyOqPwvKEaRJG1cpUf5guXoM_j-tkLIup53dzfl-W7nbZWUgDl3lZu5aI_uKqp0VA2qtNtQ4qEXCBCgR490FodFJ_LkxaA1zghx0MatjhROPqFl6H-hnDmn8V8A_CL5mI_2KK65y1TjE4HyGS5tzmNH9aa-eGGes5PJ-WrdYXSmcOhYEEb2IynNkwXwipGjBFkkvdwhm6NKYZ3xrEM_wriOj_3G3Z5OOVeyOK3is6KqNygm0fmdgEG_nMNt4gJi0U_hcegxWEU0Z1gmHokQszEoohW9UZpwtuXT-thY76KhyRlMT3_KcuQ-nwD1A8vv9IJM-eNbi4KKzEamu8Tz9Dth6c7w3qEyFJJLMHsFiLKI4A3CtxL-yJ_SzT7vl2QstkpVdGQdkuJAhWtv9zLse7Qm5x7kJrtOmNnqe5_c27OzjYdGYrZwIpeJQzt1ikUDtFhoezn2Z511Oef2Yx724PVRu8niX58Q5drjU9OJn1q0br7v-i-VgvbTUeGlM0jgmy11S-o7DGw2U1aXKjB6p3S2Fb5P91Jq2qZ4Q2IuOj8Orad59gPZuHZS6qF-l6Rw2WgjMUjhs9TxqKsvjAHZjL-opbN4s6L869Kh7O9rFZoH5sVC90uzv63wBbufJK8I8bNN7h4HWr87mwsW5tGnRMzWbIzvUEbGS9cykQOiMGKGWk7kQzYScwRKA79o6ZnrwDHQ8jnnNEXie2IYpm-bdsByh972DqLSHQf8hhydF3UJQptkGxkgn2R0qg69xRsbTRqS6LVPmuDzPyrKNcTPEtyQ2qoaSKLUYZiUvmHRBdbFY0Civ9VFmsfH2wZH8puWSw-XRy_6suTNL4XjZ0TQrSuMr9bsjjB8-KKYFFcQVsWgZLvLbnE75NI_bb1KOq_PY07F62jVHucJAShXS0L-XZb4v1zDH6VNHzlCY6a2b0DzR1Yvf2rW1swn6k0R31KqIw-PaLU0yYZaoeVxJgqgdC0-Hh0ZxzV1bznaJuZmuDLGzsK1DZ6wHY9ra8U_bjYuJTohqrf4g70mibz0zHeoF5fEFlY8NRnRWXFHECKJoe6NvS9p2ufjvSIQKwGaqkFf30YID7Pt2uMDousz1J0hySPoJyp_yDQVs2HM94zL6ViZMDsO8h6JqoGltHN8i1l9_puA81YTG8mUJzpzQXJF9YCWlNt2hUiMIChQ3gK3_8q3RTjq-2Wx-SftcgrSGWPGDacPbWXNakKA69oZNOGcq_2EODs5b11uNMN-v7yVgCyzKUhj1jCHSjHzH_0RIlvHpa6aAtnGjN2HU_4XG8uHOZWFFYkI_GgaJvWoQMMPk5aoObfBh55zcTzL2DvvbISmc4nwZbZmj25Ju175ShY8drgz6vCvUILziQoGjJhu03jgMApANY5xejzkjNv287qZ7Z7Vhy6nV60gmE2_tRE8V4hC0KWedZ0JsdsDOu77nSmMYPNWnA-R7YWc9DMjaVeDCY3mk0kI5YVeV6CcOkKR4dJ068Q_9skFesy17ToUN1pyyGKkh1xUJzM4d5koLl6sdQEg0FbjkDmRLoCaep7_PeFnDc1CH0Mn_yFbnp27mIzafwbxSJR2Cr636PIEOHwvJuJ1DREoSfKZYalmGyS7NXRDP2G_6cGe0mvdRDeUb0LfsluRPS7DBf6cfTI-GukCmvuSxmXiNx62eIxZnwUvx3ROnQU3WxzMcPKswnhMh6K_YdDWA_exe4Q3uzn4unCCJVZ4kgkriIGbSPgHYretlBxiytQacrhnzv0a3OHFNr4L-pqxlNGFmuNtWjZK58pouw6FZ2QT1SCC_6NzUvt92DXAV4MV_f5x19039WT-m5NOnuy-k1FO5I8LowSkhkKVV9Fx-zK2HUqA5cEHWZABGkwCKgHNcoFmCBaNk9111Q3Dmvr9dm3FsIG1n588hwApPfD2l40tmMM__Dvtqq88NIY3MDcfI6zwyNhsOA==.eyJlbmRwb2ludF9zbHVnIjoib3BlbmFpL2dwdC02LWx1bmEtMjAyNjA5MjJ8b3BlbmFpIn0",
-                "format": "openai-responses-v1",
-                "id": "rs_04250dc09a611d0f016ae153e2b2f087d1adf2847577f80e66",
-                "index": 1
-              }
-            ]
-          },
-          "native_finish_reason": "completed"
-        }
-      ],
-      "created": 1793151970,
+      "created": 1794423288,
       "model": "openai/gpt-6-luna",
       "object": "chat.completion",
       "metadata": null,
@@ -240,36 +153,36 @@
       "system_fingerprint": null,
       "usage": {
         "completion_tokens": 114,
-        "prompt_tokens": 1361,
-        "total_tokens": 1475,
+        "prompt_tokens": 1628,
+        "total_tokens": 1742,
         "completion_tokens_details": {
           "accepted_prediction_tokens": null,
           "audio_tokens": 0,
-          "reasoning_tokens": 72,
+          "reasoning_tokens": 55,
           "rejected_prediction_tokens": null,
           "text_tokens": null,
           "image_tokens": 0
         },
         "prompt_tokens_details": {
           "audio_tokens": 0,
-          "cache_write_tokens": 40,
-          "cached_tokens": 1188,
+          "cache_write_tokens": 69,
+          "cached_tokens": 1426,
           "image_tokens": null,
           "text_tokens": null,
           "video_tokens": 0
         },
-        "cost": 8.718e-05,
+        "cost": 9.3185e-05,
         "is_byok": false,
         "cost_details": {
-          "upstream_inference_cost": 8.718e-05,
-          "upstream_inference_prompt_cost": 3.018e-05,
+          "upstream_inference_cost": 9.3185e-05,
+          "upstream_inference_prompt_cost": 3.6185e-05,
           "upstream_inference_completions_cost": 5.7e-05
         }
       },
       "provider": "OpenAI"
     },
     {
-      "id": "gen-1793151972-sZSUalN6ZBfN8xI78fxV",
+      "id": "gen-1794423291-z3AwBkQfemqCVPgWPfzc",
       "choices": [
         {
           "finish_reason": "tool_calls",
@@ -284,36 +197,30 @@
             "function_call": null,
             "tool_calls": [
               {
-                "id": "call_cPYTnIAqLV1WYOObY4kbjAUD",
+                "id": "call_qaBl0nu4cZzXuMQrHeN7ktC4",
                 "function": {
-                  "arguments": "{\"turn\":{\"kind\":\"draft\",\"behaviours\":[\"A Python CLI that converts temperatures, with one function from Celsius to Fahrenheit and one back.\",\"Tests that pass.\",\"A README.\"],\"principles\":[],\"phases\":[{\"title\":\"Temperature conversion CLI\",\"criteria\":[{\"covers\":\"A Python CLI that converts temperatures\",\"outcome\":\"The CLI converts a temperature in either direction between Celsius and Fahrenheit.\",\"anchor\":{\"kind\":\"contains\",\"path\":\"temps/convert.py\",\"symbol\":\"def main\"}},{\"covers\":\"one function from Celsius to Fahrenheit and one back\",\"outcome\":\"The code provides one function to convert Celsius to Fahrenheit and one function to convert Fahrenheit to Celsius.\",\"anchor\":{\"kind\":\"test_checks\",\"argv\":[\"pytest\"],\"path\":\"temps/convert.py\",\"symbol\":\"def celsius_to_fahrenheit\"}},{\"covers\":\"one function from Celsius to Fahrenheit and one back\",\"outcome\":\"The Fahrenheit-to-Celsius conversion function converts temperatures from Fahrenheit to Celsius.\",\"anchor\":{\"kind\":\"test_checks\",\"argv\":[\"pytest\"],\"path\":\"temps/convert.py\",\"symbol\":\"def fahrenheit_to_celsius\"}}]},{\"title\":\"Tests and documentation\",\"criteria\":[{\"covers\":\"Tests that pass\",\"outcome\":\"The project tests pass.\",\"anchor\":{\"kind\":\"test_passes\",\"argv\":[\"pytest\"]}},{\"covers\":\"A README.\",\"outcome\":\"A README documents the temperature-conversion CLI.\",\"anchor\":{\"kind\":\"file_exists\",\"path\":\"README.md\"}}]}]}}",
+                  "arguments": "{\"turn\":{\"kind\":\"question\",\"text\":\"What should a user type to run a conversion, and what should the CLI print, including how they choose the direction?\"}}",
                   "name": "draft_goal"
                 },
                 "type": "function",
                 "index": 0
               }
             ],
-            "reasoning": "**Preparing test checks**\n\nI’m focusing on the test_check for behavior and tests. I’ll need to look at tests/test_convert.py and figure out the function names I can use. The CLI might just have a generic test_passes option. I should create anchors for each criterion. I’m thinking about drafting a criteria format in case there’s any unknown schema, likely outcomes, and anchor fields. I’ll call the tool to proceed with this.",
+            "reasoning": null,
             "reasoning_details": [
               {
-                "type": "reasoning.summary",
-                "summary": "**Preparing test checks**\n\nI’m focusing on the test_check for behavior and tests. I’ll need to look at tests/test_convert.py and figure out the function names I can use. The CLI might just have a generic test_passes option. I should create anchors for each criterion. I’m thinking about drafting a criteria format in case there’s any unknown schema, likely outcomes, and anchor fields. I’ll call the tool to proceed with this.",
-                "format": "openai-responses-v1",
-                "index": 0
-              },
-              {
                 "type": "reasoning.encrypted",
-                "data": "gAAAAABq4VPr0fwqg1cOz-2s1Q7tSpPHVBaG1nPsKZcjS4fReMJytjSr1IrnvOm9ydi_U9XISLRGn0-BqVAuEsLFvaA6xlVOeWbkwyE9TkzjRzMVy9IHL7GuaynETOOj3kWzdRTT0SSQqRL1kLBI3HrnpmDtVGTlmPWggrUK0XDuttbVn_fNZtkBbKM37tlvhp7zyGwk5njPil8uW3wU33lOd5C_AxiD0GbRXQ5avzMMQ-qxCr1RT1nwJSGiNE5u51f5Czlw8ownn9_b5BOXfr2aRTe4pSG3BWm-5MIRHPmrZ7dZ2cKDP7GxY6iqtfQwENUlGg4CuORCcIwJdiPBdpYdHob6rpOjhL1yKyxHdKkdJ-fdAGr9LnIOlyWXJrkDhyJzE16ChdJafUYi60QBWA48Gl-O7X-nAuCcgHbjX8kZO1d8xefAm-LSxAhyA3eCq3piGYI5gkHwTk_7y66dQXJsf7zX9WwmxQYLgkBnzZNSTokvV_KYjo-NhdkASeyM15d2T5YueVqOrxZjhaSYNAphrAqIZRvID4dhTaQ8eYqwyFW-bbvgZJvpbKdNx9SMComkS4SLOzXPQEAbCVYrf4jw5XFULQ1AVa0-dpipHBBYb3C6LNZQowP-Bp3kfizFXOl4K6VsosJf8HrrmHh4IW21WtxzlQC2rRbKq2yDXds0WFWuzXKPzi_5x4hrjiU_JWC0lcc93BcJNOS-s9LD3Q17qd-x4S0D3-rVKtt51zUUYREuRfql-esZcdhseXtTIe-vpiw1Oms11mN5nZ4oea-wBAeF0E4hxxzjjP0PreCBc3_WxYdTKBX_IllXPYiJ_xzleGcW-Dn6v18-rwEMjlJtQTAtxSlgt3rmlhncRHwwx5E6C9c6vrpKr7uuMajKwpwY61_1Yh9f6I3c1IGDMLhlJnE_Y3TBOgLA9JCH1PDCadwVbZFef5SEboJgbJxXaXxPd7MdPl8BOTfL-Eoypk_slZMnjQI8GDTTcADJHEEwpkKwNg9emo_qbW3Msm3TJ6VntorfrzIzztQqIi8_QJHNmwbRJDLT5NP8DQAL1BUkxgyBLzReet4pWuuzHXWuIVgn6RAUBGiGNZ8wpNll76M8KVVIhdOLpRjPo2awzl9Dz_vNHywb9aG3JUJrNpARjF0hfQOp-JPtFKXhZN2eqxvIP3PeSMwpORf4wdbYE83iZv9GXAmNcQc5TFKGoW-1w_MrFyOQ_jISAzthOWzr-5XjhMKJ2CRJBxBy4XuSE3NyDNGT9TGtA-Ne_dHDyCIk3MORO1YysrHmO45FiHa4ZkiynNuYAn7jslGQDwxqm_Mt7m4l6CT23XbzUskhFlCn-eSeWn6aqXAVcXozUOZqjicaXr77QNr9S-dCu_jOzXuXPLEQ9TVMCpYreVD6jp_l2j6OJKazDI8r4KwBZT4Qcf-Bo5fmFTJshcZxJPce7ye1rR1N-8eMXZuI4ia879XPc-sYijr43_7JW9LU_81HoDffccKtd7DGk-MwrG4arkGtn_0fJxPP0jZE3b7DYoot4Mtw0HGR5sy5c_PLeCDLC-T1Hc_Rpu2yW4Y9x82mi3vJGqlyFlmog_FW6tRS2qm3qd_ky3LIsnysuY8L1y2Q9Cjo0eSWBcQtZO3DkQ8jtEnkvXHD-r7kp7dysTsiJVZQZO1kRBGjbJdDwriZ0-NSRK56QNwBXp_h7zQHef0ZVF8M5tea17sl9gJurJXguhCtBUojrRkStxneGwrpva_XPgN8vFGxpJAvaYyY22XwM_zymXjZgGhkAWT-b7AhBn4lmBo5mdbmN4E7gmDFncVS-3oFkTbA0BOGCtZmNv3m2_U3fHGyZXBXJDFsRtJSKf8swbGbQ0mmaY5sp9leVpunWV9saXIJ3LPkFV1hs-Zj0VKaYFOjh6GfMsdMmPJCfKlM8x8xegW2JDSf7spMR7vwSid0xlnxgg4qu2TfoKdfQCYR4lUmIjKDAKEbJg8LtKBCgJRJ3OLarStfMONdgyvrj3Jp1Eeaz-Jk-k1Hg_l_42-c2VUIvArLh4UTaUyTAtQcQaLb6ysAM5gVbUc9DqSIr-WlNNIjrdbVbq03hlEGKfQo0L0WyzGBeoeDCJcw1r_TugCjF3d7B5bsVaqykNgbJ3BbFkPwoYmdebCu8vZ65SouKQeXZk6u3QEHwQw0gTSkeKQA6OxMocTyXMCzfCbe45fIm3nSljsw8qftIV0MoVX33Sp1KeQuCzZRZrcOfmwfo8fEKJJ6NTjTmgfqxKjxPr0h-6JIR4VXwbLrw7skYoGjIIShOxgMhIOGRrD_XkbXW6HE_V-osQflvUuU_NEj1R8yqEgcKMJmZ6q2Dtgld71Omt9VY25lg9diSU6Vgmkj7K6LdjUI67pShPdcqVXOiurPhfPuVR7wszKulwQEWWkNfq1ZEWEKV7TBFl6svDdzphIyk6Mr-LroTlDxEjKwgNS9r6Uw7WeVXegIfVH4njaUQwV_iE-tcUuZXOT8MoN6R3g_mAtWVZbexvBKRaZRgtIItUT1ZxpcHDN07ZCRb5SbwQ1O4h4Bmz7TriMTBca_ctcbAAAubrs7tEwSotGIcIdLAPVE5O-vBN_7OtIKU7RXFBNYRLXQUDfonXyx-NKlGtV4OfpmNxSeULaKe60CJR8sWde-S-rcbQz6b-hkKagvqtZfGuAktWenPREb_MbxtiuqwGHbx-kuiGzv5VJE_3BToTHrOlGH-9fJr1wJVHEt_CqfHO855AZf8d5CKIC6NXGF9c1CaCn-C8PkKfAUIvmvBueGbZlILLLH7M1mzC3Rt4cNN_9-AdvrjPoYr-mhf7x0dCtaEWVvMQtxkkZ6nMhUvwd-O_cuEslaW_ZJoce7hLafhOBwZ-_zrv6rgmcIryRGebuK_WHuG-7WEDzZzyDwtTZrbyxaZB8ZuD8MF64F6PB1rQGSBRxQkrPb589FOWnCJ78bOR15gLdZqjWZrO2Z9N3iRAlCIZJn5jgdtHb9kQhXScsfK-6q4-gewr19Wf6hIoEPmc6fd34QGSvYkjZ9Q1ZW2H2pYMYO6cMBWdT8st7EfGblgstVGepBhOSt13D5ycVqPnCEdvnc_rh_VsZR80yId2I_zZiKq05_xyGyMpKYv14GdWJW-OgCaemt2e1DS50j1WxPLRWvgnan9-B33sRJGlo5WvB19DoakLnosrvzFc6xXIWPZ7EzFT-aFZdfmZYwRBHbcGoNRhddTNptJnqMrmu2avzMW7cDJx9qH48T21bD2qh0BlG3X0jqTlzUX8hx-4qu-2pco45_DXG3wnKS5LSV9kyRIzXpvDZ_0PzCtCPX8nsKaZlvZ9JVLDboBgwLUz-QkbkPpzOfk1UjhAMtg_R1d5Ue8ZDbbGlV0ac6Ea7mKvxi61h9jgTvwBgCHJirv11cbXrxfLM89i-hTrSq7Tlgr_GohINNaHmPZp4BoPuAshy7H6Q81QuL3UFa-pQou1k36UkUDNMPQhfU1VWQIyMZRdDFy_YU2JmsLAal8-CYdLNeiHOHpK86I0S5EVKsx2xDioafh1nGicaXGO12pEsIJEkgEJHlDKN2zspCul0KErkJosdrcnStuzFgp4tByRduOQze9_TNsgqZUE_J9UKoJ5WjosvQNybhXtyB9WtDn9wnPOEHgm2zC3e2ye9B_AzIQqp6UedVWq_P6oTag8S0k0EEj__8U-WwkCcRKOsz78Y9VQMKHB_7AgU2dt-XhmtzDYC9fztqUzZHVlQAq8vXI1SpthWCtXV1COJOMt9ZhaFWcEWeX59Tp4u7WlPO7akr0mhCjBcW1CHWnH4zAg3Irt7pKdBz3N1IaS_B3N5rZIRk0azHeoMvuMofQf0lrBwUkcHfx3_C1u88y4Oi49WARUFr5iyQ8vMQrkTeYPt3rtLrCES4Fg02hlbI6V7ki7nOmY7B0prvjpdjDn4XxJWK81cQKiRCPvpkrXf_kYsNxgzsC40EKzHdVdfTU-AKAtpb4LzCwQGxMWtWYPTkvAng7tA6kJP-fbF3R2PEM5yT9hAfvoHcV-XlXgrocBbsK7zx7T1z_YC1Dg0xXn_xi5n8A7p-63KgFXjzhQLzcyK5v0pA5xNu4IBRtT3sRLLKhSnig6sMiYQ8GPBFyXju2JH8_7q74NJ803LPhISnyvOVzS0epWipuMR58FKcyS5oYIQN118qzj0uc3rVOpYIyEoBjq1ecqOQwnVl3j3pLs5wMeyspKpK0bJxria3G9vtkEZSs91dZmq2YqrmHbyPmHZCSq1kSHDBSMDWPaA2Q9AGoI5Is061icwT7Gi9-irzPhjoHtN-nPTOZzhk4s7RuV517lBp7If6ysN1WQv1OsOn2fdH4jj2gkydssyTyN90r8MS0Tz0rd77A1j7lMf5I6UcZtgkCiqY7mgr9tg0vpbDKljyV6o_19WRgs-vISKOH2XDGQEBp-L09dsY62-AyeKJexTHvtBWCRJDALrFjcbf8Tpk8l3uqbqBCCIfx4p11kD1ASq1DGXgnnDxUOP7qfHCulejQUCIkjWWexBO04eeBOo85Cn0ffnXNHCUgNRleF1YMkXQOvGpGbC7_DDiqBFDiQNflTnX8zyHygo-abH-FnTBMd4o00pfUkM3iYsXOxCHZJ2l6oiYhsN3QKYN13Z_vnNrxUZZJM8YjSJpOWW7lMiAwyo6zwuYRZy5aDLVHWhAkbUsfLdSaZbKY2v-GcMGV4X4YiyQAGUDZWQ1064NA2yz85wQob1SrErgtiZ-a_9nEJi1B3oxJMBIsB3VWsuZaLbLL2siSPC9yy0MVlqXlrzctO5ME4Oi2vcE4UaErL1DOgWS_sswimz0Jww_q3DpnvOyFnfBtrrjDEHip-0tauWRTaW98ychyRzpRj3THVTatwhYvVLHO265HrJnQ8agVgO8Fqigx3KVxcvHHbX4wDEAYzVQHBzpGPGmzi7_t3R9MYrxjqLSPQ39jfopXWrNGe7mjeuh0Amjbfy0q9Ct2wEMUMzoR7AoGAjoruTAoKbjBplWQmNf_IOiSaz1pz8G3jyLvaQhDPfzXwguj85M_XApvZOI33GfmTkHd1s_duNK69epRj8jjPSvVNYd4f7yoUw9t83w_7nQSO36q6hEz1zdG-urecFowTKXhX99miqiP9YRlqKPgcqLVz2_sAF2Yz44uUsuH_bcY_tVKSrAOwxNNXF8ClwZriGY_skln49NKrv_rsxiHJziflJ3bkxAPWC9a6AQXbWbCAxdR8QF3Ibzqu6Pq-LAcWzq2S_szZjB3gaTNlaTDM28njL243byRLkMRcpZLehuF-BnLeEm5jsTxKw0qdziasezuPO8eb-s_Ok-4WGxEeoj59wSsZ2v-5NDOldc_OVKclgrfu9lQ1SX36CnS9crThVVcc5r0he3X4th8wplXc5oqpfFlblZ9umg_MObk5uENovrDNPfn1k0Y4fnDYbiPUh_0FAr9fl9Z5tuoD0tAyQJvSfH_PK523k_aT4zKUbs0yI-TqYNXI3i37OL8X6KNM0EWOpT6-L0OBEkCEnUOrpkQYW8qD4M4bToXvF9ZGI6FwbxqxZV3AGVA-5lqWjWdb-cEwvHBcnB-aWKhCDYEFtrs6vnvYuJMiox_cg22j186vnnyypZM08m4E3wQPfAfQvk7MDuiM0Li29pN1jFHN7qFTpeceiMlj76lOSJjTABXw4OEx0yXvr22FKaxO2yMTam57umboR1IK7Gc5cIqlTN7MrudNmng6G3ySlMD2aFyGDOR2OnskmVg5DK0aK-JtonIHPTJV6jehVpwJmtQ5bnsMVWZTZDqFs7fmdsA-7wBsyk3rrQvhCLo7eIXHxzLymA9tnHzvQKt2PjdfqNQWBZjzpcOoBAKghITU_cPNNLuoH1K2BIoAQY-OPmXHolHBI0ObqsZVx27rw7IqQ_8YsPQYT3O5IXyjlJ9zV6rG_CxRrREfPH8Hl095jx9D3_5MYeNROncY3eB10DC8F7XzDYfEoL-Ma728fduNCD69jnsbRDQkdwlWTUD-mEU9myDj4bFhAzEXaTkVB73khxxlhuZhMx21DICAo0PF9hHhbAaHfc2F_xLdI7ZA_dk-FkTZUPW0laZpxrAWL7SF0OYpYCgvmlBJSq6ogkxBzM1q7DsnBnLH_c8QohnTVNjuXtgL3Hpl14Lc0emAefMtU8Mg80g544TOr0eRQEuJTtsNmqW0JXGkk6abMMpim9VVcqAPsETV3rhyvOL1PB0RwKaPalApQIWmrdgzSJqOhpF5ATdM3_xeYtb3O0HnWsGOjp8egWjH9FKxIbm2JV8PeVC-L8mQxpybopMJpt_ZvNUmiyIdWHwh_N7TvF-4yeB6_rxNCp9XjN1t9Rqbxn-dSVMlheFY5yeT9IgZT_3NiOfPrg_2xdKPG0cbdoN77sbsrbuAyu57Pp2PxN8tLNMQt65jAhRx3NxpTeBErVkydm-2CqgvP77bVzPgWc14JovtDxO3vTyyKQ0GxRSN-qnW1FMGwmZpIrZXN2g5XRmaX7qoys199uToD1RokhWhXKQsF63IkwMK2ALJScAczCOUnk_xxwit9VySoCiVJ1yKARkQ1JaKG6I5xSqYNIUhHzkiqQqHlCGQuV6pnopgpBBLGUlRT9G8htGirL98M47LhGmqHt_Nhe7HbvIJAJ0Su2HxalAYcB8b4jY9V04L7giPZI-AAFKJhkfXZOLzK2BlhMqzE67Nqmr3C0WLpk6vmhVsbJzQ4st8L3Xp7vXCGigeEIMAN5emA-feAOLrOyCxcXqEuN-mSIy0FXE6IhTpSVuX3FvjeNsWO0q5E_btwzIJnuyFQBVlHo-AaHtJZfUOm-CbEfi7DtFs_1dUYC2pi6FYJi4NOD4GaDL4f7wj7bWOUwMjDASfrulzRR25szNayZhjL3BCChip3lY86okXJGff5gMpeKbJ-_CJeEk5vn_5IvLKVT2GaJetu-Cf3HOQByaKigmpYG-lvgsiuAE7o4_IQzf8w_dhw9gmsHMq2Vtz0rWPtR3DHwe4vb4gJdUSfxCiBx95eiaRMO--ltQVulLW76n_434vT6oUefIk0dNtKY3eD1Bxmb1gUk2KLxwq2ufA6f6y7IYmRdNXOdh-W4e7i0AV0LF8Bru4GyHP0I_sVsfgJgkrKjfbFBmb2fjNAwA3S1aYc6Zy1RueM9N3zzB7vk46JqUQERk6nqF5Mj-gMpSD6xjsHRtz9KLKhVARajZ5jsMFsZTSIg9asDB9ik_wunIyczFMA01iV_I-cIMeYYhHzrabfVkwVRUlO-WZmEynS28vYSkJIiUH8pvDJA-FWEAHoyAagWLI9I_gEcMKxTADjt-Ew9K9zYp5teTedpk4S3Mpi_6CmvmBBvsHL5oYE5njafG9dEJ0vHGx2A2UI6aHdcNwtVpD49FhczerLfah9Yuz8dVyxllGgZrgAq_vV-cElXud3m53Qg.eyJlbmRwb2ludF9zbHVnIjoib3BlbmFpL2dwdC02LWx1bmEtMjAyNjA5MjJ8b3BlbmFpIn0",
+                "data": "gAAAAABq9Ln-egx1O6DJFvKDDiKb8OLB5bdGXNXm6lQMe7xLf1M4BOvnlgr1cDFq1pFAPHo-VQMdjl1DkuS_pLqGxFma1bG9lesKFPU197fLid8x3zT9POpUKqTTSvGa7YohzJthCNu3tBA20Ju2e6rqnxnbnFGNdOcw3nnFdx05whrmEScVd_83bJb5csGDFqw6NxHbidb4KbOpnPQHXDZ-F4nR3NnHiBDkMnIk3Xpe6UKkeDM2VfoLxmwefmkJmgc-oRX_msek1-g8lLOX4qDnbx_I9MKNHoUhhIZF6w4UUue6VshFoolFbgzXEDT8Sx-DO1NHVBw-DyIFuDHxZdNuDi0UC5iPA1x6HRHmb3maUCgrSmRJNF8vQqd1bIDVe-SOzRC3VLCxKphtW0t9rYVixBxO9HL9F8si1LyxbX0Py7Pe5Rg9YZAK_pwEc8DTFYfpKxJi0OC1QvWc3qpx_Oxz3lSWXqj9WyL789IQaQ19WXajKA9AUEGqUZaYsp6U7fBQJCjsPhdeOGLTxK2Ci92HT1d-0gZWUSlNHiFVaFIMQRYcSqTzm3IhlRR1intVBgtYhlWALY1ZlON6kFoG06PiRGHZXkuKMUP817jO0VZrbbQg8UBIkoeUeBY9bBF4ptg6od1dufYoPhrYw4lUkGxLg_UT2W-MxDjPrNo-fWCBwizJaTXsidu3X2cqe4EU5yWJeDo8oj7F76AyKujeyjNIgrqIfy4BF6J2oIfdkfqs3h4jgvSk_6zl4DcoW7ewf9E9VYij39u94DiNeg96h5O7bcPo3YwMynu_an6sxOBZsgUX9cNF7IhS0pzElc977x9IVqRWwMgl1052IZOUVr4N9_eErEQBmtKCkV-2z05ZrWt8DjkUU06DMHfahSVr8U-oQw0alYpgugYDMYwLOX5Je3keSUnDN7eGU6qmjBg-C-AJ8vDslfZKs1F4dpWss7_UVsc9doLnVBkIEqFY3ycm4AVWcceYVE4io0dl4G4t82GKzhXTvVxUFBhRntzmrfz-SgxW2ak2lzsv8wjq1cgXricdcsnrXH-SOL9QhEyWAjdHoL4peA36FsGwbi6vNkreJOdmPSOw6NVARibfwPzOLbZPLhVOBBH3YLj-UKhrXvYmI93Ir4Opglw3DXrlW3AAqJI6HdHcPjswqiqAcRXplWx-H4N8dr0aUcCPLIVtw_9QCaoI3P7lM1gZiZCa1c1U6nEdIrngH2MIdHerRyMJIyiBzzrgbCUAYTNTpJHDdEzbk0HQKtocHFxyv17FrJ8AR75rtnFCKoDaCqTijM7BeSArbaGsnR1hQXPFVk4YomaSx-mfwXJlQ-GebaQeUWmReP96mQAT6MTaUbC-sC5uPMB4jS6-LpX-EeoWeS2pTXyxJrrw_bfsTJemdOOyl7OQ7Hu_ozgTOk3gBYkiKqMmdC7IRFPyHXD_tDjhHI7nvoZSvRImc7IrLm37OxY5__RJ_VWxYWeSja6ESsfmpqijKvN78Z8-p_40cFh9nob8nGzFO-dUuWLsIbvVYnMLajZzGaWsREgS72BLWjy_Ku8fZ4rMZ8gonRlRkGC-hDRpJhjyXckISxRPKbzJq3R_T9q-MUleRaxujdH2BpacuNBSu2vXEW8UQbg01iG1UHC3-kBYzTkrxea7UDrrMJXWOazmW5A_Cs7N0y0wuIMkLhgf-hV8aV1GrPrLBEvtPO1XRDExdwPLaSNZa3cbRDmpCBVm-xI3G-HXmBiTD7adicTvsfN2PF603WJzpP6WPGgF5yAO2OFotU27q4murCa2w8G_WxXprvOl7Rl3xgVgaVnCHXTT5P_sNtcQ4Fk3ttsdztiGyGo7LzcRXTQL7OOVoDbDe4zA-s1_43MFmxcsrFoI8tbj7vix2HTlbCWNH3dsy50ahKQIcplERWnNhFWzVFNBOhsI69ANuQ9lvCAlHScO-mm6alFsMVVAyIbWAVkbqpYBdCb68jI0-25vDcfuhg2dqhnXzMRcpIZuneiRX0-nCIFVY8U_Xw9LOkdrorCTS3zQrBk9UoajVwTsyclu8VTEtToW0VBo49DgTOzOo7_hQDcNnAHQqYS-odZ8X1Cb3z_FF-Le6_UZOlZe-lWD9TGfeoEA_aIMNBOa5bO1F8NuGTu4EQt8YVSKI-cjb2gKRV634SPduotYoorvMdsowkbnrukTJjSle1ZJaU0TvDXMxLoo5Hw_p0Xv9-UWORovX6yBUmDSGuOTZemHxQFfjAofJsnO3LK6AuoeVRVw1zssgEJZwmECi0dxltYHjt13kusC0OtnTwvjxpJhVDYbGtUPh41EPFVqpwGgZ6zncltcdNNuMOQ5ZxMLBjbtFxfUHdnFXuhLoRuFjQ30na3rSBKMsZLffUXCJ7xulErsxTRCNzz4X4WaOYp7KbgsNnlzP-Mz9m15syyykG4PFDSs7lgZpWKHCqJXtq_29c0h2_eR-2UjfnTAOCN3Oe18MTq3bOv--ubZnx2lrOof9YbjD86vtJkJPdAinlrpYWxjsRbpOXQ19IrMXuK9rpUVYSZg9cuwklaxEEOMjKpJZv9wazeeeEUTggwTdBWt7gep3UlwGnEEd5hjgF0qf9rBBzTq_yGZz7CHUAuLKt66F5oZqgmffMPmg2ioKca7R5LkhYJt7Iloz-nHEEBy2Tla2IVTlmvsecBzNPFvmP0u4l6wbMciuwH5r1OrABV9h8S-Ko9hvgn7tQCbyewssEY0ZNYVRCaHrGMJc-BuL1Q1BpFYIK0biKv5b-KNlQ_6oldtLM5BT_XMKtOx5LkewSWhmGiGmcRaZuIIg5zy65CqMNJq_5wXLN_CXnHIdTLROK2ptI2dFMAJtN5_MRaYn5XRrMTMWhHXY35EtQKqQwj7dSQrXlXADswmmFLQ9RFOHgneF4P6HZ0G9EaojIDlCmyUJqNvJB4KbFVgGONwS0G4Zp4HI8zG9vgAm0OHXa_XokfxO8W_RxIVBh2qok-gWPV28EJUHf6qEHmeDrJSUPotxc-bhog64RSLFQkmJGvuHudiD-z5EJNErfZiWGEBKLCZYoBl1XA3SMYpvFE4xXw3h8IgVqKOQKdmTP-bSEITqBlriSWd4PzeryfNglKxMrJFQDLYGQ78v4xsWGMuymb63zZD_VzZh65E6Uhvs_AJuCj5M_EHYLQ3ChU8UA-2Rd0bOxNJI1tBkqHLEJMfS6qvGQOx-FOtzvr2buwTMu5Rrbwr7CY9Lb6QeJuqqBh_EnQLwo7ZkOkYy5sTb0CfcGFfaANmcTXIMILNh2C-wsYdT0xUf_JXn3Kox7FwTGILtw0Ia6GmLrQwRVqR6vOkUY47nXk6JeWntJkfy5ckaFhOgwBNoragtnHG25jRW610xf_gDyR8GNkJ2I-D6-DJBdUEu6CNp60a-kQ6lG3LoBfOR4zEHd9ck_BikZ8eKNPLWjz4SWC1dpVRhrmhOAura2yNE72__3t27hIxzRhtWir_oOKE9Em8zsRmkn6WB3KzIegARu7ALut-DPPvVugtc2IclalUGEpm1-GFzm0XPDv59RIWEFFPwJjdQa6kud3psG_bDGi0MyLsjrzz12Q4Jzk6ftOUYCHBg6zhWCC58PuEQgZEPkkwtx_4YRdggI94CjKVmziVDRn9Sdq0mnfA8HDZ8gh6DFYRWqZe4wskWxKR0ebb2Oou4zBB1zecKm76EDmtigkYm9mVsic-EqHxoC2kGchGFYvPNBzCUe0gdtS87hSWiv_Ij6Iw0SY3zK9863E_ntDkHnS6MeLpqeMUKUuj-w9_xhhlGyZbP_rERkWMqX4wsJ9Uux8x2A9NsziHrIDcsnqAV2uvVSt1asA=.eyJlbmRwb2ludF9zbHVnIjoib3BlbmFpL2dwdC02LWx1bmEtMjAyNjA5MjJ8b3BlbmFpIn0",
                 "format": "openai-responses-v1",
-                "id": "rs_0e5151fd83f5d0b1016ae153e5a9cc87d1ae1ec210b700aedf",
-                "index": 1
+                "id": "rs_0e55cc1cdba4239e016af4b9fc4db487d1860fa9bbf3e0075e",
+                "index": 0
               }
             ]
           },
           "native_finish_reason": "completed"
         }
       ],
-      "created": 1793151972,
+      "created": 1794423291,
       "model": "openai/gpt-6-luna",
       "object": "chat.completion",
       "metadata": null,
@@ -321,31 +228,127 @@
       "service_tier": "default",
       "system_fingerprint": null,
       "usage": {
-        "completion_tokens": 732,
-        "prompt_tokens": 1353,
-        "total_tokens": 2085,
+        "completion_tokens": 202,
+        "prompt_tokens": 1679,
+        "total_tokens": 1881,
         "completion_tokens_details": {
           "accepted_prediction_tokens": null,
           "audio_tokens": 0,
-          "reasoning_tokens": 427,
+          "reasoning_tokens": 152,
           "rejected_prediction_tokens": null,
           "text_tokens": null,
           "image_tokens": 0
         },
         "prompt_tokens_details": {
           "audio_tokens": 0,
-          "cache_write_tokens": 191,
-          "cached_tokens": 1029,
+          "cache_write_tokens": 51,
+          "cached_tokens": 1495,
           "image_tokens": null,
           "text_tokens": null,
           "video_tokens": 0
         },
-        "cost": 0.000413465,
+        "cost": 0.000135625,
         "is_byok": false,
         "cost_details": {
-          "upstream_inference_cost": 0.000413465,
-          "upstream_inference_prompt_cost": 4.7465e-05,
-          "upstream_inference_completions_cost": 0.000366
+          "upstream_inference_cost": 0.000135625,
+          "upstream_inference_prompt_cost": 3.4625e-05,
+          "upstream_inference_completions_cost": 0.000101
+        }
+      },
+      "provider": "OpenAI"
+    },
+    {
+      "id": "gen-1794423294-2As4BTScCFjGFBJZcJ0A",
+      "choices": [
+        {
+          "finish_reason": "tool_calls",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": null,
+            "refusal": null,
+            "role": "assistant",
+            "annotations": null,
+            "audio": null,
+            "function_call": null,
+            "tool_calls": [
+              {
+                "id": "call_ivhCEjXgqch8ioGexl43DcFa",
+                "function": {
+                  "arguments": "{\"turn\":{\"kind\":\"draft\",\"behaviours\":[\"A Python CLI that converts temperatures, with tests that pass and a README.\",\"one function from Celsius to Fahrenheit and one back.\"],\"principles\":[],\"phases\":[{\"title\":\"Temperature conversions and CLI\",\"criteria\":[{\"covers\":\"one function from Celsius to Fahrenheit\",\"outcome\":\"A function converts a Celsius temperature to its Fahrenheit equivalent.\",\"anchor\":{\"kind\":\"test_checks\",\"argv\":[\"pytest\"],\"path\":\"temps/convert.py\",\"symbol\":\"def celsius_to_fahrenheit\"}},{\"covers\":\"one back\",\"outcome\":\"A function converts a Fahrenheit temperature to its Celsius equivalent.\",\"anchor\":{\"kind\":\"test_checks\",\"argv\":[\"pytest\"],\"path\":\"temps/convert.py\",\"symbol\":\"def fahrenheit_to_celsius\"}},{\"covers\":\"A Python CLI that converts temperatures\",\"outcome\":\"The Python CLI converts temperatures between Celsius and Fahrenheit.\",\"anchor\":{\"kind\":\"test_passes\",\"argv\":[\"pytest\",\"tests/test_convert.py\"]}}]},{\"title\":\"Tests and README\",\"criteria\":[{\"covers\":\"tests that pass\",\"outcome\":\"The tests in tests/test_convert.py pass when run with pytest.\",\"anchor\":{\"kind\":\"test_passes\",\"argv\":[\"pytest\",\"tests/test_convert.py\"]}},{\"covers\":\"a README\",\"outcome\":\"A README documents the temperature converter.\",\"anchor\":{\"kind\":\"file_exists\",\"path\":\"README.md\"}}]}]}}",
+                  "name": "draft_goal"
+                },
+                "type": "function",
+                "index": 0
+              }
+            ],
+            "reasoning": "**Examining test_checks functionality**\n\nI’m thinking about how test_checks requires both a path and a symbol head. Using contains for function definitions seems reasonable, but when it comes to behavior tests, it's a bit tricky since those tests specifically check if commands pass. I wonder if we can declare symbols in tests as new anchors. The example given is pytest, where the command may act as a list with an unspecified function name—seems like a bit of a guessing game!**Considering tool call criteria**\n\nI'm pondering the necessary tool call shape, especially since no schema is exposed. I think using common criterion objects might lead to expected outcomes. I’ll consider naming conventions like `celsius_to_fahrenheit` and `fahrenheit_to_celsius`, which seem sensible. For CLI behavior, since no exact interactions provided, I could phrase it as \"The Python CLI converts temperatures between Celsius and Fahrenheit.\" I wonder how to tie this to test_passes, but perhaps test_checks could link to some unknown CLI entry point instead.",
+            "reasoning_details": [
+              {
+                "type": "reasoning.summary",
+                "summary": "**Examining test_checks functionality**\n\nI’m thinking about how test_checks requires both a path and a symbol head. Using contains for function definitions seems reasonable, but when it comes to behavior tests, it's a bit tricky since those tests specifically check if commands pass. I wonder if we can declare symbols in tests as new anchors. The example given is pytest, where the command may act as a list with an unspecified function name—seems like a bit of a guessing game!**Considering tool call criteria**\n\nI'm pondering the necessary tool call shape, especially since no schema is exposed. I think using common criterion objects might lead to expected outcomes. I’ll consider naming conventions like `celsius_to_fahrenheit` and `fahrenheit_to_celsius`, which seem sensible. For CLI behavior, since no exact interactions provided, I could phrase it as \"The Python CLI converts temperatures between Celsius and Fahrenheit.\" I wonder how to tie this to test_passes, but perhaps test_checks could link to some unknown CLI entry point instead.",
+                "format": "openai-responses-v1",
+                "index": 0
+              },
+              {
+                "type": "reasoning.encrypted",
+                "data": "gAAAAABq9LoGEavelGhNIe1YbqShnkmQUrvxXO2e21MMvVB3w_GVi2Drc5dBFfMu7MoIhpnnKlyA5S9zA0aLntpFn82TyYhznSg6k-WxTebTmgqJlWmkct04JgHzndS-5-0LEOvutuDKt78ycPx29ds-riVjaNdcyuCACLw30IwFvlTwGu7Qd4Soih3kVMqshMn-MU9ZW5nd7-pJg5pDMHMuPrkZGugSSDINsjmBCbrY6oU77MqpHMspCwhO2K_BGq4hoRI-RB7DBt8ZpQSzWMWlP9r4rAK5bK7wMNpryzIl4CTdq_5utIkMdZo2RyM9WZHv7Mi3ZFGPFjfBsT8WDaN-nvMabu_PC7bJObrJQZJQ-NEzIEPccq0cCkcPIjVvGElth0F4H7u842SlwBoc2EXlUIg-V2f7AQXLA9IHWvW49_2DKva05Z3wJ5IcjhbgEyExlNO5JsuOoXrHiLTF_bRDPFoqfOUA8v3lV02mHkMa7dCp7gfmc8yVfbkwn-gAYJ-qGHwqsc1GSv9GHhFVj72DjpEG6szRIlved43ib-kvNhKuotihyioPyHe7ORA7iIM8OhOogCYrz5Kip6wJhfRdQNdJOKuD4BKkN36xOWhMNC6oA1AJU5d1PlV2yFEq-DBeSmmVLROEB1sSkCtuPRhLmsPQqYHKAZRf4LM4jSGe429qjhyQKOHWJ9jB1sb0Ny6i_5Brd_4uG2BdQAw2zvkrX00QUlTAX0c4GS8e-ZdAtRKFX9GBDGzJXB5UNyrYv9qhud20q9fhtDNOoGTbhCxS9S8DD5k_aXNQYl7evOIVPvF_F8xVx2j7ERE5iSJmqG1IkIKPwi9iVL_MPuASyw1e-WfWYSlwwsVCHHniMLcwE3yChGkEvBC0kT6yGGo40UoPtCKzOnTVH5E7Z9wLdSWJzl1Y_RIys9t_iE0U-VOdTyfCWlJCgmP_Xn-KnCDe53bVWUfHhm0Y_OR2g2tTZUJ1xbXWFEDoF5687LfMLJ7jJvwb4Z5k31Qt2aMc_gbuSNqy41uJu5GlW0njxvx-Qhz62R1k6UxisCwTNxZlj7_CsdreZrBbhiviBAa6Fb1AF6MSpbQ8vkm2T3_MPyfmM2Yub1yTF52NunSlVmpJsfuNko88xttMHlP-PF6WXkWPLo_L3VQOJL-WcHwIqS0GJWvQvEo_v3OIn0DCSSsvcnrwvyFeIm-lhYAXPKzDhuIujMLKx83vYvq7qC62iOZ4QYVR7M-B1rx4Gc7gaS-67wFl11l5eGw0g079Sh4Ayaj59BT7OMVqDblMs769M3hS9Y78N91Xb4cLmMv87kFLEQ7NEYp1hIkrPa-Y5jyiWvj4Epk52hcJRg_YvvXb_3J8qDYXAdr9dPJaaVOHorbwMTfU7IF7Q4gvf3FfE36JYSah4arHjocdPs7xBGIgchcMf_YERugAj2c9NT9FOSCURHYzIKj2yareZuu3dHRRVBcU6ZwQiebcMOxCURyXlHN4Gvjrcd40ZCs1PQtlzDJ-Dlb2VbKmNwPucbU5AhF_tOlEIs-OtkserhhAD60AbxSQA0Ok0CV1uX9nt8U4dXbvz42hiTrkS3cqALZuTvsK7Z2G0OvEr-C9NURCB2LDIXXdAgtGpf6mh3a72KKqTQm1Y0qpxx55A5resns-iIKxA8rt1o4gYRkaqp32JBzV24XpV7pkT569XwL0f4lfvj7cwGA70uLin6MIn2iJu28iKAZNj9q11_NKSID-Jf6hA2M_EL2nAXG_reP00AGxQZNrpEWmG2RoLsLKwk6L9Qnl5Mypqcz1bJxjFihTOm-BC8BrSA0B1topajlwgDCC93jviAJhHBS3QPnweYT6nCORtSxR6_Tfo9PIMTyvb99AVuIcJzf7DU9pLKtrL5dlSERwYrUM4V7NA-NXxQbqhReBzaE1hrYygbjS9Eulsi0dhd9egXOaJev61UddiFTIVABYyXavbFnH7FF6QAKWqSffDAIT1BnpIyerWVtlOPhPspgj2WFjOCaTy0mwWMpI6O1MjDY727ltTnmDFlpTILgMb3siucdK1QCghhTlRe2AsBBynxEj55yURFU3CRDedRRrsJzs_D-Qr2SVyntV_1SQqvm4c3xuUQR2gGDCwA0R7HGopGrmaJ9XXT1kpSX2pm2UPvBn48zidv_NF18YXcWQ8IUrX2SyfeXGrj4J-Ong8gbF8u4y5x5giDnek2iwXoVKfKeXQBQKj0qianY3prkkyBwifJMKY7tA6lg-qG7YAq2vU7Say_hzRZ9B3GcS8oZdLT_aJsaufuC5R8ixgIo90Evz1FcH8ksSPWuMZ0IZhFcPzlVYd_WMS-ISiYjzZuY8Y0NygqplZUkuHwDhu5WJ40aZLolzMrBDyWxxtyr2dRK52godgBxyO-sMcX9ndrqfdW989pDLL526auqI4AYt7-M4mAd2tO17CiUt1O_WEijBv7YL8ePygYHxjMrXXh5VJfRq8p0UgjqTKkrx3q3iIjV9T35YNYpC6cxLhcfXnxOfVhhJYVdq_clekJ96tvIJLflrmRMUEjZG7omDAt0tKmELD8vineF_wVzHjRvjMz_MvL2x_vNrHYE5Q2ESO3Qsw-Ph_z3iv9q39oAtP4h6MP6SpofymGXDCbrllo_ogrcv0LtBQTVk7Xlj7HwJtf0Mgiq0CZGrdWSiGa8nqpB8wwFxNhOZZ4U_pdwKiS15xvj1og3ZPL7DKbRKOdJ6RKcviu-wCnQrX5z66hMUUi1ezI8JKSrQX0KLt_Nq5Z9FB3i_XR_F5wgvX45a9xvM4svX_43098mkKa4Wu6e06nMa_8Yr_KoGgzwL19zLtuN_Nswa5d4srtNei95duLMN8fXp9uiUOMlLE2lseVR_UFtztTXpBXH-v0_sTTAABUcYRZCcBhfBaB-H18Yxgkci6whMAiyuwvlvQyZHJw847IKEh2IHxUebH-fxELMKOWMyZikeKHpambmivDHXrm7II1zahb0BFhfOqRjxQbVq5I3dwpQ_3ptxHbRS1cUgcNvMa9YGYxJZPtb21kX8EF3Be_iUYBAXTnaBkX9q34-vj6r8ANwO21mpd1uKdIUySZH79VnOpAF2jbmaqYZFlfNIfsrTMkCkDbnuPu32aH_kshKesH9G2QE8JC2N-YL0_T3leFfPfOth2-WX4kpEORNDma8JxRTZPGuI6Y6J9dOY80Vd1aYreXtTdIT1AIWeovjQfK904vd8KyCMHYAhaW7hWbSCdmFxGAk28wlCO0k5OpXRyit6ymrfmXNNLtVDyskAO8GV9n0RkGb4hu5zdUmHLo6CH061eFXL9HGzIq76FJAdytvL3KgnEIbmzzPlnYROa-xxJV56A2fWuoHvHpbZhtw9ulJ_q2ADBybOZ326f0TWGonyX3RikYIwJmkXQPw_iA-bTseZJANhJaauIYEu-ILnJ1bJpff_uRiin03wlDYHvWHmtSA474qKfuPVUR6kL1ZRDWPoNJ113lh_NpCHXd7rZxTiOBU8-iEOv6McHbKaTqm2c5hosnEUQTJ5FNSjbDAsWRjM0VV0dAKPLiBtAh-P4RadPHHxlNKgofnyUkRIWpIipFklX-LoQUIew-p-ndZghv0mD_auezYR6xMsECnOYzImfAejj3NjgBouy9xZ0PvC-iDy_5SNma_wBxH4hL51u2aYfBP_T305KQAgJuu2Qb23cD40nyCvmSEvjvPpJxF9ZUEsmLdF6S2odE2fnJ-gueRpcE1Buaw7UD5Fx00Zw4wGI4xYTf8_DDPzIoZCnjSurD_KkUVqdcPHDvE5XpeaJ26bIfccyVPqjNQWxOtXRe4LqYywp3QhKNp65fXSW1xl2eZMH9vwjTLiHUGWj7kB1nfM-iOrrjJr0jXHwNbTkHkPJOjjuWQ9ryGpSz2o-KW2fAJiAZk2_RE9pKW4yyw1jitgDDk5y0OKFhKGww2-QrOf6rhsxmh47FnSRNG2A2ICViy7oeBadbeM8Fzs46dEM9BkvF2QgWL_wkWLa2v7Jp-0aFwSabrVnIqOBl5wy2gsBl_6gKjyGu-00C3M0xIZDu7o_GUF4tSuiK_Drvvn2E0atsWh9ShOFAVlzPMJdtk4jk0rL7izjqZDqPWq0d6eSMKHrYHdxhOiTjmOwqxOuhcVpytEjTdiGi18u3696d_Qrnp8z01n09jAJ8bNAvxiKV8PDZOSoHmYWQwh1QkweH9HkarzSG8r-7XA9iTyZfJ_ToNoBunEB7xuhpoS56iFLkwmkh7r07CdGCl9R1JJCZAt1yvtDta4be8fv75mQgbC65Hcoz8TcApS3o36FEfBs2EYe97aaB-JMwWL4F6R9lMnhC65sIyoE7RWFiBL-ARiG5Mvpk8Q_rLc4u3hs5nfb-uDCuXvtarhTWs0nwZRz0v4TJV9x-Sbpz0oKPNTomf8n6aoZv8EsxdDvKpb85iB13XT-xajXkwEWbJVB5ofW634zxhbLFg6CTzQcnY0EZlVtFkE0XZtUjL75uI9lfzYAptHQxUJG2uGqYws-NluTobvOPKP1ubPmoy7ZfJh8u0hAzS2wyaKdyIrUB4rlV8oBHVfXqXNGdn5B5dvFzJVt5mVqwXksPcMy4qirn6FTv_uwg1unrdKAN5l7Wl9jkGTZz-SxN__lUsY8MwkCQTYBYviBpSvw7CX--O_cdMYNOBWga3rmmAXZuLVuwD8lI5I1rWq1uxxVwmzNdTKA04x2FCRI9Z7NU3FrkNdmUqaVhfmGoKnBTpxiZFQ_9rxNcW3dC6UmxoMStCQ-LulxYUSrse7cky5M4eSfUGUzG90V__HhPvrsKWqdn-zRZg0PX3eUXyf5NAUN2Rp2MgYzwtbORFObREkefqXIujES4B_0VmRMQ4gikAvXFysmiuT7zYtNXgC-izeG7wgv9DyUKYJlqwirXgvt6L6Sr4YwvbF8p_QVpSmmnEAPiAptOlAjnnK068lngYv2VaQEsBwD5576fFkKSZ_sIsu5USmT-WGPCHo0C55h7UjZ7wNVcBOVIgy99DqnSrVWuqZkDe65c32miIZ6aOM4m8UaO0ac7vZlWdj_9g5YGSpRO_I0PLkykOVf9n3xZbOrWNPJTZj4RuI0paIa-45PBMDE1OLltQSOOZPhSGqoz3tqZitc4OKuzxb-gibK6yen9fmP4j45jxsmN8BF6T0FpOHLyaMqgbdLi0f1uTjxZ0s-2VeiyMwREqpd0RwHVJ5haAOSFFCGjbIAaTZAaI_IQh4tZLgyLp7zphRn7Hxa7h6cgqAqH6qe-tpGkr3-U9YzKUQu5me2BdsaMotgbIyVNonL22tVy9ZBNwDOV9d6k9Hw-VU_orC6zfGi3ZyHe4jgHWOUnTxB5A6zpzabb8_JuQws9iKoNZ7vhL9smATO6jQTZe_iMpb9FOubH0F-qeCsozjR9B29nsPzhzjITLGFk9TrqswQITceunMrrVxJVXy1Z7GBT8FkxLzYZ1VXmICCL0851807V5vk6f1tQXaf464nbgCqpHic8FQp2tfgiT8rQr_hDrUQjZxSVMUY1CM0mMDtWOu4PBt76I8ShP45FnsxlnfxBteq2IOQ_gTmhQh96CsUoRvRUow3kfSgfCAcW5cvN5oBOQI0_aGHae2uU5cvBYcN-Xbpe1rx1DWvxv87IO-T4NXjroV33xmfY5X2IwE4EUIlhS00eMdRVvouHqnrKYG3Yhh9lOrINUNM-lNR54pzPGPfBpOMbiyBqnRaxErhUlIQ9KVqtNoD14kviREEUGAE0ApIgLY9Fbso1KH84UsFzIa7zIhWBby1-ZKZlZSOIulwLCV2vX4oZn8LnLgrb204qMG1uPwf3_jPQOcGv4oU-o5oOgCu0-obsGkWRxfBGDnhdsBZ-5SVvJU7-HGdzkgiK17NdzcdBQFPGPzoWVOOmyT3EXe0maE2KKVvC0p3-Jsx4c5E5hPHJ-lOpRrkuLpnHhZcdh4mNKqiPrGHnMhuy9mB2FlYBecwOxPLF6RT0FBuXuWglZ6rpz4twDdwcMqmlekJtJj2Foj1sdf-IgkuMGdoMXFaAPR1DaOqnmH7thmsCS1eE4Ra3II_n6_jANhyGOMkyb5osf0vK8wHz84cOFPqrTVyNbN37EUa0IAMMid8_UOFqwJrhFQGMIlPyuCHJ9DfRgjhgxMxijDXf615KNKIvF9fBAelrYrb_AukHuzsxYjmk8yq1zaxQT0CnupPoIM89VMejRbdS4kIiph7_Yu15os3xlIRVXMDjiYbdpVDtdQD7kdy5641GJZBUr6VsvrAhRk4OscvahMAMMrr8RjVCBAOdyuDjW_mdRHcDgimUetyuRhqyUznJtOeMOh-R9FDQP4SGDooDW76B6oH2SOKPknwuexCHMG9rGjM6C3BjPqetXThexcv742TthpqqQXaFVB17twGL3iLR5klnwCYM7BsQ3TrKyUS-OuynUOR7Wxm1ge_uxe97WSRz334KlhLvEWHes_xdj15RAd-PdHESJjd7DUF0r2mWrFvS8BWtVnuQFyg-2ZNd1EhMx9MUlOJAr4PDiCtYLReRqL_bknKbJp6NW22G9uQS91a-yPmZmt0mY-jmlVh2OXC6wMYjltaD2tJX4qGc90OE9NRngsWlDdkrLX_5EU001qIpkV2AC2SPnLQwGYTP-A09ONYrkpbLPzbzNYBC27jYmHNAyr-UjAPCqqpI0h9z_WqbS-cMqAviZMwnaqXpLj1taYNHSNm1bDhKul8UcIM2H0y-J1HSj9A-cHhKwvB65CCxIryrz-3SyiOkh_Ws3gVNnBtEVCPArvaf_QJkloRORDSnmSNKoM8FFEZ-GSeYU_OdtbHWeUj9sGhtqZT2puW66iRReB1nM1kinVn8TJ0Y0XZFK20BcXaxoj12GthfMBwSdxC81m4Sj2Q8A4fWNt3q4L_kT2vDiRUPMDwVl2739-RWcdIUD2PI0lB2s5dzepDvZ0eCPOhKv7XyThJgfWdMgaF44JSrVwV1ienTcKJxgwVy-B3XxETEftSfEgpnDrKVjnNdbSF0b_hHZK_FiIp6HvHGTuX74GGU-rQbykVQ4CXVlmE1lMTtGm2CBRmmAyfIpgCeP4ZnzNGy_ejDiiMm3T_pZm72-LPF7KpjIXyS3yDXK5SYlhPvdRkEj86e4f7wY9y90wjf05izJStMF_YGZvZU_P0RQt-GArrDp0Wo00pau7siB5RMIxztl5zGJnipsGSDHEEQIPRgN56aSJphHzvlNS2xfJ31xnP4-aVPT13EuLVGrwYlLRRlD9tOUedvuiC2xzQcFz5vDunfpu3r5s1H39cBsks5xszFL9tYVqEwBdGnqo9IhwbpWldQNH_a4_cVR7RgdC9AD9djiDOzjm6RDKXT8sNHvFxYBOYtd9eh8y_0Ra4mGc3ICNqwCk03zWDJg7s31hiLVwwT56cjmxAXWw8clnwdF0yDjFsa0nD6okjFv4aZq9OzGzcXJjPyd-V-NkB12idUoO2P1xJ7qn8EAs1jDNzCDYmanyQB3z_-sr61SgG10Kzi6XZFbHBm-Z_M0oNVkX1VUpJbEp3fSQZ7mYK8Jcgv-oVxSlshKKBBbsMcfIuoCRRNVtuMS6_R7BSSrbQOlyVvPbVFn5By-Uea6Cpz6Rz7n3UiH5w2qIT390hId-mFLxYTeQDUnQuXnFmiQTzjxR7fC0y0xW2r38l-FiSfQx1iA9m8FfuuzFt-jm3GY-Ll2df8nl34iaJMvXYdUi40_LOi176vqlizTxmxdJeXkkFygJQ3rwF5MkE7mYNINAbbTYlGNoHZ7W5-XvLe5yxXuz6Q7MbhQbNeA8eLqBIQlokXk9vKIRpHdfH4-B1nRe9SF4w-O0CNoXyaPfhjYi6D1fHwNyaqAXsd0vD5NyFEWtGf-NH_dP1tsirRclxwCws4vtWRTtmY1khLlIN8HjxYvTzvqWbryIysPrBeMVIXkVAw2vNvTrd5-XpnPmjR03AFODnHPqF5y2PrcaLkGT5K0bBwpCmQSHHhzRJ_AmvN4P_bSBJf81BqM2b6JJjOSsOJzVk4ZUdBuF5YoZn4M901SlF6kRivDaKvKmFRQsl1ybceqb0dED6jYReGl0mSJYTDKHnfasKQ5IjzafS-2AR9_aWbpUzfkY8O9PbQG5uYrf2VQWFfBS0bXavsjZ4cFW73kryyy1LKLaRPzYZN-stE73BqwCxu9FyuhWCr2O1jhT-Q0sLdmQ2TvpK3AubhC_XBWuaGI7wAcA60U7ZbKMgqgqXFP0RLNzgJyApI5cfkD9m0oGEu9zANbDrb5RVebGFFOqlBfR_NtTmCzEjbrfqMDMGTKjRVjtriwxVlg7mufToQ4WmYxtI5rJFr99f58VjKlsMtSwxVF61vSYrxRfv609OiapuZI6Wd7ZAGD46KIv5XI7UjmdGJhzka6tqzCWaoVorJv_YaBamiyueYiawB6V_ylxKD5cLpjDwQ3S94XMqgMHFxuiOtDQa2KtfnT7uQoja-LQdwhcCciGF0-PYOrUqnpVhIu7jOYtTLBDG5lUtLyKvX6LI5SM_KIQL8ZdRMM175jfVvvJguxs9l7hb96fduLptF2uwZNIYh-qgdWHNHFWACeEF6RHmvt3igkQPh1fz-Wyvnnw3-vlJzasqbvdIvE429xjNeOUvUJav6gKTn6_2--ZMg3UMCBNZEQl5CGrZAWqY2SztgtrRlBCEDxM-WeIteK4haGtxKjJkSbteKcuuLwvCcSo5qFencShbQSgADpie72qBrSA_SRn7p2ruaSZxCdReGlHj6LzlUnGNhezzEz4Su7RZnF-PGneUANdL4aMntDLuPEluUbfFwBdYJQBQyZJTibqf8xubVt6QLblS-tIhPQE.eyJlbmRwb2ludF9zbHVnIjoib3BlbmFpL2dwdC02LWx1bmEtMjAyNjA5MjJ8b3BlbmFpIn0",
+                "format": "openai-responses-v1",
+                "id": "rs_06fb2b93978f0bd8016af4b9ff7d5087d1bc58460d5d06f407",
+                "index": 1
+              },
+              {
+                "type": "reasoning.encrypted",
+                "data": "gAAAAABq9LoJ6vQfRMTOhTAvi9JjhjfqoIALyPRlMcqUceKuU-fnctmh3pTr1-g4TLE9JfyUikbbKE8WWWQxz6nfIBVO5cwY4SsE7kXOD15yOVg0bo4Jw3dF-aH4S8hl0_mfDq0_uFmTtaTLoNKVBMHw7DpZPy61SYznRztS-PI8CyXx1fMvMrRWASw1JOVtpbZPZY9flR4NMacOqxOkpHsfFV63vQEy3GGtG1OIWW9DSC9v6yjGa51ls1xQfw0kfUMji2pjx9-O5Mr2aiT7fS9ysLx8sPqWQg9Bkjrn-YU-SkvIC7BRMwboc1oRR3aVlVEBLkG9r4VCTghsYPCIPtAjdOnfgEDc7mmjRAI1xNgv2JFLym6bLqtSjik1YwqmUc8FdTn0_-HcpdAVMSHCxnP7ZZSIjCwoXTNdy2CFC7ixDwtCczWaaTujG81r0srn0jpL3IG503l9WJ3ZoAyO3X-s2-6FidiK4gsRr0C3yRigeHzuWhxKqxyMfVhj0LBpQvyYCWXdMlr0YxVJRiBSdLIO3Mjc4J1t4rMh0ppj40PiHwBwhCIe4_dCa-xfB6HRWOPi22tJwt_rfZIgNSgI855EseH8lmP9-Cm6UF4xNMPokuQ-DYhb6smnlfqONe-b-3OaBQ4ZMIblyrsZJzRtuEJ4lRYfSydi4yaGORWQ_8DUM5kImeoYXuVdbdm2eBS5OG9qMdGDCYVHeNtji4ciULWSRcoEjhce9vmQGp-tsh1QbzogBz3JYzLZCebBtac29ldj8OVlxJQsuXK8f5BURbNdHjxBoyI-zU892PawjmPTt4z4DYZ03GkYO0pZKKxIV43MjPG34cHz9CsXfkxbukCNX9ZugskIUe-12OOFmwusygm2ceeFQYRe8ZK-pBQPuMRbMz2JuSFwBNXU9CO8-l04KBLp32SBt6-FnWoArEsLw4C-1G1R7DYs27-mcquee3iqOusuygQKiy9_rCLSm6IOEm1Yag9dptMDlit677RrBvDxpulSflV0lvWgDOChSJmhOTwdJAgFFPxXWRFfgWU6HMqYhGDHqeVYhn7wwMo4JCxmN2pDY1ucq54-QjM5TTlQITBNT1b7ptqf8AkzV8p6jSVEJmaYs54s4hJATLyJ9pjlgnKJrbgvwaTXtJdeGgCaHqiy2tE1Uye8LUYCcw96WgiIa_-wAuQ0pgys0wPL_6JdzHqw7myD0R1ZdgT6DpgQ2Mf-xKp8IZEZ3Osk_kSmCdUMNDAINOzSBtWNA1qJ40Sy1QATMAzV4zu0I9u2TbqHEnAXZXKAcaGYi3sqC7sFpxc0ivNgDT97Op45RIR-8TkxfM5p_-sn0aLqAeWGMbBJ7phpvTRU12IeEkreUBVO4UPv3eljiWSOd1ZA9k5ZCN3r7JDoZqhLxqkfzcrgWJ8LvZwc0duGU1ax-2YWLmS4IKLVmSWAWG0i2cuWffY04PJmqrTcwlKpnqGW6MB1fVRwe6svQZpMrIP-Qq3eUXhW9lG9HVABbD48Dp1j6xBS5oV5DV8KrZp91XZ38zQzoP5O64lNaN_g21C7VLMuziS8ukf4bPpOwG6cPhAXhVXSd9NRI2HffKk6NjNdlTMhzF4jWloKG_hhKKijevgScDXunAEnfGnV4phvYsYzN5L84i_epuDd-II-LqavR69KDM-h7XmnYOPryVcif5vhohMAtrLfGF6fVJy17MUiCZaESF1wN_1Y2QtIgB3LRPHGhF48GXc4uyWM5SCNhXxODxHkLPrV6LyYr7XVP4jJgBK6oNmmkSX0s1JNzxJHclJkpamclLH71pe2z8b59wnNA25JFArk55pMusFyq2yd0yaJtoQCpRQ4cqELNrYVFF4Bz_46403tAgxgMRPQiBPwyi7RA4f2-IqYqKoNY6PT5S8BbJrNzjvsxLgWu8hWICOAFHUV-azAibIayniKheh-4evkQhjXP1Mq2QjyGX_Am5Ghx5ZC_zVJp2J807QcpyGi5iZPmfW0Jz3vH1mQIbszXqUmvJpCy8KgDeaJXqprT5oOnt-4vczcjdBePDDL8gjmSjEwHfld1KaUSyUrgXp_eAQ7l-DsVbIGwRPEkPl_nQMivhpasyynUVU3ni_DvTQsZW-oft1wBRHJ_zKBqKaQeWH01135cpkVkM6YCgwtkmAXE673YJpfN9YOomSoJJqExJRH3EGaWnNbe5oGi8r9tZ1cA8ITJfyDmeuBLSDAaCL3wO0kPSENCFVDNLjLNCXxteidmWx7M8NgVOjG-3fFVmZRzbtpUji_z5dTisj7zVxtdXcL-SbQSxysV2hNnzTV5bkEsboePBY1Uz9dHiAyAtAjGO8QYvNqTwwQ7WTo07fFJ8imoDDUkenB1f4p5KHQilzpjUIyBYLk6ucqoI7ib1qx-XlqV1-tJMVdq29NFRzlyjyWBbSSy5vwTwqLaCGmhrT9OI-czQikhTHW012qQRy5HEYhDHaKG_W6U8pSOMdQVl0hauO83ZlkQjV3tk1wy9E080t5b3PNMIu_SERoQg-VKIb0xQpvga20vTPLm7CoNREobJxD9Ebnv0jI95DrLFE-7iZR6edXZt3kQlOtu2i2OmJLm9_SG_ORESmNBwsxsFz3t-5ad2As3FOoLWJA5AMVHguVpmQBCidcWxpKrbHO_QQ3rS027IxOFNXimqHM5Kwvdk18E0oJd7hPnlDD_-bmp0y3RU7w-25vqVgg9r-yMa3Y9u6_gOO08hJNIrBWO1KHIpx9G9vJWuFrpMS2iAORUUsMwZVI5KOcOP2eCyIjrM8E-XhvEJg6yA6cYoUMuRyKP7zAhoPRvmWkh5k4mHNkjbkOeuJNLZVNWTF1dDukYS8SD3fFo-efglD4t44ISoNd2Kvef8yzQs77Z6BMkz49-ra7qyhZwFqgSbW61sOTVFHucq88Ap1AdmbHy1Ez_KAL4hItm6PTQCcCFDhkPAJ3v3KnkcIIWK2L9Cj-P-HBfi5oT8u-bMykWWb4xWKAg-5AeU3iPte3yEX1ED_wKpuo3qktqBTFx0vj5yjkXGpb59YyyIpGpix75yIfD3XgYeic4Dwib2BNPLZm-FD9qhGlemTCm992kZnRvlKwXHdhEWdYL810OaGw5R541cofaaJrP_GJf4HN6GPMRlmUKnpwIosBIr42AhSoiHfhd9VIrFBVLDhknwygkLc4aihhLC7bi3PBWtTU0pmMSUyHWA6bA9xcuCVLrTXtt4gmNheZH09Dr8qwEIJjSuSvS-0lXgPFWJKT2WfK5eHv4jgrFkqM5b6jPucmUamhk02OQhkWITv9Xt_CvH0w_4C6xL5mAjoVqydbVd64qzK9DwB0pFLequV13pv6JoWG312glksbaoo_hDWyOGNnoie1FUoMavJZkJYswiZOgc7xzbst0bPyR7tLa5WwsdZ5wa9qMJ7lJct2g0Asqhr0aIcJ_D9KMtMQMSqzRyQGv0YFRu3fd8e0G5TYbQ3EqVLgZxfs_BcTzS6OYQpNHJHKDrf7DWE7394hkb61L0ZNmwxVQfYP7_YiECSftPm0CitXaDfZANdmpvueOxrNAwTg2nDJArbnRpew8A96SCm5KMG2wL6ieGVfp7p20bYpeB8KiDqbDr1QcpWvEzYiI6YXdzB21gF70G-QWMO9fjszllAo2Y3hWtNErH6eaiMb4ZjLE7kEtJ4xLi6XcQOhy19-M6FlbmK5nzVlREdY6HBCuNA1ixzZc9gRCdBW29DrD_Mf3WejCDjJY-uv_NLJu9hzH5YINrKXSXd8ofNHq-RuCnVAuY4KdF2PyYmNEcwZjhjrOyEPxIre4n-WKOwuRmsyEYf2oEhRMvOHsnx-hR2e5z8hoXeRJl4EIoV1meBZ2L-wgjfXYpGCZnNCmaEZrbaKYDdsvmlhE9suEu0CNRiROkugRbgfiICILbfKxam_phDnqLZFFJquDJ9ESebH3Xmv4xM5O_CpHeRM7CWqxBJzho9eVF7JluFT_2cCLN-qeHkbOybrayiOq79WGe5tfeTai4-Gyymv2krnPWqH8D288pw2qxTjsHXH3KuEF-QwEhRCsG5gt71HpkOi7vE6_qoDLjc-YkLAmk5dGFJN_GZJOBwa4oQSKDWe7xSQthdkf4NrnZ7rfNP92otkNk7Vn99d2UU2H5jc0l8Pou-ulPyffzu0BH1Umw0Zy2bxNmu_3YXr0Kohea8XyDjMBhaQSeGG8FmcpP9wMjlZwte3g5x6v9svEAm0o4CjoTpaNIFBLu4DErxNVwb9gQDXWV7VZIvdMkl09hs7npCTUJk_cFqozm4XGxmanNdcxBh12nJf066XZbblFWYf8ceOBbQB_mP6eIbusJ__W4lk1GbmTCdo7XUQjEtRQqClbYHgGj-Y6J4HAj4V5qMVsk1Iu2LMKPXhN_0_Kh-R7GT4ipJ-2rGKFMN21oUgPCWyez7Bd-SoE5FOIWK7rSSZlpHncFSVI5B4QdhEvpRlJBDsAjh09qKbNST1bw_-cFUADxM3apdb2QL85xhzs3RuCFr3awX192scHZrgQPxVPErKwWvqhYyEWMCEW1aYu36dIr0I-vI7Ra6woN4O0UQC12n2IvRzB4Gh0thk8AjSimDnJAeA02NKp9_tsO-K-bis3jmQi_Lt9G3lqrtq9nnFBIEZaF9hGHzp8DyiI5Afz6LCxtS4KlLI4AVIrKzQ8P0K_KgF4SxAqlmWpUMVcbLR3y5vJSRM7foTr0cAFJ5xhPDURAoTdlnRR_E9AV7Ljg9e79XXU6kw8Hhxm0Jihl0TOQvs1oc57XsYsx2WfqRJZBA_l7cmyfeQDMiOas43SuOM8vbkTEcOxoK1h1wlYIONe1x702z0nX8xPEBAJqcGVJn-E4WAnCkZO9JdfnnmZP_kVZeuO0QelmS94zGmIf2dq1zJmksV_nqMCcMPNFYuDkk-8uUsvl2lu98XKbKKw14ZH7R0Ilj6cZO1_6by5xGRiycAD3wWcrUZ7f75HfJDHXakX_s5h_U6gp4QkuWnUNWTZLylfy7cSJdTued9S576g3-B6DQ07aQAblxjGGBUpZGLfGzuughontfIB_fprarvdWuaL_khxQSnoz3VvFQmOn-PKMedRVpaudnr2aRGc2nGJ0Wpy9oOsF11FdKfD30mD13H19wsBCPaU5UZEO_SRZjLbB1bcIMp_6ijVAHZq_k9o-GlYcx8d4MosPH5pJoan_m7u80e9UCsCxumKNbCFTS-7moNbmg1xkeeQtiBB0aaq3k47LgHseYdRd0M_akw1YDyH4EeIGedpP8pbI14eNQwQ91hy6N4DptsPdPgK1VZIQQdSjlot31Z_vzwuc-rDAgk9dgKK2ihzBIv1PtS9UcvQzY2zEbbOypzwrrorAyZ1BlhPeULZpiTHNYlyUwoQkZQotQeOKkXSdBHKVZTxKOfy0iJjwmOJq7ggPd3enc-KAM8W6gOI2iiXBugVVxOECJeIUtv3CqIYJwpvNQVZu5nISfKjERFQQ3UH2nvu3JM_YnbBGuoLGEPiqxFROqF1x9o61vo3YDHiiOYcJhYCzABFx08875ddypVEefx_gO49URDJSJbAo7ApnTKERhnddSzXvhy_NRc_LnT75GxU29NHvVHE897YRmP22-SqNvDFp0ddnVsNTgI0vVuIlIvE_4NznvGco71xU8k6FPy93U2KABE9czQCxkn89BMHGuhRlrtnGSokpKUb1wR9Zncp4NLqcIMS6sjI3RSGdQ5-0o9hsilJH0Zfdd2IsWX62f_q8nCsRHJ2ll0g5mrohvIAuJNJrc3nWoORgfSP395tSosKPzyllbs7tGNkNkmIENOhGOc1wvh0-Vu1SQOLshZSZfrbb8hraRYg-vk1u4pah_CcfPdewbFVjR8IZg0UDzwdJZqpmt6r1xxOjk7oebt1fjun6d1YLxf1a7Im3dUNlK5hntfFEMLBeS3C5sBNFLvKkmoIrdk8noQq3xLshuxWwfzQM48JS6K4fous1eypQv5UXpSgqaPm0y05_88QCrOZFdG_aqcBnm7p8roHkJ69W20ESg-BmNSFjA3G9iWdUzerfvH-JN5jAVEMz-bWpUJA6ev2mecQt-4w3nrQwMOb6J_C0wUHMy30tqOgbGjdzp-qFmw5yGN5vycKzbfMG9FBjtixd-M3BLpDCcMy1p3NR2atsAXWLu-FLTNZkLUhRNUc1grId_RR89mMouF-INPaBvuSMjSsx_VRQvW1XPFigFHyplid6A8orMr5wWEWWhRZq0j2XkjI0qO4-euQjo0x94gNgtoqoqxjU7JwkvlVggWtlV-Jzn7nBKUcVr2-M54gVYFZyOMV4uaGvF8YM_6dJTYe-0b24ylmcrohjtQniPRIKRbkvFmMtAZHEwPnktBeR-66kr8QE0jfs2awoIiHyJfhSVr_dTuAu_0QgLuvU9w8DdxHtboYqDdxHkkpeu948vA_OnY2BBtgIMYh4Qdkh-YFzwHsOi_yzhr1Q1QVKILYRfxphiQerYyc6WwD9YUHNMFbQnKAGnhircJ7cKzOgicUrMmqin4BjH3CLnQNcRaEJhHKnc4Hj9t99I8bfdAl4TaCvojHxAl6gCnvWoKb1ZgNMW60E9JHRmWTJYvl9hdXA8xCLLNd_QsRKKLt58W_vkKzFLtGrXINbj1LYuZLrGBX-rjk3wjxwdCns1UDJ03nEKkrmil2E5aM4wgNkXMYvSYLwy97Hmqv4VidZngtuxCRUvL0YIwP9sA-SpF-RsRszMaTIoIdji5mblIUlm2zBrccR3tscUAMgcMHiLzZq8mbYoqYwfLGQRI97GXIbYP96_p8ofeQj3v-KMMRAu6lPaaAvXossZUoNKlIr46vaqfwO-WaXCTOSQyd4B3GOdi-0yX-KFsAasSE7PTsdsdh4ciFgHs8w6O6gVE5dSM6Qmab8xJLiiMaU4YNXxjl54d2B-6a18hb_z2CzdSW5oG9CXBlHoIolfmkTyKnJidv3dWWwvuRclEW4xO4c2j4wQONMsrLRaWoIHvMutzjFF9ljbm2I6y8R3oREI9YPBwnUMsJOTn5e6hlDUsewMxkaHB214yMM5c4KNscWYS2p7uKNSigwnd-jXBbqhDuIHj8t8E-34SRgOMr9Q1OUfsmNB3ubqZZ_XsFWRjDfR1Dl5GEKPKYMT4cTuM8H4Dd9xlRFY5GvlzeVfwMFkrESP_z7-sSk__MMx1Sl0tLIJA8KnewefmeCVZbdTxvM4Cv9UCwcBBYGHReUlzvSwD__1_DeLZVJyHcUkHwvjhmLdA5DLxfG0I1Ijrd_nh7FplsvhwCIa5wOIIt9_S6y61n351CYmrgQM4Gq3mcgyoYBOVxbX5T-R3-O-3PjctzGxl390Ucxe0E72T3Mn2dO41mHedUx2f5HnVx6WPK-SOpM5BWjbIi_PG7V-sTF-BOWxNgL6WqpMb-bYh_eqka1-RSCZxL_rGbc88WhbRAR8ApqwdBzK4AurnHR8B6DghQkw-Vp_cUqR6ffK8CGPHDCZhHNH6DkYTU54BZzwCxl_GD3NEfZoO2RzmW4qiD9LKlDDEwQ5rTqk0lqpqGCjGTmM9x0oliGVNo0eEsT_mCOtPzlNVJgxfzGwYL9RK7yClrj1bOgTBzA1Ci8lOSIlw03l3DU1vmKR488N1qtqlKFzqz2A5wdXTbLKrKzXAc-CHgERh2JJ39lMr-1o13GKCaoL7Z2y3dZ500Wj3q56h7Tqws9759zeEAq9GTnjAWwrQ58qgIfmwlmkxDxd5OjMqZn8IHrIcPjuw4zl6I9q0mzEqvHJP06eBq15W5eR7RYdqeh5eBjCeQRKxXD5QexOVfbj4HNrdx5zxstbbt50TLzhw7-1r00vW4w-GKhGx2ZJxkWJwXLaxCkKez-wlB1C6VvLP7JtYCYRmkwstbPWDvQPxV_jw1w0zVAH800yDw1NZUqFKfHIcC3V8eJmjhaWh9aOfX-CSdn5DTRb085-kGJJkYRjZqOCNxOeOHTOmzmO2ILQsphGt9iuHTPBwOmo2wzAM8wAS-Sz20dq0XFWH42chyFMNTsjbokSnyUNIcqkbL4UDOoHC2HvCSUSy0ZMjS7_yf4lWsjGKux4RsKrHAipScOocfD6HOG2JLIIMuLo3gVbUn20_gHcV13uo12zylmSk3OjccsglfwGr_nMyIREhxlFRcUpn2-xkez7utd2cQcnXL9pZrOSsWRBponLgrsKb_uAyeflsQ6r7qtRWFsz-iHrMipmv2TRtyv6kI88BwfUKJf_teuuEkIu_ebiD2Xs4Mty8AWlSAzmtQrbYeERSawHpCpOpaVypHqkF3N1642HPt92bnjE7UyFr3Pds-8UNDPIQN8xCbyKDr21-BY8ZyK6CPm8l7PEVOdWFRX32Vu3Jk3FiKdR0gwO3PvGj-1BhjDRFjKlcGVs_qvlbxG7TSU4D6E8fHE2nLAwD0ySaciMzMyanmFlrkoGfHorlSMdmowAcLMGDihKufN-xqchqT_mrXlWAQm5MJf3IFSWOex0uy_YHTwq9MuaZiJ1sK8lVNltNeO2l8ERN4nNWV3SFPn-IIlGjqcda0XPXFGg5pRfb6oDWGgveQxT2aacq3gZ8lBiTV-r_x_j3yWA1WGr-1sPvZBIYz8DG7MZxXkOCnvOU6RRs7YRQnb2Bs5t_rpiQS9JtqvdCmFDwtWTdLVkiu73soB9G7FCGJmxfiy5rSfe60pcdGZBwwSN8F-J6VFw5930zA-JJkOEDTXWSMu2tpztAlCAFDnz0rAC8jFon_DUG1rtYjJFKs0_LszOIxUwGmCwLwBF3ORaDv3dj1f12UdkXj1d5Qp338g==.eyJlbmRwb2ludF9zbHVnIjoib3BlbmFpL2dwdC02LWx1bmEtMjAyNjA5MjJ8b3BlbmFpIn0",
+                "format": "openai-responses-v1",
+                "id": "rs_06fb2b93978f0bd8016af4ba0692c887d1be761215214a9834",
+                "index": 2
+              },
+              {
+                "type": "reasoning.encrypted",
+                "data": "gAAAAABq9LoLksnBw8IimAEzRUEv9FQIs2qxVjnVWd8isT2WogHs3yzfPus8T8llarkQzxjrEsXUyR6acUykklmL8PIFCx1LXFWn6TRjL-Gzsxzsy55EqKgV0J_alMYglem2s0XzuXW_PQJYAj6uJd0xvO6NMR3wZmPLJCg0NHA_NWVlYlC0uzvWZgNg-CGhnBkBIm8rdOSBYYV4cQGP9IocwDF2Yb-qI3zNdu9gba2DJnZU3EmPTIGKakL8UnrwBlb4i8WIPwY2OhMyHj6zECf7lJ5uhBkmejogLPip0wqhScYA6DRWTFrFSi8wXo1sF5M5ifXFtJ8Ywozi53xjk3vhGyNcT4dOCoOPnzK1w5Pp7O0eWz8ftT3kryYEsdABwL68Tb0O6i5i5cwFezh_PIasvBdETGKZJx2NGqN8sgGKomcsGpHyFiiDmu5TjdJS3F0LATvHuBU2v5B0pBLHvFdfAV_QIr1_rx2gEAsNMmIouMYN4It12R-14zLOEp3sgIW6ljoo8dZOubCt4Z_yqGzNjgype4007dIjHLXafnSlMJDGBVjvGQOvb492ChlxbN_36V7GxWCUV4sVYftHgGTws7Usi8382FlBK1IDMZRGr6cD0nwG5nXFGqi-oADSsfJNhYK_uUlqfUEFPzDMHH5MAyX4GiY_Bsk7jR9_Fvf-xCgpGoF2RaCQZ9_uZ743eCDVesZxn0qGXscrBu-pdhzLKvt1Cq_la9Iap3XCeoc5UNy8CZ29wFdcJLuHQlsKVXvIvcmu_SPXgkCSaR76QfUy-VdArp0bBluvRVmgP0iRPUhB4UyFSMnfRba8z9pxRzOdK-osNHEOW_sTky_RHKX5gcaVQvkeLARoRAFC2Jx4oxtdBCVM8iEQ-B9g6FJynuMElP0DTco0_QBXuBL52es-6FC-feVZQ1UiSVv5i8iySjkwckx1m9x-GX22F2DB0lXK0iWKbf_dh7jH6ieYA-vA-lcNKlB2ySKKkaUpNZhyPmTG5McFTQGMF879S04cndkxFxnB02OcarKCYAw290O_fFhzgfSC_MZ0MJMsGKl5o_vABs9aFHghIFpKgFMsGK9P4Fgol9VMwo-aIWHXwGlyaTqtUSpREP-X2qchenmNbiw3WWT9RDYWgWg3kbWDi5y18MbitImY7un9GsYNZxXp1qIjA3vFf8i10CTNRLGQaf1JX_UdrrFqbWfqDHjySp43M0BKpFPclCF0OBML58rYRATzshwFuUjZA_3uxWt4QFhqK-Xhb9LLNngwXkEVSg5z1wIkCJqHR5dtLOadxqsxby5n_UkCISSzI5fSB4giwcXWhq7qHlQqlRSLXqKU5XhcmWEuZmaVmz9Y75CAvnUFD8P8obrGryz3Ro3NsLHuo4J6zDjR2h39pr7p-7nGUFp_QjPxUxH3WOPVq6mI_ZugYGa0cVcymyPkMGCwyVvMVY29LGJjpyThrcPGxCi8N1WPBxmdZBbRXTNDsggqSZTRJqANt9IlbDCpDGaCpiU__kSg1G5Q1ELfZ0CW07uDlG3XrXdFDdJg97Xl-khuwDdNYgbZcDkUS359Q5ZNpA9nmQRB_nLtuCWZaBPj17o6f2KKzjRo43o0cTQUgpdnjoNUPOJ3xfIlo9fJXDAeQC86ZI_j-jOugTSsBD_r04gaUddXcHy9TCCvEH9rXYMALt7TBN344HPxjjm6yssbEkcq1Ei7Obtxn6AjvlcWAb5zfovAdHF_TGsKclajK2NSQeAbOoV-gcfoYRnDfZeLlrVIu6bn7yXjKNa-Ar_jcfCoXNxTMz-wpGjUxaglUeoHMWY-Fzh55pv4InXdl8fqVWZdoVYmT1S4owb_Clk8YLfV-FrZYnRpkvsziBh_SiyxT3mP08jmw-PYhRJRzOBa5-E8KL3jom1kRZW96Av0OFuN4qcbGw0S5XPAMNgpcTKXSI1INM01KNelV_CDC8qoHZHkRnqRyQPc1rvLdqKpsvAQxMTav6h4AiZJXnwUAJWcESh6ZYoLx3SGZLkqpL_fuZiT8kS58G8ZAjlv8Lv-RWOFSFIMxBSk42sT0LbSWRFfvt90LG1OB6saVjywhZS3wT42OC-AIoy68pRGtvuZOHwXLjx1hMf1NbUoK4KAnXnPs4L8hQ_7lWH4a8eoUkm7Suz0TSW3582kSRygpWWv1nLjAvtu20vA2DubmkH6LHORVCqgHBDYoRjnBikbJU6bDKpkWZ7TyhFMfFbInyO_Us5xLgWhDkaZb2kwHioOF-Koc8RM-4vVGLKtE_fs4u2c8ML7iHlCucv8EhZDwIcnu3ZoBM1AaiiGx3eU8RzmhUvBh3T802HMlxTevIplFawY_KQ16o5c3Sd-vGRtgT-PuvVJdSpYN9Rhn-JPta7KnT_Rw9cI3aLYWTMp1ThQNtwdt1EJ22lR6hDsd26kAKPNzLV2Y02ONUM86ASb3UO3nqx6WakbFfEIEoHIgevvmf6P1LjdxMTvL7doGK22O22IG_pIyXSxHS26HBqckB314jZxKB8kRUt2P2XrF5aXR_D7EpXq4bZdQQV_sQ1mZeZUX3C0zQMoBPu2j04GnUZVNkXK_I0d98GvqxQlE6EP3fZ9axeIqei6qCZ7adMyIynM7PEbxo8V2k8HvIy0pQ4l6RqjErtR6Ham908VEeTXD_wZDfgmgk6_oE6Fe5KThXmvoD1cXSGZnTS7f4sG4tH5i-Z_FaOxEI_k9_6fQj1vs3GJfMsdIR6Xc-PT0jFPHainbPgRlHi1kIbQ_ccoF9cD-TlnxvL3JgCRNvjVCe4W_3tf2z2l0AQT6ClhEV_qCtPOPzIMORzcveK2TaZLBdxf35krkdlLC7N-n6A6pM85uNHCHKhjxc6p1YorjMu-PuawrQQgN1Kr3jVoxHUtxvrnIH1IVy-Yiv02CgPVkyVONlzMBZBNR4MRuBars4w1cXSPqKvVdjzKWlHUOd8jcW9D38p5DMICQEB0kAozFcqyi7TMQ9nISrBJcLPzHfnDysYeMPQ9zo-SP3n9ynBJ-qvKTrJ9A31HA1LmP88B_S1Qs6999f7dw7RCUrclSFNEqHKqbRW7xdIoD9GFAOmaCwzaK2f9YJuDGxNNcWM017NBPkS3qbHbp8GRvCB3w5-DhnYiFyDkCrXNrBt3pIVw7_aFO9LEVozuA4bBEa95YRtcFQrPNHMOohRIB8C3TuNDr4lm1gCbJfVBg6Dcx7u3yyo5OXt5lbmUbnBZlgUNITLa3d7-iaaqSYrNhTNCEE2DohcUcn-bu6om6OTHl87MVdKZANLAl1fJ1lBKhHmj5suyPtBpsdSbtGHPATTunGb6tJX4KgwzJHWGMAPYTAf3j08LsD6Uzg0zSmC4G2HdOKiew-tEHlIQil7vm2xMz8nLfA7HwJCWVCMGNNig9WEuIdfxYpSD5s33XZLcZ_0kIpObFoO9T1-TQeCuICTqZK5RYHaBTW3sKpkdjdFT2mRw-vkpLSpzpEuEQjgepetvOSGEVa-RJIfkcM6PKMvUVU-rrf-txwyaJ5W2ps9b5NpQQebmtolYdSfjj_rr5SZM-w==.eyJlbmRwb2ludF9zbHVnIjoib3BlbmFpL2dwdC02LWx1bmEtMjAyNjA5MjJ8b3BlbmFpIn0",
+                "format": "openai-responses-v1",
+                "id": "rs_06fb2b93978f0bd8016af4ba09bba087d1ae9b51dfb7570c48",
+                "index": 3
+              }
+            ]
+          },
+          "native_finish_reason": "completed"
+        }
+      ],
+      "created": 1794423294,
+      "model": "openai/gpt-6-luna",
+      "object": "chat.completion",
+      "metadata": null,
+      "moderation": null,
+      "service_tier": "default",
+      "system_fingerprint": null,
+      "usage": {
+        "completion_tokens": 1462,
+        "prompt_tokens": 1679,
+        "total_tokens": 3141,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": 0,
+          "reasoning_tokens": 1169,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": 0,
+          "cache_write_tokens": 214,
+          "cached_tokens": 1332,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": 0
+        },
+        "cost": 0.00078437,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.00078437,
+          "upstream_inference_prompt_cost": 5.337e-05,
+          "upstream_inference_completions_cost": 0.000731
         }
       },
       "provider": "OpenAI"
@@ -358,11 +361,11 @@
     "draft"
   ],
   "questions": [
-    "Which temperature conversions should the CLI support (for example, Celsius↔Fahrenheit and Celsius↔Kelvin), and how should a user choose the conversion and provide the temperature?",
-    "How should the CLI let the user choose Celsius-to-Fahrenheit versus Fahrenheit-to-Celsius and provide the temperature?",
-    "How should the CLI let the user choose a conversion direction and provide the temperature?"
+    "Which temperature scales should the CLI convert between, and what should a user type and see for one conversion (for example, `python -m converter 20 C F` → `68 F`)?",
+    "What should a user type to run a conversion, and what should the CLI print (including how the user chooses Celsius-to-Fahrenheit versus Fahrenheit-to-Celsius)? ",
+    "What should a user type to run a conversion, and what should the CLI print, including how they choose the direction?"
   ],
-  "text": "# FINAL_RESULT — converter\n\n<!-- Drafted by `samt init --draft` on 2026-10-27 from your description. Every line\nis yours to change. A `- ` bullet above the first phase is a principle: what the\nproject stays true to throughout, read by `samt agents` and never checked.\nA phase is a `## ` heading; each `- ` bullet under it is one acceptance\ncriterion Samt checks against the files on disk: a path exists, a file defines a\nsymbol, a test command passes, or a test command passes and names the symbol it checks\n(commands only under --run-tests; with a symbol, Samt also checks that the test\ndepends on it). Write what must be\ntrue when the phase is finished. A line that starts with `guard:` already held\nwhen this was drafted: Samt watches that it stays true and never counts it as\nprogress; delete the word to make it a goal, delete the line to drop the guard.\nDone lines belong in PROJECT_STATE.md and are yours alone: Samt never writes\none. -->\n\n## Phase 1 — Temperature conversion CLI\n- `temps/convert.py` defines `def main`: The CLI converts a temperature in either direction between Celsius and Fahrenheit.\n- `pytest` passes and `temps/convert.py` defines `def celsius_to_fahrenheit`: The code provides one function to convert Celsius to Fahrenheit and one function to convert Fahrenheit to Celsius.\n- `pytest` passes and `temps/convert.py` defines `def fahrenheit_to_celsius`: The Fahrenheit-to-Celsius conversion function converts temperatures from Fahrenheit to Celsius.\n\n## Phase 2 — Tests and documentation\n- `pytest` passes: The project tests pass.\n- `README.md` exists: A README documents the temperature-conversion CLI.\n",
+  "text": "# FINAL_RESULT — converter\n\n<!-- Drafted by `samt init --draft` on 2026-10-27 from your description. Every line\nis yours to change. A `- ` bullet above the first phase is a principle: what the\nproject stays true to throughout, read by `samt agents` and never checked.\nA phase is a `## ` heading; each `- ` bullet under it is one acceptance\ncriterion Samt checks against the files on disk: a path exists, a file defines a\nsymbol, a test command passes, or a test command passes and names the symbol it checks\n(commands only under --run-tests; with a symbol, Samt also checks that the test\ndepends on it). Write what must be\ntrue when the phase is finished. A line that starts with `guard:` already held\nwhen this was drafted: Samt watches that it stays true and never counts it as\nprogress; delete the word to make it a goal, delete the line to drop the guard.\nDone lines belong in PROJECT_STATE.md and are yours alone: Samt never writes\none. -->\n\n## Phase 1 — Temperature conversions and CLI\n- `pytest` passes and `temps/convert.py` defines `def celsius_to_fahrenheit`: A function converts a Celsius temperature to its Fahrenheit equivalent.\n- `pytest` passes and `temps/convert.py` defines `def fahrenheit_to_celsius`: A function converts a Fahrenheit temperature to its Celsius equivalent.\n- `pytest tests/test_convert.py` passes: The Python CLI converts temperatures between Celsius and Fahrenheit.\n\n## Phase 2 — Tests and README\n- `pytest tests/test_convert.py` passes: The tests in tests/test_convert.py pass when run with pytest.\n- `README.md` exists: A README documents the temperature converter.\n",
   "dropped": [],
   "approved": true
 }

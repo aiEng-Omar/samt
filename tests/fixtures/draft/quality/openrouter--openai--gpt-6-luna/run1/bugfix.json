@@ -1,5 +1,6 @@
 {
   "model": "openai/gpt-6-luna",
+  "prompt": "e3cedec9d6d6ef16",
   "provider": "openrouter",
   "base_url": "https://openrouter.ai/api/v1",
   "case": "bugfix",
@@ -9,14 +10,14 @@
     "The search is def search in notes/store.py; its tests are in tests/test_store.py."
   ],
   "seconds": [
-    3.656
+    2.891
   ],
   "costs": [
-    0.00016878
+    0.00014181
   ],
   "completions": [
     {
-      "id": "gen-1793151996-N1CDacbeqYbDO8b2vUSa",
+      "id": "gen-1794423326-0daUgEVvRIYfcTKd9T5S",
       "choices": [
         {
           "finish_reason": "tool_calls",
@@ -31,9 +32,9 @@
             "function_call": null,
             "tool_calls": [
               {
-                "id": "call_3Oe0lSHTaRHGXRiTTGV0hahn",
+                "id": "call_ts4kn0YoK6JKpLYpGC94nPnC",
                 "function": {
-                  "arguments": "{\"turn\":{\"kind\":\"draft\",\"behaviours\":[\"Search must ignore letter case.\"],\"principles\":[],\"phases\":[{\"title\":\"Make search case-insensitive\",\"criteria\":[{\"covers\":\"Search must ignore letter case.\",\"outcome\":\"Search finds a note when the search word and the note use different letter case.\",\"anchor\":{\"kind\":\"test_checks\",\"argv\":[\"pytest\"],\"path\":\"notes/store.py\",\"symbol\":\"def search\"}}]}]}}",
+                  "arguments": "{\"turn\":{\"kind\":\"draft\",\"behaviours\":[\"Search must ignore letter case.\"],\"principles\":[],\"phases\":[{\"title\":\"Case-insensitive search\",\"criteria\":[{\"covers\":\"Search must ignore letter case.\",\"outcome\":\"Search must ignore letter case.\",\"anchor\":{\"kind\":\"test_checks\",\"argv\":[\"pytest\",\"tests/test_store.py\"],\"path\":\"notes/store.py\",\"symbol\":\"def search\"}}]}]}}",
                   "name": "draft_goal"
                 },
                 "type": "function",
@@ -44,9 +45,9 @@
             "reasoning_details": [
               {
                 "type": "reasoning.encrypted",
-                "data": "gAAAAABq4VP-KdsnFmEHGRHOODZkn9Rd2f6BGpMZOYEjXJK8TWYSCATcZkKo2_ULQl9EtaAAcqJxc-CPPCzO5FQelGXQ5HDvBj-dNHPMquRFjdmzEmBvF71LyJJbUAbcf3RhSstf1Dx8SrtgSl_EpbE0H-UMCZESyqqJzpV46lmEupiX8SoKqD9d_ZHn1x4GniSQY7lejaUV_74ddb0g5yQWtnXbQVUn-AbAv3NnEHrwnT7KdI-Pn4-AFb_7OXEv1QGckwgDN9HAqS7iUpd9e506bnVNeV_5nb7qOxFHNN_WawXd6WHXs4Bytsa-y8YfavtV6Vnc_YocKrMBJa-2h_OXASmMdgmlDMmWQt4UKOVppgaeZrmrbrHBQ6oQsdDwTmmdvt-vfAVDb3ifgwH5RxXK5apdYx9NhcDyjkIR11X54O1sh15HKeP3Wj3hc5GQHtTC2Dhnv624s8LfiTbpFAbi19sXVhe_rZ_OJ3F6yTovE222A0JkRuFTaShNL6nRRp8KkQQq66NIVSeh9lbwdfsbewpH7BX2Hctw7sxq_DRVjTHsKzIIuj-fgIJ9EppMp_2xA4v-eA4P6xN0j_hERrrVQ3DETELQIjVC6SckEIgoHaCwNVkk0jlN_461xQHGXdtDcCM-bklk5RKCUZPT1vyZD1imk8XKkjfRwvkA5eQGbbtLGfahk9L9MQN6PvgWru5bDhIORafFPn1dc-inEe3EwdTjIhD_3AyP9j8_WwUaiGGLtawWuke8EnjEy4l8TwqzNhGimsnGzmrOXi2M44NBSows6UjzYBWNv3FoZtEo2r1BYP79xDmQFk0KYv9NizbXQAR52jBWsTxC0-D-Ca2nXD3Ss6Wbd2XvwuYt82fgsl1wVf9hIyE7hUL3wGGZfbNXmZW4u_MLEFri2cfDViRkLbzNdb151G_6CvP86lHBPlK2xQMX0msRp7Toqb71m3up5cOSjXVXOrrY6h-3IHMb9eyamOimfEVlvagP4GqBtUrOrBEd-G7fgsAJbdOGYUyN2p_0S4xH6aQFpHKhOwiHMfkTPhYcPi1QWt40zaYee5fQKQGDFlgGJRjLOLkvNyxH8TR_mTsHO2Q16eSALjjjbjLP1bPr958IkSsUCKMfvze7j0zhrNlAjXT3OtfFGVXdSuWMM295b7ALUH2KPjO34qmozTucqE1NK-lO63C5sCGl0YU8Zmk9tSVmia6a1lnCBWvJi_WktJmmcPR-i1l-iwgzKctxF40Dz4KW20VtvxWUviB9uy-ZCgnwmFY3N2PxIuaCO8tBrc7ICxTqTjA0l_vt5wdh23rKEyRRQONW4G9DzjLxN-wJypLPa9GXz1cmGLREeuBopbu2nLAUekb79U_ISNApsVkuVAEvRCgBgsq74X2zE5MMIFIzJcySEOJowKQHje6GMiGywrMn3z8IkN_Z07XwFvRbC3QkmNmyISdp4IuixNttfFhzycDYt2lTCe0CinTRWJdY4DIvqP_ifcOb3PZBDUs-RLVU95gdrCBjMWQKReAEzBvJZTWTbGmpcRS64BqG7NpuhkQA0LfH5JxUkf39pycmveJuiBx95tUL50RNlE8FfXvsiE1AXLTx5VvH4nH25lMdK0_rRY825x0U497CdaYaFWiAaouiZWgCXSCdskCa1ldDTbuX4KLIwN_oV2dDXh4oEiIDu4TQE9O0SX6msPNPpxQCzTTIqQzkTldnDEhk9mptV15GwCNURS2n_jgqckkXOy_RcArBV3YCqKghSECDByHBhgivs9YrtTNoLnlx8oQNyt3U2tGBHNFZ3RyzzqDblXT7ZklJqOlxGcxYZBMJXagcf0WcR3-JjhztyvMRn6zUlQKvyZio91cCL6A81WB-qW5iQUkqB3vjceFO1PsnhbBfAXeg-BnFBLf3-znLHmAbaSBUSxCXMSry2sUhQ7Bb265bHN2wYgdQD22qbW3I5NlyOIcML_fepeeS4TFmzVzHZlYaw-3Y4eIblgRc7w5wLLio7Ftkf9KTUr93NsT7ZyJeBXxmjvr1U331hLo7XXkWsv4tQu-Q9hsJyTA-sbG-Hg_HM-ME_OPAew9BFT3MGlhT3eRfhsf14mHAcN4Tu9Ux3JklB_QXnsPNpmozPw1ZfUaVPXf4hyk23JQBJCzANgRvwe44-VEBP9Qfdwnf2_cU3kQoxV2pg-4y6kj9whtbsnACwTRYOX9CEw6oNCB8ZEtRY3h06USF_fPWpWFKAcris7YDt-ZhLDKos4KjZE2PAB0VFd8r2z0JZb7qMA4Kqk16T7kjnDDKga9l1P7MTtd_UDft4HFllOpXYG9-mFOf3ArmawAWXjvMYUVldXXrlhxkQ5kjPCpoI85nd0keRbheij66LP1WZy8BmI2Z3tGJUrBiXW7CId0LizqJ9YKFvX9VF2IPIuAxh14JhREr9xmK1XpYr2fGnKmOe0mOpC2N2WBvSz9_AHytZMtiyrXM6A8_1d-EAadEUVGdLVmzCqW79_hpv5K7LfBNf6GvFFOydM9dD9FRMiqvG0YGxEih8Os8iIzztFOxpuKmhhf_DmXI1QO-0hIIUF830XkRoe51D9sZV56w94om7R6pwsSHR2mr5kgZ9pze9qEcatTtPQicXyIOWGlKjSIG-D4gPJ29PQB-267gKII94wy2dGMQNGODFnkJ5aS-dJ6nVz2NeFA3Ox12D75NDjDJHbCgCVteTCRPXh2EkSTHo25unBs8yLMG_6pvQ-AchkgHat9idG9n1UKWHaJQ15seni7X-zZDN_oNNfxCOXmAAFe3viqKCbU_5oOb1BqXzHjKT3cq5mQ96Ks8mxyZHnSSMjVOqy5Rj9neWw1ZSDzCr-dUIzkXZs9leM8kxuM78KS3A5EXyoCEhK_4fkpt17mlpWUCqIlgR1esefHP3V7Wwd3JPR6MgUbpA98bHRqq5gP0IbsI0j91ejV9G4jNBCEnYh2LOOi2XO7RPco19ywSTkWG9o3lmfrKx45AbZ3U_Z6K3lILzijKAOOQ1PYhLylY5sP5W5uaKLx84SVdOndFp_ZLesSzCONvCV6F77JXw2mMuQiTv8OXWuxACpELIn32fNeGVt0l20hZUBM21gADhaA5DyXR9W23tB6ZpQ40n0hg-PHTWrYPnYHn1MsIJJQI9uPstCoTorVMgcOvNfOlpg7sBHn2Gm5XVDYd5TcUX8r2wp3-MR4e2lypuerlZZpVFKLZ_2S2VQS1TTXG8cO96_m_dDjtrizaXPMTosuAFWMr-qU9T0gX8mqe3Ai-EzvOpPRFXFu0Yw7W02VxWl1ZnziVQaPFhD4Ots4e8K1uJiWjXAycT9g7542bXTAU2ziNhRf15obGCFjbNdy1daoi2W-YBTA48ez0huMultHB8zP3c27pSGCP3YH9duQ9SdsOx79x1l3YIORamndvvf31-MYxfE7mCvDJhm51kTdKVpMu6OPNehdo5-o9zXQyjpOoGuWDT40LW7HSrrllLomGtStzqlhQ5J9FbLwwYNKXQuZeZ2d7Xz_489mZSPtsJf16PWQH7efu9Q0dY5qQUx8TlfzknvmMRsAeUCQ-tqisbhl8QXVJRuhzpmTJwoKNWbGwFUEHw7BK3tJIgMbfBJl4gfMyCRqvlC6NK2FlkWEyxr8S7Z5oZPDPbxqoX7qSeOvWOgDpYZDkTZlEJrEsJcozdsSTunoLRhGyrfMjDD3BAloh_8d9XtdUT8hzlOT_MxRFraWGGIAmtUdbWQ8rF6T4EQSWoIV6kDJrrHzAR7JVHh-W0M4DoBHmDNxF4jc5k1BVojG1PNI7eY9SChqyFvem7AwLwS9RoqzxmDroKBwZOlEfu2r2J0NxZDSjzUzbLGS6HZEv.eyJlbmRwb2ludF9zbHVnIjoib3BlbmFpL2dwdC02LWx1bmEtMjAyNjA5MjJ8b3BlbmFpIn0",
+                "data": "gAAAAABq9Lohc3TxzEl1uSMRXlg7SIg3h24stX3y74pi490FN5VlDoe1TsuBwkXJfJ9y9HWZSBmnIRWPd3he5tcf0xyhyPSdFI7InQ12haUtbnQiVdSCycWrRF_BUPdD2Z6Uq1WZpnOoisKAcwRRdjpHBGk2eByVRnzoTsYMCSjwIKULJrGMHFjShNmqLd5cma9YcKRtNBo65XOnfwikFOkGO1uOr7vNoYg-p2NxgNq2G2oHcrrxf4zHgm9a-zkq7S2lyzTdTSGTkEq-tYWkN9wIEKaWi7KimSbBCVhepmrXLCLDNYbsZxcwxeOYzoyhqggw8KsFXq5HYjcB5K4pMdxEvuDI3YeJQc2lA8QN82DfvCTA0eBcDS4YfK-qEKUDRc6he3sS4VzfPrLGNHI-bxUyIUsvtp83BvCTclDu3uCWmuGojPFtUxxITjuIWEKWhpU15Zdpb5C2ih4u0VbxKBFzj5FqxnjGCqzTW5IhypUWuyrDnUQpEZh3ChzMEh46u1WuT3v-UHvaoKMR4puB0CgYInG9hlIn2EZ6Tnho-FL_WZCdQyaMt40HyZvIThUyf8vOulkpxrs2cKDnPvY4pqOY8zSboeFT-wMIDEmIQgLzgbetLRxVPZZrrGJ8ntF0G1e0nsYa9ENxRelvHVrlYqbADxdehUc7FNFiBq2H5perF-ndffs7qEjwNqAM33m5ebZTeIGWYGGy8KQJr2OQtQR1EpQIcQ3rWzrZ7wrTMig6LkANdXhZXfW1btgPdL65YQ67by0N2wCEr-kLK5lzOOfYrMiVgepOUgct7OcUdlWPXy4zBecyz1J9oXIF0SRvrq1WYx24oVtTS83KqXuL_yVkf1_T_J19TMDnxWSlisGv_QMREEUXIqCXlYygkEIMHXL_-dRtD-3luGR8L9-b_fB9Pyu--HbnK-5ZBHUr6ei9v9qHg3HrpleT3FLZtxIn4HPum_lD3E9RZmQTwMQKxoDotZCUlVD97GtQl2dS-7lamfou7Zq6d4eJMjK3UwGIiKC0EHEt-6HroGWCX4-d5Whfzo3QMjHMVwzcyUMNfzk3rbXkrvpo6yH2Kt2krG0pRbNNAPxJcvlYYEhJwCYyroU4C19HE3HfsAM_PwSLjnNe1it_ljmjSsR0H4yyP2xcgJ_c8N4Eq5fc0mVcHgFCacq9P_EkxpXEWCKQXR77A58jxOgz-LVWu_0EzzVIPGsbNCpbThrNUlcz-ZCRyj6bIgOeJssKp12RETFCLVS7qywvgmB9zXMDuiRtzxdXzRWJaVLH5NjusXKcS0t8c4wz52BZ33CYKJ7p7Xi2LnYdTtZ4z3n0uAIRCgGF88FZXIA6k19Alq393E61gGZYB4_7z949RZrjF03EH49iktQhUdP_OVXFKPiGYwFmVgqroJEpM4G8eTQhTTu55UoTwYCi9eJyt6572H6zHWtdRHyn5B9fzXPxtg4gUmO9goEQqv-sXewSgo2qhspF2JucVGoZ1r6dJ4EHw2orqh_Xa9yYWge3gobFqM8jAEhejQf2KE6iNhBghP4097YDtVG3ApYHp78Jw5NNXubywIc4cuEzTu6oU5lPePLCbUYGACKfKrlxagice1nebHXQ3f7szmJUWeQObMU45tzahGGeqsCUreQQFnW1VZ-hA5idHzgmAqS6PdhDfGvZdrnZVqvXzthbGWnt6crXW75hmSLQT5W3NPREKV91roOV8HoUufnRmvW3I0rTC7TCeW67TrzIuQ7kevSQDPnlUZwqef1yyZh1RwG2pmWIr9jqijo1UJDW7lSafIRMaeGaT3q7zrViFXsHBUCkWpBLP1maXMqCe1vl-QhiPZbrdr5SkHfmeMfcHFiCRedCbt1qsyhZZzFsnabWEKu6MOcYZVTv_vXA7c1UTuraYzlmQfoKqvapxC-BzqNp5w4Uz21tJLeY74BlNyJf_xX9UT7289yxxhHPHDo1k2xjhxRy0XeLluPWCHLD1uO-_mM4W7SfFNth1monBFJk4LvqA_BubfPpZvwyqA5GGH0lIfxh7oxSMmCelh4fsMs7jRFjAOG6vmOuDqoVLb3pvuVcvr5s_zvn5rnZSLXb_vLVvsJ92iu4SF3M4KTn5lRCc4_hy4utE0l0-jHQgj6aLbeIKC1JhI5fuknCVXoiilJ4KfeyN_II-4KU8Zp0mpP0n1Ub4EAbYJP-sIawxemJgeUytrjH6eNDOIMfP0lzGyUOhtHWy6jM9bGNvNhzMOTGILUL-rrJnAGDfhzMp6wmOihcY1U0K4JOHC0gYCrZjicZMwtYBgnU48efRrgtKIJMke0vopTukrRhEU4fPc7bcXdJGHRMWrZAU2ZvWe1awsczv7uGAa7GNDKr2nLwdMhs36iyuX8dFNH2lRfOy8VAWtk5O9tLlGC3IZn5FPImTU9S1ot0cSZ_ugm5DQ4knaRX9M7cNj3JUP58Hq1MHN8nkVYvi3-1Rk_vhJXq2CEc49oV9n4NSX0xsRUoi52CbNKlGyXH9-xcYOIiaHk_nZ6GL2kj0wYqw4yudUXLCk9CCX1SIksjCsvVIlUxKIp2hf1CG80u9hLh1oZu8k7OYnPjUilbrCdqWKf9RsJ41iOPHealoZDhsEDbVCzNZGG8kilAA07zS1arUMp_rZmDniFHFseZu8R0MuIPw2bqIoAUo-xUMmkudJ4fsRAL6IivVON0GuRgSjYRW-yH1l7S_HodoGJXoEJ2xONgX96OBM_9GXCEciGW1o2ComSEv8TfNgcLd61N8hkvGx0qlIlqn-ZnPIFwBg2nFTPJQmQl33zJ8_7l5pBn7XQ6uXb0IT2wgvVmDHxczQkGPbXsAPY_VemoU7XPoCb61k61IGwLsPKJA9afuQV9zKtO2yx2bBiH7DILfhG04xPc7LCh7WrL6GkBhJo62i9IiYIoyBG5S4Z9lUBQa93Ojv9aT083pYn2eSRQueSqeQHas1oOyGa_uDcHs3GrDDKTc5SzMlbiicivYq5Y310m3ugP2W4L6ih5wrk0gEraj7dZUHXfZ14oZZKUmX75VackaXPzXjb7bV6nGczARgb6MSX7q7NJTmqcvuVEKS0kLMnsaHKSVYNAhj249VsDCDuX2DpoMR-ewPg5j38SCcpilNKWHjcQetZzgsJbvQSa8V4kwBZLpsds1YCjtvWJPYI7zcHiWnK9tWQORFE6xuAw28CMnp2DVP25Nt_EpdJoAvNKZ45mqzfaG38Wcb5e3MCPs6EhYxED0VbvrieaBaE3Z7swL84=.eyJlbmRwb2ludF9zbHVnIjoib3BlbmFpL2dwdC02LWx1bmEtMjAyNjA5MjJ8b3BlbmFpIn0",
                 "format": "openai-responses-v1",
-                "id": "rs_035df97d99b2f5a9016ae153fcb5d087d1b85dcb8dd4b584fc",
+                "id": "rs_0c72ac83843b70c1016af4ba1fb48c87d1bf8d31a1a2e51115",
                 "index": 0
               }
             ]
@@ -54,7 +55,7 @@
           "native_finish_reason": "completed"
         }
       ],
-      "created": 1793151996,
+      "created": 1794423326,
       "model": "openai/gpt-6-luna",
       "object": "chat.completion",
       "metadata": null,
@@ -62,13 +63,13 @@
       "service_tier": "default",
       "system_fingerprint": null,
       "usage": {
-        "completion_tokens": 265,
-        "prompt_tokens": 1304,
-        "total_tokens": 1569,
+        "completion_tokens": 205,
+        "prompt_tokens": 1607,
+        "total_tokens": 1812,
         "completion_tokens_details": {
           "accepted_prediction_tokens": null,
           "audio_tokens": 0,
-          "reasoning_tokens": 159,
+          "reasoning_tokens": 105,
           "rejected_prediction_tokens": null,
           "text_tokens": null,
           "image_tokens": 0
@@ -76,17 +77,17 @@
         "prompt_tokens_details": {
           "audio_tokens": 0,
           "cache_write_tokens": 98,
-          "cached_tokens": 1073,
+          "cached_tokens": 1376,
           "image_tokens": null,
           "text_tokens": null,
           "video_tokens": 0
         },
-        "cost": 0.00016878,
+        "cost": 0.00014181,
         "is_byok": false,
         "cost_details": {
-          "upstream_inference_cost": 0.00016878,
-          "upstream_inference_prompt_cost": 3.628e-05,
-          "upstream_inference_completions_cost": 0.0001325
+          "upstream_inference_cost": 0.00014181,
+          "upstream_inference_prompt_cost": 3.931e-05,
+          "upstream_inference_completions_cost": 0.0001025
         }
       },
       "provider": "OpenAI"
@@ -96,7 +97,7 @@
     "draft"
   ],
   "questions": [],
-  "text": "# FINAL_RESULT — bugfix\n\n<!-- Drafted by `samt init --draft` on 2026-10-27 from your description. Every line\nis yours to change. A `- ` bullet above the first phase is a principle: what the\nproject stays true to throughout, read by `samt agents` and never checked.\nA phase is a `## ` heading; each `- ` bullet under it is one acceptance\ncriterion Samt checks against the files on disk: a path exists, a file defines a\nsymbol, a test command passes, or a test command passes and names the symbol it checks\n(commands only under --run-tests; with a symbol, Samt also checks that the test\ndepends on it). Write what must be\ntrue when the phase is finished. A line that starts with `guard:` already held\nwhen this was drafted: Samt watches that it stays true and never counts it as\nprogress; delete the word to make it a goal, delete the line to drop the guard.\nDone lines belong in PROJECT_STATE.md and are yours alone: Samt never writes\none. -->\n\n## Phase 1 — Make search case-insensitive\n- `pytest` passes and `notes/store.py` defines `def search`: Search finds a note when the search word and the note use different letter case.\n",
+  "text": "# FINAL_RESULT — bugfix\n\n<!-- Drafted by `samt init --draft` on 2026-10-27 from your description. Every line\nis yours to change. A `- ` bullet above the first phase is a principle: what the\nproject stays true to throughout, read by `samt agents` and never checked.\nA phase is a `## ` heading; each `- ` bullet under it is one acceptance\ncriterion Samt checks against the files on disk: a path exists, a file defines a\nsymbol, a test command passes, or a test command passes and names the symbol it checks\n(commands only under --run-tests; with a symbol, Samt also checks that the test\ndepends on it). Write what must be\ntrue when the phase is finished. A line that starts with `guard:` already held\nwhen this was drafted: Samt watches that it stays true and never counts it as\nprogress; delete the word to make it a goal, delete the line to drop the guard.\nDone lines belong in PROJECT_STATE.md and are yours alone: Samt never writes\none. -->\n\n## Phase 1 — Case-insensitive search\n- `pytest tests/test_store.py` passes and `notes/store.py` defines `def search`: Search must ignore letter case.\n",
   "dropped": [],
   "approved": true
 }
