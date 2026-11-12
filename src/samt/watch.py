@@ -194,7 +194,7 @@ from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, ScrollableContainer, Vertical, VerticalScroll
 from textual._time import get_time as key_clock
-from textual.events import Key, Paste, Resize
+from textual.events import Event, Key, Paste, Resize
 from textual.geometry import Region
 from textual.scrollbar import ScrollBar, ScrollBarRender
 from textual.strip import Strip
@@ -219,6 +219,7 @@ from samt.chat import ask as chat_ask
 from samt import ledger
 from samt.cli import (
     NEXT_COPY_BEGIN,
+    PICK_ENTER,
     NEXT_COPY_END,
     NO_AGENT,
     GoalChanged,
@@ -272,7 +273,18 @@ from samt.init import is_scaffold
 from samt.loader import FINAL_RESULT, PROJECT_STATE, LoaderError, casefolds, load
 from samt.models import Inputs, Snapshot, Verdict
 from samt.proposer import ProposerError, resolve_model
-from samt.screen import SWITCH_LAYOUT, WIDTH, Breaks, Cancelled, in_latin, noting, other_script, plural
+from samt.screen import (
+    WIDTH,
+    YES_NO,
+    Breaks,
+    Cancelled,
+    a_choice,
+    choice_words,
+    in_latin,
+    noting,
+    other_script,
+    plural,
+)
 from samt.screen import door
 from samt.screen import doors as screen_doors
 from samt.notes import ADD_IT, CHOOSE, FIRST_MESSAGE
@@ -743,6 +755,11 @@ class Talked:
     chosen: int = 0
     """The row marked, which ↑↓ move."""
 
+    letters: tuple[str, ...] = ()
+    """Each row's letter, which answers it at one key press wherever focus is
+    (the plan, item 1); empty for a choice whose rows have
+    none, answered by ↑↓ and Enter or a number."""
+
     page_at: int = 0
     """Where the screen shown begins in `lines` (`Talk.page`): the guide's
     screens replace one another; every other command's start at 0."""
@@ -814,28 +831,82 @@ class Talked:
         elif at in self.folds:
             self.opened.add(at)
 
-    def asked(self, prompt: str, secret: bool, choices: tuple[str, ...] = (), chosen: int = 0) -> None:
+    def asked(
+        self, prompt: str, secret: bool, choices: tuple[str, ...] = (), chosen: int = 0, letters: tuple[str, ...] = ()
+    ) -> None:
         """A question: its last line waits for the answer; a prompt of more
         lines than one (setup's probe: its four items, then `Send it?`) puts
         the lines before it in the pane, as a terminal shows them. With
-        `choices`, a choice: its rows are drawn above it, `chosen` marked."""
+        `choices`, a choice: its rows are drawn above it, `chosen` marked,
+        each after its letter where `letters` gives one."""
         *done, last = (self.partial + prompt).split("\n")
         self.lines += tuple(done)
         self.asking, self.secret, self.partial = last, secret, ""
-        self.choices, self.chosen = tuple(choices), chosen
+        self.choices, self.chosen, self.letters = tuple(choices), chosen, tuple(letters)
+
+    @property
+    def yes_no(self) -> bool:
+        """Is the question waiting a choice with letters whose question is
+        drawn above its rows, as the question shape draws it -- a `[y/N]`
+        (`Bridge.ask`), or a choice a body names (`Talk.choose`'s `shown`)
+        -- rather than `PICK_ENTER`'s line? Nothing is then beside the field."""
+        return (
+            self.asking is not None
+            and bool(self.letters)
+            and bool(self.asking.strip())
+            and self.asking.strip() != PICK_ENTER
+        )
+
+    @property
+    def pinned(self) -> str | None:
+        """The line drawn beside the answer field: the question -- or, at a
+        choice whose rows have letters, its last row: its letters and its
+        mark say what answers it, and the field's row is not spent on
+        nothing (at 80 by 24 a paid question's four items must stay on
+        screen above it, the agent layer's rule 5)."""
+        if self.asking is None:
+            return None
+        return self.choice_block()[-1] if self.letters else self.asking
+
+    def choice_block(self) -> list[str]:
+        """A choice as drawn, whole: at a question drawn above its rows
+        (`yes_no`), that question first; then its rows, the one marked `▸`,
+        the rest indented, each after its letter where it has one."""
+        marks = [FOLD_MARK[False] if at == self.chosen else " " for at in range(len(self.choices))]
+        if self.letters:
+            rows = [f"{mark} {letter}  {row}" for mark, letter, row in zip(marks, self.letters, self.choices)]
+        else:
+            rows = [f"{mark} {row}" for mark, row in zip(marks, self.choices)]
+        if self.yes_no:
+            assert self.asking is not None
+            return [choice_words(self.asking), *rows]
+        return rows
 
     def choice_rows(self) -> list[str]:
-        """The choice's rows as drawn: the one marked `▸`, the rest indented."""
-        return [f"{FOLD_MARK[False] if at == self.chosen else ' '} {row}" for at, row in enumerate(self.choices)]
+        """What is drawn of the choice above the field's row: all of it, but
+        the last row of one with letters, which is drawn beside the field."""
+        block = self.choice_block()
+        return block[:-1] if self.letters else block
 
     def answered(self, answer: str | None) -> None:
         """The line a terminal leaves: the prompt and what was typed after it
         -- nothing after a hidden one, nothing at end of input; a choice's
-        rows stay above it, the one answered marked."""
+        rows stay, the one answered marked (none at end of input), and
+        nothing is written after them where its rows have letters."""
         assert self.asking is not None
         shown = "" if answer is None or self.secret else answer
-        self.lines += (*self.choice_rows(), self.asking + shown)
-        self.asking, self.secret, self.choices = None, False, ()
+        typed = (answer or "").strip().lower()
+        if answer is None:
+            self.chosen = -1  # end of input: no row was taken
+        elif typed in self.letters:
+            self.chosen = self.letters.index(typed)
+        elif typed.isdigit() and 1 <= int(typed) <= len(self.choices):
+            self.chosen = int(typed) - 1
+        if self.letters:
+            self.lines += tuple(self.choice_block())
+        else:
+            self.lines += (*self.choice_rows(), self.asking + shown)
+        self.asking, self.secret, self.choices, self.letters = None, False, (), ()
         self.answered_at = len(self.lines) - 1
 
     def paged(self) -> None:
@@ -849,7 +920,7 @@ class Talked:
         if self.partial:
             self.lines += (self.partial,)
             self.partial = ""
-        self.asking, self.secret = None, False
+        self.asking, self.secret, self.choices, self.letters = None, False, (), ()
         self.code = code
         self.failed = code is None
         counts = self.count_lines()
@@ -861,7 +932,8 @@ class Talked:
         rows, and the question last."""
         tail = [self.partial] if self.partial else []
         rows = self.choice_rows() if self.asking is not None else []
-        return [self.command, *self.lines[self.page_at :], *tail, *rows, *([self.asking] if self.asking is not None else [])]
+        pinned = self.pinned
+        return [self.command, *self.lines[self.page_at :], *tail, *rows, *([pinned] if pinned is not None else [])]
 
     def seen(self) -> list[str]:
         """`shown`, with what is kept beneath each count line opened: what the
@@ -1136,6 +1208,9 @@ class Session:
     """`ctrl+q` or `shift+q` was pressed while a conversation waited for an
     answer: the window asks before it stops it."""
 
+    quit_chosen: int = 1
+    """The quit question's row marked (`QUIT_ROWS`): `n` until ↑↓ move it."""
+
     choosing: tuple[tuple[str, str, bool], ...] | None = None
     """The Hooks tab's list of coding agents, open between Enter on the
     install's row and Enter on the list (`cli.hooks_agents`: each agent's
@@ -1327,10 +1402,38 @@ class Session:
         if talked is not None:
             talked.kept(plain, full)
 
-    def on_asked(self, prompt: str, secret: bool, choices: tuple[str, ...] = (), chosen: int = 0) -> None:
+    def on_asked(
+        self, prompt: str, secret: bool, choices: tuple[str, ...] = (), chosen: int = 0, letters: tuple[str, ...] = ()
+    ) -> None:
         talked = self.talked
         if talked is not None:
-            talked.asked(prompt, secret, choices, chosen)
+            talked.asked(prompt, secret, choices, chosen, letters)
+
+    def on_front(self) -> bool:
+        """A question waits: its pane is the one shown (the plan,
+        item 1, "a question in front") -- Phases, History or Settings on the
+        tab it runs on. True when that moved the pane. What was typed in the
+        ask field stays there."""
+        screen = self.talking
+        if screen is None or screen == self.screen:
+            return False
+        pane = pane_of(screen)
+        if pane == "phases":
+            self.tab = screen
+        elif pane == "history":
+            self.history_tab = screen
+        elif pane == "settings":
+            self.settings_tab = screen
+        self.pane = pane
+        self.said = None
+        return True
+
+    @property
+    def gated(self) -> bool:
+        """Does the keyboard belong to a question, or to the guide? While a
+        question waits, or the guide's pane is shown, every key that moves or
+        starts anything is refused (`WatchApp.check_action`)."""
+        return self.waiting is not None or self.pane == "guide"
 
     def on_paged(self) -> None:
         """A new screen of the conversation running begins (the guide's)."""
@@ -1368,6 +1471,8 @@ class Session:
             if answer is not None and talked.asking in NOTE_QUESTIONS:
                 self.note_pending = True
             talked.answered(answer)
+            if self.said == CHOICE_LAYOUT:
+                self.said = None
         self.quitting = False
 
     def on_talk_done(self, code: int | None) -> None:
@@ -2012,20 +2117,38 @@ def alerts(session: Session) -> list[str]:
         lines.append(f"cannot read the project: {session.problem}")
     if session.note:
         lines.append(session.note)
-    waiting = session.waiting
-    if waiting is not None and session.talking != session.screen:
-        lines.append(WAITING.format(command=waiting.command, where=screen_words(session.talking or "")))
     return lines
 
-
-WAITING = "{command} is waiting for your answer: {where}"
-"""Under the header on every other pane while a conversation waits, so a
-person who opened another pane can find it."""
-
-QUIT_ASK = "quit and stop it? [y/N]"
+QUIT_ASK = "Quit and stop it?"
 """`ctrl+q` or `shift+q` while a conversation waits for an answer: asked
-first (question 14 of the plan); Enter alone, or Escape,
-is no; a typed y, or `ctrl+q` again, is yes."""
+first (question 14 of the plan), as a choice
+(the plan, screen W4): `y` or `ctrl+q` again is yes; `n`,
+Escape, or Enter on the row marked, no."""
+
+QUIT_ROWS = ("Yes, quit", "No, keep going")
+"""The quit question's rows, `y` and `n`, the mark on `n`."""
+
+CHOICE_ROWS = ("Yes", "No")
+CHOICE_LETTERS = ("y", "n")
+"""A `[y/N]` or `[Y/n]` in the window, drawn as a choice (`Bridge.ask`)."""
+
+GATE_ALLOWS = frozenset({"quit", "copy", "end_input", "read_back", "choice_step", "keep_window"})
+"""What still works while a question waits or the guide is shown
+(`WatchApp.check_action`): the question's own keys, PgUp and PgDn, `ctrl+c`
+and `ctrl+q`, which asks first."""
+
+CHOICE_LAYOUT = "switch the keyboard to English letters, or use ↑↓ and Enter"
+"""Said on the status line when a choice's letter arrives in another script
+(screens rule 9): it answers nothing, and the question stays."""
+
+
+def quit_rows(chosen: int) -> list[str]:
+    """`QUIT_ASK` and its rows, as a choice draws them: `chosen` marked."""
+    rows = [
+        f"{FOLD_MARK[False] if at == chosen else ' '} {letter}  {row}"
+        for at, (letter, row) in enumerate(zip(CHOICE_LETTERS, QUIT_ROWS))
+    ]
+    return [QUIT_ASK, "", *rows]
 
 QUESTION_SETTLE = 0.3
 """Seconds a question's field takes no Enter after the question is put on
@@ -2823,15 +2946,20 @@ CHOOSING_HINTS = "↑↓ move  space tick  enter go on  esc back, nothing writte
 
 OPENED_RUN_HINTS = "↑↓ scroll  enter back to the runs  ← menu"
 
-ANSWER_HINTS = "type the answer  enter answers  esc no answer (never a yes)  ctrl+q quit  pgup pgdn read back  tab leaves the field"
+ANSWER_HINTS = "type the answer  enter answers  esc no answer (never a yes)  ctrl+q quit  pgup pgdn read back"
 """While a command's answer field has focus: every key types in it but
 Enter, Escape -- end of input, which the command reads as it reads one at a
-terminal -- Tab, and PageUp and PageDown, which move what it printed: a draft
+terminal -- and PageUp and PageDown, which move what it printed: a draft
 is read before it is approved, and it is longer than the pane. And `ctrl+q`,
 the one way out from inside a field, where `shift+q` types a Q (found
 2026-11-04: nothing on screen said how to quit while a question waited) --
-before the read-back and Tab, so it is kept where one row has no room for
-them all (item 15)."""
+before the read-back, so it is kept where one row has no room for them all
+(item 15). Tab does not leave the field: while a question waits it owns the
+keyboard (the plan, item 1)."""
+
+CHOICE_HINTS = "{letters}  ↑↓ enter  ctrl+q quit  pgup pgdn read back"
+"""While a choice whose rows have letters waits (screen W2): each letter
+answers at one press, ↑↓ and Enter on every keyboard layout."""
 
 WORKING_HINTS = "working  pgup pgdn read back  ctrl+q quit"
 """While a conversation runs on the pane shown and no question waits -- a
@@ -2839,7 +2967,7 @@ model call, a test command: focus is on its lines (`Transcript`), which are
 on screen, so ↑↓ and PgUp PgDn scroll them and a key typed meanwhile reaches
 nothing hidden (the plan, item 1)."""
 
-QUIT_HINTS = "y and enter, or ctrl+q again, quits and stops it  enter or esc keeps both"
+QUIT_HINTS = "y  n  ctrl+q again quits"
 """At `QUIT_ASK`: `ctrl+q` pressed twice quits on any keyboard layout, where
 a `y` may arrive as another letter."""
 
@@ -2889,19 +3017,25 @@ def hints(
     a finished conversation's count lines, or in the pane that is open --
     then the keys that work everywhere, in one row of `width` (`fitted`):
     what does not fit is dropped from the end, so their order is the order
-    of need."""
+    of need. While a question owns the keyboard, what was just said of a key
+    (`CHOICE_LAYOUT`) comes first: the status line steps aside with the ask
+    row there."""
+    said = [session.said] if session.said and (session.gated or quitting) else []
     if quitting:
-        return fitted(QUIT_HINTS.split("  "), width)
+        return fitted([*said, *QUIT_HINTS.split("  ")], width)
     if session.screen == "guide":
         # The guide's screen says its own keys (`Talk.hint`); `ctrl+q quit`
         # stays on the row whatever its width, the screen's keys dropping first.
         talked = session.talks.get("guide")
-        parts = [part for part in (talked.hint if talked is not None else "").split("  ") if part]
+        parts = [*said, *(part for part in (talked.hint if talked is not None else "").split("  ") if part)]
         while width is not None and parts and len("  ".join([*parts, GUIDE_QUIT])) > width:
             parts.pop()
         return "  ".join([*parts, GUIDE_QUIT])
     if answering:
-        return fitted(ANSWER_HINTS.split("  "), width)
+        waiting = session.waiting
+        if waiting is not None and waiting.letters:
+            return fitted([*said, *CHOICE_HINTS.format(letters="  ".join(waiting.letters)).split("  ")], width)
+        return fitted([*said, *ANSWER_HINTS.split("  ")], width)
     if working:
         return fitted(WORKING_HINTS.split("  "), width)
     if session.screen == "home" and not menu and not counting and home_facts(session).fresh:
@@ -3524,12 +3658,13 @@ class Bridge:
             hint=self.hint,
         )
 
-    def pick(self, prompt: str, rows: tuple[str, ...], default: int) -> str:
+    def pick(self, prompt: str, rows: tuple[str, ...], default: int, letters: tuple[str, ...] = ()) -> str:
         """A choice (`Talk.choose`): its rows drawn with the mark on
-        `default`, ↑↓ moving it; Enter answers the row marked by its number,
-        and a number typed answers itself."""
+        `default`, ↑↓ moving it; Enter answers the row marked -- by its
+        letter where the rows have letters, else by its number -- and a
+        letter pressed, or a number typed, answers itself."""
         try:
-            self._app.call_from_thread(self._app._asked, prompt, False, rows, default)
+            self._app.call_from_thread(self._app._asked, prompt, False, rows, default, letters)
         except RuntimeError:
             raise Cancelled from None
         answer = self._answers.get()
@@ -3562,7 +3697,17 @@ class Bridge:
     def ask(self, prompt: str) -> str:
         """The line typed in the pane's field -- asked again, after
         `screen.SWITCH_LAYOUT`, while it is a y or n typed on another keyboard
-        layout (`screen.in_latin`, the terminal's rule too)."""
+        layout (`screen.in_latin`, the terminal's rule too). A `[y/N]` or
+        `[Y/n]` that takes no words is a choice (`screen.a_choice`): rows
+        `Yes` and `No`, the mark on the one Enter is, a letter answering at
+        one press; its answer is that letter, as if typed. A letter in
+        another script answers nothing there and is said on the status line
+        (`WatchApp.on_event`), so the body never meets one."""
+        # The whole prompt: the draft's review says it takes words on its
+        # first line and ends in `[y/N]` on its second.
+        if a_choice(prompt):
+            default = 0 if prompt.rstrip().endswith(YES_NO[1]) else 1
+            return self.pick(prompt, CHOICE_ROWS, default, CHOICE_LETTERS)
         return in_latin(lambda question: self._wait(question, secret=False), self.say, prompt)
 
     def ask_secret(self, prompt: str) -> str:
@@ -3618,7 +3763,25 @@ class AnswerField(Input):
             event.prevent_default()
             event.stop()
             return
+        if self._lettered() and event.is_printable:
+            # At a choice with letters nothing is typed: its letters answer
+            # it (`WatchApp.on_event`), and any other key types nothing.
+            event.prevent_default()
+            event.stop()
+            return
         await super()._on_key(event)
+
+    def _lettered(self) -> bool:
+        waiting = getattr(self.app, "session", None) and self.app.session.waiting  # type: ignore[attr-defined]
+        return bool(waiting and waiting.letters)
+
+    def check_consume_key(self, key: str, character: str | None) -> bool:
+        """At a choice with letters the field types nothing, so the command
+        keys reach the window -- which refuses them while the question
+        waits, but for `shift+q`, which asks first, as `ctrl+q` does."""
+        if key in COMMAND_KEYS and self._lettered():
+            return False
+        return super().check_consume_key(key, character)
 
     def _on_paste(self, event: Paste) -> None:
         """A paragraph pasted arrives whole (screens rule 9): the field holds
@@ -4133,7 +4296,10 @@ class WatchApp(App[None]):
     #talk-guide { border-top: none; }
     /* And setup's conversation on the Setup tab has the pane (item 5b). */
     #pane-settings.-talking #setup-rows { display: none; }
-    #quitrow { height: 1; padding: 0 1; display: none; }
+    #quitrow { height: auto; padding: 0 1; display: none; }
+    /* The quit question is a choice (screen W4): its rows answer; the field
+       only holds focus, so Enter and Escape reach it. */
+    #quit { width: 1; border: none; padding: 0; height: 1; }
     #quitrow.-shown { display: block; }
     #quit-ask { width: auto; color: #FBFAF7; }
 
@@ -4436,7 +4602,7 @@ class WatchApp(App[None]):
                         yield AskField(id="ask", placeholder=ASK_PLACEHOLDER)
                     # `ctrl+q` or `shift+q` while a command waits for an answer: asked first.
                     with Horizontal(id="quitrow"):
-                        yield Static(f"{QUIT_ASK} ", id="quit-ask", markup=False)
+                        yield Static("\n".join(quit_rows(1)), id="quit-ask", markup=False)
                         yield QuitField(id="quit")
                     yield Static(id="hints", markup=False)
 
@@ -4464,7 +4630,14 @@ class WatchApp(App[None]):
         self._start(Tier.LOOK)
 
     def _open_guide(self) -> bool:
-        """The guide's conversation, on its own pane, the whole window."""
+        """The guide's conversation, on its own pane, the whole window. Should
+        it be running already, it is brought forward, never refused as busy
+        (the plan, item 1, rule 5)."""
+        if self.session.talking == "guide":
+            self.session.pane = "guide"
+            self._render()
+            self.call_after_refresh(self._focus_screen)
+            return True
         if self.session.busy is not None:
             self.session.note = f"busy ({self.session.busy_words()}); press enter again when it is done"
             self._render()
@@ -4485,6 +4658,83 @@ class WatchApp(App[None]):
         input, so its thread finishes and the process can exit."""
         if self._bridge is not None:
             self._bridge.answer(None)
+
+    # -- while a question waits, it owns the keyboard --
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        """The one gate (the plan, item 1): while a question
+        waits, or the guide's pane is shown, every action of the window's that
+        moves or starts anything is refused -- the pane letters, the command
+        keys, `/`, Tab, ←, Escape to the sidebar -- whatever has focus. A key
+        refused here goes on to the focused widget, as if unbound: a field
+        types its letter, moves its cursor. What still works is `GATE_ALLOWS`."""
+        if self.session.gated and action not in GATE_ALLOWS:
+            return False
+        return True
+
+    async def on_event(self, event: Event) -> None:
+        """A choice's letter answers it at one press, wherever focus is --
+        read here, before any binding and before the focused widget."""
+        if isinstance(event, Key) and not event.is_forwarded and self._choice_key(event):
+            event.prevent_default()
+            event.stop()
+            return
+        await super().on_event(event)
+
+    def _choice_key(self, event: Key) -> bool:
+        """Was `event` a choice's key -- the quit question's or a waiting
+        choice's letter, ↑↓ at the quit question -- and handled? A letter in
+        another script answers nothing and is said on the status line
+        (screens rule 9). A letter typed before the question had been on
+        screen `QUESTION_SETTLE` seconds answers nothing either."""
+        session = self.session
+        character = event.character or ""
+        if session.quitting:
+            if event.key in ("up", "down"):
+                session.quit_chosen = 0 if event.key == "up" else 1
+            elif character.lower() == CHOICE_LETTERS[0]:
+                self.close()
+                self.exit()
+                return True
+            elif character.lower() == CHOICE_LETTERS[1]:
+                self.action_keep_window()
+                return True
+            elif character and other_script(character):
+                session.said = CHOICE_LAYOUT
+            else:
+                return False
+            self._render()
+            return True
+        waiting = session.waiting
+        if waiting is None or not waiting.letters or not character.isprintable() or not character.strip():
+            return False
+        talk = None if session.talking is None else self._conversation(session.talking)
+        if talk is not None and event.time - talk.field(False).asked_at < QUESTION_SETTLE:
+            return True
+        letter = character.lower()
+        if letter in waiting.letters:
+            waiting.chosen = waiting.letters.index(letter)
+            self._answer(letter)
+            return True
+        if other_script(character):
+            session.said = CHOICE_LAYOUT
+            self._render()
+            return True
+        return False
+
+    def _focus_belongs(self) -> bool:
+        """While the keyboard belongs to a question or the guide: is focus
+        where `_focus_screen` puts it -- the quit question's field, the
+        waiting question's, or the guide's lines between its questions?"""
+        session, focused = self.session, self.focused
+        if session.quitting:
+            return isinstance(focused, QuitField)
+        talk = None if session.talking is None else self._conversation(session.talking)
+        if session.waiting is not None:
+            return talk is not None and focused is talk.field(session.waiting.secret)
+        if talk is not None and session.talking == session.screen:
+            return focused is talk.query_one(".said", Transcript)
+        return True
 
     # -- events in --
 
@@ -4872,6 +5122,11 @@ class WatchApp(App[None]):
         command's answer field's, or the pane's."""
         if not self.is_running:
             return
+        if self.session.gated and not self._focus_belongs():
+            # A click, a wheel scroll on the lines: focus goes back to the
+            # question's field (or the guide's lines between its questions).
+            self._focus_screen()
+            return
         self._draw_hints()
 
     def _draw_hints(self) -> None:
@@ -4965,22 +5220,16 @@ class WatchApp(App[None]):
             event.input.value = ""
             waiting = self.session.waiting
             if waiting is not None and waiting.choices and not line.strip():
-                # Enter at a choice answers the row marked, by its number.
-                line = str(waiting.chosen + 1)
+                # Enter at a choice answers the row marked: by its letter
+                # where the rows have letters, else by its number.
+                line = waiting.letters[waiting.chosen] if waiting.letters else str(waiting.chosen + 1)
             self._answer(line)
             return
         if isinstance(event.input, QuitField):
-            yes = event.value.strip().lower() in ("y", "yes")
-            if other_script(event.value):
-                # A y or n on another keyboard layout: said, and the quit
-                # question stays (`screen.in_latin`'s rule; `ctrl+q` again
-                # is a yes on any layout).
-                event.input.value = ""
-                self.session.said = SWITCH_LAYOUT.strip()
-                self._render()
-                return
+            # A choice (screen W4): its letters answer at one press
+            # (`on_event`); Enter takes the row marked.
             event.input.value = ""
-            if yes:
+            if self.session.quit_chosen == 0:
                 self.close()
                 self.exit()
             else:
@@ -5006,6 +5255,7 @@ class WatchApp(App[None]):
         quits, on any keyboard layout."""
         if self.session.waiting is not None and not self.session.quitting:
             self.session.quitting = True
+            self.session.quit_chosen = 1
             self._render()
             self.query_one("#quit", QuitField).focus()
             return
@@ -5170,16 +5420,24 @@ class WatchApp(App[None]):
             raise SkipAction()
         self._render_talks()
 
-    def _asked(self, prompt: str, secret: bool, choices: tuple[str, ...] = (), chosen: int = 0) -> None:
+    def _asked(
+        self, prompt: str, secret: bool, choices: tuple[str, ...] = (), chosen: int = 0, letters: tuple[str, ...] = ()
+    ) -> None:
         """On the loop: the command's question, last in its pane, the field
-        under it focused when that pane is open."""
-        self.session.on_asked(prompt, secret, choices, chosen)
+        under it focused -- its pane brought in front first, wherever the
+        person was (the plan, item 1)."""
+        self.session.on_asked(prompt, secret, choices, chosen, letters)
         talk = None if self.session.talking is None else self._conversation(self.session.talking)
         if talk is not None:
             talk.field(secret).asked_at = key_clock()
+        if self.session.on_front():
+            self._peek(None)
+            self._close_menu()
+            if self.session.pane in PANE_IDS:
+                self.query_one("#sidebar", ListView).index = PANE_IDS.index(self.session.pane)
+            self._read_shown()
         self._render()
-        if self.session.talking == self.session.screen:
-            self.call_after_refresh(self._focus_screen)
+        self.call_after_refresh(self._focus_screen)
 
     def _answer(self, line: str | None) -> None:
         """The line typed at the question, or None -- end of input -- handed
@@ -5263,7 +5521,7 @@ class WatchApp(App[None]):
             isinstance(item, SideItem)
             and event.list_view.has_focus
             and item.pane != self.session.pane
-            and self.session.pane != "guide"  # the guide has the window; the sidebar is hidden
+            and not self.session.gated  # a question waits, or the guide has the window
         ):
             # ↑↓ on the sidebar open the highlighted pane; focus stays here,
             # so nothing in the pane moves (decided 2026-11-04).
@@ -5279,6 +5537,11 @@ class WatchApp(App[None]):
         fold opens or closes it; on an entry with something beneath, likewise;
         on a heading or a two-sided row, nothing."""
         item = event.item
+        if self.session.gated:
+            # A click on the sidebar or a row while a question waits: the
+            # question keeps the keyboard and the pane (item 1).
+            self._focus_screen()
+            return
         if isinstance(item, SideItem):
             self.session.on_open(item.pane)
             self._opened_pane()
@@ -5712,7 +5975,9 @@ class WatchApp(App[None]):
         self._render_measure_rows()
         self._render_hooks()
         self.query_one("#quitrow").set_class(session.quitting, "-shown")
-        waiting_in = pane_of(session.talking) if session.waiting is not None and session.talking else None
+        if session.quitting:
+            self.query_one("#quit-ask", Static).update("\n".join(quit_rows(session.quit_chosen)))
+        waiting_in =pane_of(session.talking) if session.waiting is not None and session.talking else None
         for item in self.query(SideItem):
             item.waiting(item.pane == waiting_in)
         self.query_one("#body").set_class(not main, "-hidden")
@@ -5902,7 +6167,7 @@ class WatchApp(App[None]):
             widget.set_class(talked is not None, "-shown")
             if talked is None:
                 continue
-            asking = talked.asking if session.talking == screen else None
+            asking = talked.pinned if session.talking == screen else None
             # Running here with no question waiting: the question's row stays,
             # saying what the command does, in the ask row's place.
             working = asking is None and session.talking == screen

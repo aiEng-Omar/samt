@@ -493,6 +493,12 @@ ASK_FIRST = "Run it? [y/N] "
 call, and `samt doctor`'s probe."""
 
 OBSERVE_FLIP = {True: "o: turn off", False: "o: turn on"}
+OBSERVE_LETTERS = ("y", "o", "n")
+OBSERVE_ROWS = {
+    True: ("Yes, run it", "Turn the observations off first", "No"),
+    False: ("Yes, run it", "Turn the observations on first", "No"),
+}
+"""The same question as a choice in the window, the mark on `n`."""
 """The one line the window adds beneath `samt check --deep`'s screen, by
 whether the run observes: answering `o` flips it, and the screen is said
 again with the cost the other answer makes."""
@@ -1076,11 +1082,22 @@ def investigator(
                 shown.extend(aside)
             if ask is None:
                 break
-            say(f"{screen.INDENT}{OBSERVE_FLIP[observing.on]}", file=sys.stderr)
-            try:
-                answer = ask(ASK_FIRST).strip().lower()
-            except EOFError:
-                answer = ""
+            if talk is not None and talk.pick is not None:
+                # The window draws it as a choice (the plan,
+                # item 1): its question, then a row for each answer, `o` one
+                # of them, every letter answering at one press.
+                try:
+                    answer = OBSERVE_LETTERS[
+                        talk.choose(ASK_FIRST, OBSERVE_ROWS[observing.on], 2, OBSERVE_LETTERS, shown=ASK_FIRST)
+                    ]
+                except EOFError:
+                    answer = ""
+            else:
+                say(f"{screen.INDENT}{OBSERVE_FLIP[observing.on]}", file=sys.stderr)
+                try:
+                    answer = ask(ASK_FIRST).strip().lower()
+                except EOFError:
+                    answer = ""
             if answer == "o":
                 flag = not observing.on
                 continue
@@ -2457,11 +2474,13 @@ class Talk:
     beside what `--details` would have printed in its place, which the pane
     keeps folded beneath the lines it belongs under for the run that just
     ended. None at a terminal: the flag decides there, and nothing is kept."""
-    pick: Callable[[str, tuple[str, ...], int], str] | None = None
+    pick: Callable[[str, tuple[str, ...], int, tuple[str, ...]], str] | None = None
     """The window's (the guide, the plan): a choice
     among `rows` drawn as rows with a mark, ↑↓ moving it, Enter answering the
-    row marked as its number. None at a terminal: the rows are numbered and
-    the number typed (`choose`)."""
+    row marked -- as its letter where the rows have letters, a letter
+    answering at one press (the plan, item 1), else as its
+    number. None at a terminal: the rows are printed with their letters, or
+    numbered, and the line typed is read (`choose`)."""
     page: Callable[[], None] | None = None
     """The window's: a new screen starts here, and the pane shows only what
     comes after. None at a terminal, where the screens follow one another."""
@@ -2469,28 +2488,32 @@ class Talk:
     """The window's: what the keys do on the screen just begun, for its hints
     row. None at a terminal, where the question says it."""
 
-    def choose(self, question: str, rows: Sequence[str], default: int = 0) -> int:
-        """One of `rows`, by its index: Enter alone is `default`, a number
-        picks one, anything else is asked again. At a terminal the rows are
-        printed numbered first; in the window they are drawn with a mark.
+    def choose(
+        self, question: str, rows: Sequence[str], default: int = 0, letters: Sequence[str] = (), *, shown: str | None = None
+    ) -> int:
+        """One of `rows`, by its index: Enter alone is `default`, a row's
+        letter (`letters`, one per row, when given) or its number picks it,
+        anything else is asked again. At a terminal the rows are printed
+        first, each after its letter or its number; in the window they are
+        drawn with a mark, and a letter answers at one press -- `shown`, when
+        given, drawn above them as their question (`screen.choice_words`).
         End of input is `EOFError`, as from `ask`."""
-        rows = tuple(rows)
+        rows, letters = tuple(rows), tuple(letter.lower() for letter in letters)
         if self.pick is None:
-            for line in screen.body_lines(tuple(screen.Row(f"{number}", row) for number, row in enumerate(rows, 1))):
-                self.say(line)
+            return screen.choose(self.ask, self.say, question, rows, default, letters)
+        if letters and len(letters) != len(rows):
+            raise ValueError("one letter per row")
         while True:
-            if self.pick is not None:
-                # Rows moved with the arrows: the line says what Enter does,
-                # never a question that reads as if something must be typed.
-                answer = self.pick(PICK_ENTER, rows, default)
-            else:
-                answer = self.ask(f"{question} Enter is {default + 1}; or a number: ")
-            answer = answer.strip()
+            # Rows moved with the arrows: the line says what Enter does,
+            # never a question that reads as if something must be typed.
+            answer = self.pick(shown or PICK_ENTER, rows, default, letters).strip()
             if not answer:
                 return default
+            if answer.lower() in letters:
+                return letters.index(answer.lower())
             if answer.isdigit() and 1 <= int(answer) <= len(rows):
                 return int(answer) - 1
-            self.say(f"{screen.INDENT}a number from 1 to {len(rows)}")
+            self.say(f"{screen.INDENT}{screen.either_of(letters) if letters else f'a number from 1 to {len(rows)}'}")
 
     def new_screen(self, keys: str = "") -> None:
         """A screen begins: in the window the pane starts again and `keys`
@@ -3565,6 +3588,8 @@ NOT_NOW_HOME = "Not now: open Home"
 NOT_NOW_HERE = "Not now: nothing is written"
 NOT_NOW_SAID = "nothing written; samt init --write sets this folder up when you are ready"
 GUIDE_CHOICE = "Your choice?"
+WELCOME_LETTERS = ("y", "n")
+"""The welcome's rows, each answered at one press (the plan, item 1)."""
 SPELLED = {1: "one", 2: "two", 3: "three"}
 
 WELCOME_KEYS = "↑↓ move  enter choose"
@@ -3832,7 +3857,11 @@ def _guide(root: Path, talk: Talk, *, start: str, home: bool) -> None:
             talk.new_screen(WELCOME_KEYS)
             talk.lines(guide_lines(welcome_screen(facts, steps)))
             try:
-                choice = talk.choose(GUIDE_CHOICE, (SET_UP_ROW, NOT_NOW_HOME if home else NOT_NOW_HERE))
+                choice = talk.choose(GUIDE_CHOICE, (SET_UP_ROW, NOT_NOW_HOME if home else NOT_NOW_HERE), letters=WELCOME_LETTERS)
+            except screen.Cancelled:
+                # Escape in the window: nothing; the welcome is left only by
+                # its `n` or by quitting (the plan, item 1).
+                continue
             except EOFError:
                 choice = 1
             if choice == 1:

@@ -4131,15 +4131,27 @@ def test_a_conversation_that_raised_is_a_bug_kept_and_the_pane_keeps_its_lines()
     assert s.talks["home"].failed and s.talks["home"].lines == ("samt: a line",) and s.talking is None
 
 
-def test_a_question_waiting_in_another_pane_is_said_under_the_header():
+def test_a_question_waiting_in_another_pane_comes_in_front_and_no_line_says_it_waits():
+    """the plan, item 1: a waiting question is always in
+    front, so no line under the header needs to say one waits elsewhere."""
     s = session()
     showing(s, "setup")
     s.on_talk("setup", "samt setup")
     s.on_started(Tier.COMMAND)
     s.on_asked("Mode [manual]: ", secret=False)
-    assert not any("waiting for your answer" in line for line in alerts(s))  # it is in front of them
-    s.on_open("home")
-    assert samt.watch.WAITING.format(command="samt setup", where="Settings, Setup") in alerts(s)
+    assert not s.on_front()  # already in front
+    s.pane = "home"
+    assert s.on_front() and s.screen == "setup" and s.pane == "settings"
+    assert not any("waiting for your answer" in line for line in alerts(s))
+    assert s.gated
+    # On a tab of Phases: that tab, not the one last shown there.
+    other = session()
+    other.pane, other.tab = "phases", "distance"
+    other.on_talk("report", "samt check --deep")
+    other.on_started(Tier.COMMAND)
+    other.on_asked("Run it? [y/N] ", secret=False)
+    other.pane = "home"
+    assert other.on_front() and other.screen == "report" and other.pane == "phases"
     assert samt.watch.pane_of("setup") == "settings" and samt.watch.screen_words("home") == "Home"
 
 
@@ -4259,7 +4271,7 @@ def asking(root: Path, talk: samt.cli.Talk) -> None:
     talk.say("samt asking: a title", file=sys.stderr)
     for number in range(talk.tty and 30):
         talk.say(f"  line {number}")
-    ASKED.append(("first", talk.ask("Send it? [y/N] ")))
+    ASKED.append(("first", talk.ask("Your name? ")))
     try:
         talk.ask("Again? [y/N] ")
     except EOFError:
@@ -4287,7 +4299,7 @@ async def test_a_question_is_answered_in_the_pane_escape_is_end_of_input_and_a_k
         field = app.focused
         # The question is on screen, under thirty lines, at every size.
         text, colours = frame(app)
-        assert "Send it? [y/N]" in text and colours <= PALETTE
+        assert "Your name?" in text and colours <= PALETTE
         # The hints follow focus by a message of their own: waited for, not assumed.
         await reached(app, pilot, lambda: drawn_hints(app, answering=True) == shown(app, "#hints"))
         # Every key types in the field -- the command keys and the pane keys too.
@@ -4315,7 +4327,7 @@ async def test_a_question_is_answered_in_the_pane_escape_is_end_of_input_and_a_k
         talked = app.session.talks["setup"]
         assert talked.code == EXIT_NO_REPORT
         assert talked.lines[0] == "samt asking: a title"
-        assert talked.lines[-4:] == ("Send it? [y/N] y", "Again? [y/N] ", "Key: ", "samt: stored")
+        assert talked.lines[-6:] == ("Your name? y", "Again?", "  y  Yes", "  n  No", "Key: ", "samt: stored")
         assert key not in app.screen_text() and key not in frame(app)[0]
         assert not app.session.crashes and calls == []
 
@@ -4341,14 +4353,15 @@ async def test_quitting_while_a_question_waits_asks_first_and_ends_it_at_that_qu
         await pilot.pause()
         app._converse("waits")
         await reached(app, pilot, lambda: isinstance(app.focused, samt.watch.AnswerField))
-        # In the field, Q types; out of it, Q asks first.
+        # At a choice nothing types, so Q asks first (Tab no longer leaves
+        # a question: the plan, item 1).
         await pilot.press("tab")
-        assert not isinstance(app.focused, samt.watch.AnswerField)
+        assert isinstance(app.focused, samt.watch.AnswerField)
         await pilot.press("Q")
         await reached(app, pilot, lambda: app.session.quitting and app.query_one("#quitrow").display)
         assert isinstance(app.focused, samt.watch.QuitField)
-        assert shown(app, "#quit-ask").strip() == samt.watch.QUIT_ASK
-        await pilot.press("n", "enter")
+        assert shown(app, "#quit-ask").splitlines()[0].strip() == samt.watch.QUIT_ASK
+        await pilot.press("n")
         await reached(app, pilot, lambda: not app.session.quitting and isinstance(app.focused, samt.watch.AnswerField))
         assert app.is_running and app.session.waiting is not None and not ended.is_set()
         # Enter alone is no, as Escape is.
@@ -4365,7 +4378,7 @@ async def test_quitting_while_a_question_waits_asks_first_and_ends_it_at_that_qu
 
 
 @pytest.mark.anyio
-async def test_a_question_waiting_in_another_pane_is_named_and_dotted_on_the_sidebar(planted: Path, monkeypatch):
+async def test_a_question_waiting_is_dotted_on_the_sidebar_and_no_pane_key_leaves_it(planted: Path, monkeypatch):
     monkeypatch.setitem(samt.watch.COMMANDS, "asking", ("samt asking", asking))
     ASKED.clear()
     app, _, _ = make_app(planted)
@@ -4375,17 +4388,16 @@ async def test_a_question_waiting_in_another_pane_is_named_and_dotted_on_the_sid
         await reached(app, pilot, lambda: "setup" in app.session.read)
         app._converse("asking")
         await reached(app, pilot, lambda: app.session.waiting is not None)
-        app.action_open("home")
-        await reached(app, pilot, lambda: app.session.pane == "home")
-        waiting = samt.watch.WAITING.format(command="samt asking", where="Settings, Setup")
-        assert waiting in shown(app, "#alerts")
+        # The pane's key is refused while the question waits (the gate).
+        await app.run_action("open('home')")
+        await pilot.pause()
+        assert app.session.screen == "setup"
+        assert not any("waiting" in line for line in samt.watch.alerts(app.session))
         assert shown(app, "#side-settings .name").endswith("o•")
         assert shown(app, "#side-home .name").endswith("h")
-        # Back on its pane, the field has focus again and the line goes.
-        app.action_open("settings")
         await reached(app, pilot, lambda: isinstance(app.focused, samt.watch.AnswerField))
-        assert waiting not in shown(app, "#alerts")
         # Enter alone hands back an empty line: the command's no.
+        await asyncio.sleep(samt.watch.QUESTION_SETTLE + 0.05)
         await pilot.press("enter")
         await reached(app, pilot, lambda: app.session.waiting is not None and app.session.waiting.asking == "Again? [y/N] ")
         await pilot.press("escape")
@@ -4430,8 +4442,11 @@ def test_no_word_banned_from_a_screen_is_in_a_conversation_s_own_words():
     from samt.screen import banned
 
     lines = [
-        samt.watch.WAITING.format(command="samt setup", where="Settings, Setup"),
         samt.watch.QUIT_ASK,
+        *samt.watch.QUIT_ROWS,
+        samt.watch.QUIT_HINTS,
+        samt.watch.CHOICE_LAYOUT,
+        samt.watch.CHOICE_HINTS,
         samt.watch.ANSWER_HINTS,
         samt.views.SYNC_WORDS,
         *(
@@ -4564,6 +4579,36 @@ async def answer_setup(
         await settle(app, pilot, lambda: app.session.talks[screen].code is not None and app.session.busy is None)
 
 
+def drawn_as_choices(lines: list[str]) -> list[str]:
+    """A terminal's lines as the window draws them: each `[y/N]` or `[Y/n]`
+    question that takes no words, answered on its line, becomes the choice
+    `Bridge.ask` draws (the plan, item 1) -- its question,
+    then `y  Yes` and `n  No` with the row answered marked."""
+    from samt import screen as screen_module
+
+    out: list[str] = []
+    for line in lines:
+        found = re.match(r"^(.*(?:\[y/N\]|\[Y/n\])) ?(.*)$", line)
+        if found is None or not screen_module.a_choice(found.group(1)) or (out and screen_module.WORDS_TOO in out[-1]):
+            out.append(line)
+            continue
+        question, typed = found.group(1), found.group(2).strip().lower()
+        default = 0 if question.endswith("[Y/n]") else 1
+        chosen = {"y": 0, "yes": 0, "n": 1, "no": 1}.get(typed, default)
+        rows = [f"{'▸' if at == chosen else ' '} {letter}  {row}" for at, (letter, row) in enumerate(zip("yn", ("Yes", "No")))]
+        out += [screen_module.choice_words(question), *rows]
+    return out
+
+
+def without_block(lines: list[str], block: list[str]) -> list[str]:
+    """`lines` with the first run equal to `block` taken out: a question the
+    terminal printed on stdout, which its stderr does not hold."""
+    for at in range(len(lines) - len(block) + 1):
+        if lines[at : at + len(block)] == block:
+            return lines[:at] + lines[at + len(block) :]
+    raise AssertionError(f"not in the lines: {block}")
+
+
 def _moment_free(lines: list[str], root: Path) -> list[str]:
     """A screen with its folder and the minute it was set up taken out: the
     two runs compared are in two folders, seconds apart."""
@@ -4602,7 +4647,7 @@ async def test_setup_in_the_window_is_the_command_s_screen_and_records_what_it_r
         # The pane shows the command's screen, question for question.
         assert talked.code == code == 0
         assert talked.shown()[0] == "samt setup"
-        assert _moment_free(list(talked.shown()[1:]), root) == _moment_free(terminal, twin)
+        assert _moment_free(list(talked.shown()[1:]), root) == _moment_free(drawn_as_choices(terminal), twin)
         assert conversation_lines(app, "#talk-settings") == talked.shown()
         # The key: nowhere a person or a model reads -- no frame, not the
         # chat's screen text, not the transcript, no kept traceback.
@@ -4669,8 +4714,8 @@ async def test_escape_at_any_question_of_setup_is_end_of_input_and_never_a_yes(
     if escaped == len(FIRST_SETUP) - 1:
         # Everything answered but the probe: recorded, and nothing sent.
         assert talked.code == 0 and consent.set_up
-        assert talked.lines[-1] == "Send it? Enter is no [y/N] "
-        assert talked.lines[-6] == samt.setup.PROBE_TITLE  # its four items above it, each a line
+        assert talked.lines[-3:] == ("Send it?", "  y  Yes", "  n  No")  # Escape: no row taken
+        assert talked.lines[-8] == samt.setup.PROBE_TITLE  # its four items above it, each a line
 
 
 def test_the_answers_that_changed_are_said_in_one_line_and_none_when_none_did():
@@ -4787,10 +4832,11 @@ async def test_setup_s_probe_shows_its_four_items_above_its_question_and_enter_a
         await pilot.pause()
         text = frame(app)[0]
         rows = [row.strip(" │") for row in text.splitlines()]
-        at = next(index for index, row in enumerate(rows) if row.startswith("Send it? Enter is no [y/N]"))
+        at = next(index for index, row in enumerate(rows) if row == "Send it?")
         title = next(index for index, row in enumerate(rows) if row == samt.setup.PROBE_TITLE)
         labels = [row.split()[0] for row in rows[title + 1 : at] if row.split()[0].endswith(":")]
         assert labels == ["Does:", "Model:", "Sent:", "Cost:"]  # a long one wrapped under itself
+        assert rows[at + 1 : at + 3] == ["y  Yes", "▸ n  No"]  # a choice, its mark on no
         await pilot.press("enter")
         await settle(app, pilot, lambda: app.session.talks["setup"].code is not None and app.session.busy is None)
         assert app.session.talks["setup"].code == 0
@@ -4892,11 +4938,11 @@ async def test_init_from_home_is_the_command_s_screen_question_for_question(tmp_
         talked = app.session.talks["home"]
         assert talked.code == code == 0
         assert talked.shown()[0] == "samt init --write"
-        assert list(talked.shown()[1:]) == up_to_the_closing_steps(terminal)
+        assert list(talked.shown()[1:]) == drawn_as_choices(up_to_the_closing_steps(terminal))
         assert conversation_lines(app, "#talk-home") == talked.shown()
         # Each question in init's order: setup's, then the draft's, then the note's.
         lines = list(talked.lines)
-        at = [next(i for i, line in enumerate(lines) if line.startswith(q)) for q in (samt.setup.OFFER, "Draft FINAL_RESULT.md now?", "Agent?")]
+        at = [next(i for i, line in enumerate(lines) if line.startswith(q)) for q in (drawn_as_choices([samt.setup.OFFER])[0], "Draft FINAL_RESULT.md now?", "Agent?")]
         assert at == sorted(at)
         # Home shows the goal now, from the look that followed; no row to create.
         await reached(app, pilot, lambda: app.session.missing == () and app.session.scaffold)
@@ -4940,7 +4986,7 @@ async def test_init_from_home_runs_setup_where_init_offers_it_and_records_what_i
         await answer_setup(app, pilot, answers, frames=drawn, screen="home")
         talked = app.session.talks["home"]
         assert talked.code == 0
-        assert _moment_free(list(talked.shown()[1:]), root) == _moment_free(up_to_the_closing_steps(terminal), twin)
+        assert _moment_free(list(talked.shown()[1:]), root) == _moment_free(drawn_as_choices(up_to_the_closing_steps(terminal)), twin)
         lines = list(talked.lines)
         assert lines.index(KEY_PROMPT) < next(i for i, line in enumerate(lines) if line.startswith("Draft FINAL_RESULT.md now?"))
         for text in [*drawn, frame(app)[0], app.screen_text(), repr(app.session), *app.session.crashes]:
@@ -5008,7 +5054,7 @@ async def test_the_draft_from_home_is_the_command_s_screen_and_writes_what_it_wr
         # first line in the pane.
         assert not any(line.startswith(samt.setup.OFFER) for line in talked.lines)
         assert talked.lines[0] == OFFER_TITLE
-        from_offer = terminal[terminal.index(OFFER_TITLE) : terminal.index("Created")]
+        from_offer = drawn_as_choices(terminal[terminal.index(OFFER_TITLE) : terminal.index("Created")])
         assert list(talked.lines[: talked.lines.index("Created")]) == from_offer
         # Four items, then the question, before the one call.
         rows = list(talked.lines)
@@ -5046,7 +5092,7 @@ async def test_the_draft_row_in_a_folder_with_no_goal_creates_the_files_then_off
         talked = app.session.talks["home"]
         assert talked.code == 0
         # Here the two runs made the same files: the same lines to the closing steps.
-        assert list(talked.lines) == up_to_the_closing_steps(terminal[terminal.index(OFFER_TITLE) :])
+        assert list(talked.lines) == drawn_as_choices(up_to_the_closing_steps(terminal[terminal.index(OFFER_TITLE) :]))
     assert (root / "FINAL_RESULT.md").read_bytes() == (twin / "FINAL_RESULT.md").read_bytes()
     assert (root / "PROJECT_STATE.md").is_file()
 
@@ -5202,7 +5248,10 @@ async def test_the_note_from_home_is_the_command_s_question_on_the_file_that_is_
         await answer_setup(app, pilot, ["n", "n", answer], screen="home")
         talked = app.session.talks["home"]
         assert talked.code == 0
-        assert "Add it? Enter is yes [Y/n] " + (answer or "") in talked.lines
+        expected = drawn_as_choices(["Add it? Enter is yes [Y/n] " + (answer or "")])
+        if answer is None:
+            expected = [line.replace("▸", " ") for line in expected]  # Escape: no row taken
+        assert any(list(talked.lines[at : at + len(expected)]) == expected for at in range(len(talked.lines)))
         # A no inside init's flow is the person's: Home's row does not ask
         # again (step 14); Escape is no answer, and the row still offers it.
         await settle(app, pilot, lambda: app.session.no_note is None or app.session.note_answered is not None or answer is None)
@@ -5519,7 +5568,7 @@ async def test_the_note_row_adds_the_note_to_the_file_here_through_init_s_own_st
         # The terminal's lines, less the two that say both files have nothing
         # to do, which is not what this row was for.
         said = [line for line in terminal if "nothing to do" not in line and "both exist" not in line]
-        assert len(said) == len(terminal) - 2 and list(talked.lines) == said
+        assert len(said) == len(terminal) - 2 and list(talked.lines) == drawn_as_choices(said)
         await reached(app, pilot, lambda: app.session.no_note is None)
         assert not note_row(app)
     assert (root / "CLAUDE.md").read_bytes() == (twin / "CLAUDE.md").read_bytes()
@@ -5906,7 +5955,7 @@ async def test_install_from_the_hooks_tab_asks_first_and_writes_what_the_command
         # Nothing is written before the yes, and the list is the plan's.
         assert tree(root) == before
         listed = hooks_screen(root, plan_install(root, ["claude", "codex"]), True).lines()
-        assert talked.shown()[1:] == list(listed)
+        assert talked.shown()[1:] == drawn_as_choices(list(listed))
         assert talked.asking == HOOKS_INSTALL_ASK
         # All of it on screen above the question, at 80 by 24 too: the
         # conversation has the pane while it runs.
@@ -5914,12 +5963,12 @@ async def test_install_from_the_hooks_tab_asks_first_and_writes_what_the_command
         drawn = frame(app)[0]
         for name in HOOK_FILES:
             assert str(Path(name)) in drawn, (name, drawn)
-        assert listed[0] in drawn and HOOKS_INSTALL_ASK.strip() in drawn
+        assert listed[0] in drawn and "Install these?" in drawn and "▸ n  No" in drawn
         colours |= frame(app)[1]
         await answer_setup(app, pilot, ["y"], screen="hooks")
         assert talked.code == 0
         # After the yes, the command's own lines, as the command line prints them.
-        answered = talked.lines.index(HOOKS_INSTALL_ASK + "y")
+        answered = talked.lines.index("  n  No")  # the choice's last row, y taken
         assert list(talked.lines[answered + 1 :]) == typed.stderr.splitlines()
         assert conversation_lines(app, "#talk-settings") == talked.shown()
         # The tab read again shows them installed; the rows are back.
@@ -6025,7 +6074,7 @@ async def test_remove_from_the_hooks_tab_names_what_stays_asks_and_removes_what_
         assert listed[0] == samt.cli.HOOKS_REMOVE_TITLE
         assert "the rest of the file stays as it is" in " ".join(" ".join(listed).split())
         await answer_setup(app, pilot, ["y"], screen="hooks")
-        answered = talked.lines.index(HOOKS_REMOVE_ASK + "y")
+        answered = talked.lines.index("  n  No")  # the choice's last row, y taken
         assert list(talked.lines[answered + 1 :]) == typed.stderr.splitlines()
     assert files_of(root, HOOK_FILES) == files_of(twin, HOOK_FILES)
     # The user's own entry stayed.
@@ -6231,7 +6280,7 @@ async def test_the_agents_from_their_pane_are_the_command_s_screen_and_store_wha
         assert question == "Send this to OpenRouter? [y/N] "
         await pilot.pause()
         rows = [row.split("│", 1)[-1].strip() for row in frame(app)[0].splitlines()]
-        at = next(index for index, row in enumerate(rows) if row.startswith(question.strip()))
+        at = next(index for index, row in enumerate(rows) if row.startswith(drawn_as_choices([question])[0]))
         labels = [row.split()[0] for row in rows[:at] if row and row.split()[0] in ("Does:", "Model:", "Sent:", "Cost:")]
         assert labels == ["Does:", "Model:", "Sent:", "Cost:"]
         assert not app.query_one("#agents-scroll").display and not app.query_one("#title-agents").display
@@ -6241,8 +6290,7 @@ async def test_the_agents_from_their_pane_are_the_command_s_screen_and_store_wha
         await answer_setup(app, pilot, ["y"], screen="agents")
         assert talked.code == 0
         # Every line the command prints, question for question.
-        lines = list(talked.lines)
-        lines.remove(question + "y")
+        lines = without_block(list(talked.lines), drawn_as_choices([question + "y"]))
         assert lines == typed.stderr.splitlines()
         assert conversation_lines(app, "#talk-agents") == talked.shown()
         # The checks they ran first are the Phases pane's, as after shift+c.
@@ -6519,7 +6567,7 @@ async def test_every_paid_question_has_its_four_items_above_it_at_80_by_24(
             assert app.session.asked_here
             assert not app.query_one("#askrow").display and not app.query_one("#chat").display
             rows = [row.split("│", 1)[-1].strip() for row in frame(app)[0].splitlines()]  # beside the sidebar
-            at = next((index for index, row in enumerate(rows) if row.startswith(asking)), None)
+            at = next((index for index, row in enumerate(rows) if row.startswith(drawn_as_choices([asking])[0])), None)
             assert at is not None, "\n".join(rows)
             labels = [row.split()[0] for row in rows[:at] if row and row.split()[0] in ("Does:", "Model:", "Sent:", "Cost:")]
             assert labels == ["Does:", "Model:", "Sent:", "Cost:"], "\n".join(rows)
@@ -6673,7 +6721,7 @@ async def test_samt_next_from_its_pane_is_the_command_s_screen_and_stores_what_i
         assert talked.asking == NEXT_QUESTION
         await pilot.pause()
         rows = [row.split("│", 1)[-1].strip() for row in frame(app)[0].splitlines()]
-        at = next(index for index, row in enumerate(rows) if row.startswith(NEXT_QUESTION.strip()))
+        at = next(index for index, row in enumerate(rows) if row.startswith(drawn_as_choices([NEXT_QUESTION])[0]))
         labels = [row.split()[0] for row in rows[:at] if row and row.split()[0] in ("Does:", "Model:", "Sent:", "Cost:")]
         assert labels == ["Does:", "Model:", "Sent:", "Cost:"]
         assert not app.query_one("#next-scroll").display and not app.query_one("#title-next").display
@@ -6701,7 +6749,7 @@ async def test_samt_next_from_its_pane_is_the_command_s_screen_and_stores_what_i
         # are the terminal's stdout, the rest its stderr.
         lines = list(talked.lines)
         for line in asked:
-            lines.remove(line)
+            lines = without_block(lines, drawn_as_choices([line]))
         assert _minute_free(lines) == _minute_free(typed.stderr.splitlines())
         assert conversation_lines(app, "#talk-next") == talked.shown()
         # The store: the edited text approved, the next step deleted -- as the command stores them.
@@ -6987,30 +7035,33 @@ async def test_the_investigator_from_its_row_is_the_command_s_screen_and_records
         assert talked.command == "samt check --deep --timeout 5"
         # The screen, the window's one line, then the question: nothing spent yet.
         assert talked.asking == ASK_FIRST and client.calls == [] and ledger.read(root)[0] == []
-        assert talked.lines[0] == CHECK_TITLE and talked.lines[-1] == "  o: turn on"
+        assert talked.lines[0] == CHECK_TITLE
+        # A choice of three in the window (the plan, item 1).
+        assert talked.choices == samt.cli.OBSERVE_ROWS[False] and talked.letters == ("y", "o", "n")
         off = deep.observing(samt.cli.destination(root), None).line
         assert off in " ".join(" ".join(talked.lines).split())
         await pilot.pause()
         rows = [row.split("│", 1)[-1].strip() for row in frame(app)[0].splitlines()]
-        at = next(index for index, row in enumerate(rows) if row.startswith(ASK_FIRST.strip()))
+        at = next(index for index, row in enumerate(rows) if row == "Run it?")
         labels = [row.split()[0] for row in rows[:at] if row and row.split()[0] in ("Does:", "Model:", "Sent:", "Cost:")]
         assert labels == ["Does:", "Model:", "Sent:", "Cost:"], "\n".join(rows)
-        assert rows[at - 1] == "o: turn on"
+        assert rows[at + 2] == "o  Turn the observations on first"
         # The conversation has the pane, the tab row too.
         assert not app.query_one("#tabs").display and not app.query_one("#body").display
         assert app.query_one("#talk-report").has_class("-whole")
         colours = frame(app)[1]
         # `o`: the screen again, observing now, its cost for that answer, and the question again.
         await answer_setup(app, pilot, ["o"], end=False, screen="report")
-        await reached(app, pilot, lambda: app.session.waiting is not None and talked.lines[-1] == "  o: turn off")
+        await reached(app, pilot, lambda: app.session.waiting is not None and talked.choices == samt.cli.OBSERVE_ROWS[True])
         assert talked.lines.count(CHECK_TITLE) == 2 and client.calls == []
-        assert deep.ON in " ".join(" ".join(talked.lines[talked.lines.index(f"{ASK_FIRST}o") :]).split())
+        assert deep.ON in " ".join(" ".join(talked.lines[talked.lines.index("▸ o  Turn the observations on first") :]).split())
         await answer_setup(app, pilot, ["y"], screen="report")
         assert talked.code == 1  # the planted lie: CONTRADICTED, as on the command line
         # Every line the command prints from its screen on, but the report and
         # the observations, which are the Phases pane's; the window's two lines added.
         last = len(talked.lines) - 1 - talked.lines[::-1].index(CHECK_TITLE)
-        lines = [line for line in talked.lines[last:] if line not in ("  o: turn off", f"{ASK_FIRST}y")]
+        chose = ["Run it?", "▸ y  Yes, run it", "  o  Turn the observations off first", "  n  No"]
+        lines = without_block(list(talked.lines[last:]), chose)
         stderr = typed.stderr.splitlines()
         assert _digit_free(lines) == _digit_free(stderr[: stderr.index(next(l for l in stderr if l.startswith("Observations (")))])
         # The report and the history entry are the command's; the Phases pane
@@ -7151,7 +7202,7 @@ async def test_the_health_tab_ends_on_the_probe_and_its_run_is_the_command_s_aft
         await answer_setup(app, pilot, ["y"], screen="health")
         assert talked.code == 0
         # After the question, the command's lines: the calling line, then the checks.
-        after = list(talked.lines[talked.lines.index(f"{ASK_FIRST}y") + 1 :])
+        after = list(talked.lines[talked.lines.index("  n  No") + 1 :])  # after the choice, y taken
         assert _digit_free(after) == _digit_free(typed.output.splitlines())
         assert [line.kind for line in ledger.read(root)[0]] == [line.kind for line in ledger.read(twin)[0]] == ["probe"]
         assert len(client.calls) == 1
@@ -7523,7 +7574,7 @@ async def test_sealing_from_the_sealed_tab_asks_first_then_is_the_command_s_sess
         assert asked[0] == f"{ASK_FIRST}y"
         lines = list(talked.lines)
         for line in asked:
-            lines.remove(line)
+            lines = without_block(lines, drawn_as_choices([line]))
         prompts = [line[: -len("y")] for line in asked[1:]]
         out = typed.stdout
         for prompt in prompts:
@@ -7726,7 +7777,7 @@ async def test_a_measure_row_shows_samt_measure_s_screen_and_question_word_for_w
         assert not app.query_one("#settings-scroll").display and not app.query_one("#measure-rows").display
         await answer_setup(app, pilot, ["n"], screen="measure")
         assert talked.code == 0
-        assert list(talked.lines) == [*stderr[:-1], MEASURE_QUESTION + "n", stderr[-1]]
+        assert list(talked.lines) == [*stderr[:-1], *drawn_as_choices([MEASURE_QUESTION + "n"]), stderr[-1]]
         assert stderr[-1] == f"samt: {samt.cli.MEASURE_NOT_RUN}"
         assert conversation_lines(app, "#talk-settings") == talked.shown()
         # The standing and the rows are back, the transcript beneath them.
@@ -7804,7 +7855,7 @@ async def test_a_yes_measures_in_the_pane_names_each_project_on_the_status_line_
         # The command's lines: the question answered, `Running` with one line a
         # project, then the result.
         lines = list(talked.lines)
-        assert lines[lines.index("Running") - 1] == MEASURE_QUESTION + "y"
+        assert lines[lines.index("Running") - 3 : lines.index("Running")] == drawn_as_choices([MEASURE_QUESTION + "y"])
         assert lines[lines.index("Running") + 1] == progress_line("plain", "run1", 1, first, names[0], 0.0, reused=False)
         assert "Result" in lines and lines.index("Result") > lines.index("Running")
         assert f"recorded in {measure.path()}" in " ".join(" ".join(lines[lines.index("Result") :]).split())
@@ -7830,7 +7881,7 @@ def pausing_body(gate: threading.Event, answers: list):
 
     def body(root: Path, talk: samt.cli.Talk) -> None:
         talk.say("samt pausing: a title", file=sys.stderr)
-        for question in ("first? [y/N] ", "second? [y/N] "):
+        for question in ("first? ", "second? [y/N] "):
             try:
                 answers.append(talk.ask(question))
             except EOFError:
@@ -8152,10 +8203,13 @@ async def test_a_key_from_an_arabic_layout_opens_nothing_and_the_ctrl_keys_carry
 
 
 @pytest.mark.anyio
-async def test_a_y_typed_on_an_arabic_layout_in_the_window_is_said_and_asked_again(planted: Path):
-    """Item 21 (decided 2026-11-05): a `[y/N]` question answered in another
-    script is no answer -- said, and asked again -- never a yes; Enter alone
-    is still no. The quit question keeps waiting the same way."""
+async def test_a_y_typed_on_an_arabic_layout_in_the_window_answers_nothing_and_is_said(planted: Path):
+    """Item 21 (decided 2026-11-05), as a choice since 2026-11-12
+    (the plan, item 1): a `[y/N]` answered in another
+    script is no answer -- said, the question still waiting -- never a yes;
+    Enter alone is still no. The quit question keeps waiting the same way."""
+    import asyncio
+
     from textual import events
 
     ghain = "غ"  # `y` on an Arabic layout
@@ -8165,33 +8219,31 @@ async def test_a_y_typed_on_an_arabic_layout_in_the_window_is_said_and_asked_aga
     async with app.run_test(size=(100, 30)) as pilot:
         await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
         app._command("samt pausing", pausing_body(gate, answers))
-        talked = app.session.talks[app.session.screen]
         await reached(app, pilot, lambda: isinstance(app.focused, samt.watch.AnswerField) and app.session.waiting is not None)
+        app.focused.value = "y"
+        await pilot.press("enter")
+        await reached(app, pilot, lambda: answers == ["y"] and app.session.waiting is not None)
+        assert app.session.waiting.asking == "second? [y/N] " and app.session.waiting.letters == ("y", "n")
+        await asyncio.sleep(samt.watch.QUESTION_SETTLE + 0.05)
         app.post_message(events.Key("arabic_ghain", ghain))
         await pilot.pause()
-        assert app.focused.value == ghain
-        await pilot.press("enter")
-        await reached(app, pilot, lambda: samt.screen.SWITCH_LAYOUT in talked.lines)
-        await reached(app, pilot, lambda: isinstance(app.focused, samt.watch.AnswerField) and app.session.waiting is not None)
-        assert answers == [] and app.session.waiting.asking == "first? [y/N] "
-        await pilot.press("y", "enter")
-        await reached(app, pilot, lambda: answers == ["y"] and app.session.waiting is not None)
-        # The quit question: an Arabic letter is said on the status line and
-        # the question stays; Enter alone keeps the window.
+        assert answers == ["y"] and app.session.waiting is not None and app.focused.value == ""
+        assert app.session.said == samt.watch.CHOICE_LAYOUT
+        assert shown(app, "#hints").startswith(samt.watch.CHOICE_LAYOUT)
+        # The quit question: an Arabic letter is said and the question stays;
+        # Enter on its mark keeps the window.
         await pilot.press("ctrl+q")
         await reached(app, pilot, lambda: isinstance(app.focused, samt.watch.QuitField))
         app.post_message(events.Key("arabic_ghain", ghain))
         await pilot.pause()
-        await pilot.press("enter")
-        await pilot.pause()
         assert app.is_running and app.session.quitting and isinstance(app.focused, samt.watch.QuitField)
-        assert app.session.said == samt.screen.SWITCH_LAYOUT.strip()
+        assert app.session.said == samt.watch.CHOICE_LAYOUT
         await pilot.press("enter")
         await reached(app, pilot, lambda: not app.session.quitting and isinstance(app.focused, samt.watch.AnswerField))
-        # The second question: Enter alone is the empty answer, as before.
+        # Enter alone takes the row marked: no.
         await pilot.press("enter")
         await settle(app, pilot, lambda: app.session.busy is None)
-    assert answers == ["y", ""]
+    assert answers == ["y", "n"]
     assert calls == []
 
 
@@ -8238,7 +8290,7 @@ async def test_the_ask_row_stays_aside_for_the_whole_conversation_and_its_status
         await reached(app, pilot, lambda: app.session.waiting is not None)
         await pilot.pause()
         assert app.query_one("#askrow").has_class("-off")
-        assert talk.query_one(".answer").display and shown(app, f"#{talk.id} .prompt") == "second? [y/N] "
+        assert talk.query_one(".answer").display and shown(app, f"#{talk.id} .prompt") == "▸ n  No"  # a choice: its last row on the field's row
         await pilot.press("escape")
         await settle(app, pilot, lambda: app.session.talks[screen].code is not None and app.session.busy is None)
         await pilot.pause()
@@ -8277,7 +8329,7 @@ async def test_the_last_line_said_is_right_above_each_question_at_80_by_24(plant
         open_screen(app, "agents")
         await pilot.pause()
         app._command("samt long", body)
-        for last, question in (("line 40", "first? [y/N]"), ("line 80", "second? [y/N]")):
+        for last, question in (("line 40", "first?"), ("line 80", "second?")):
             await reached(app, pilot, lambda: app.session.waiting is not None and isinstance(app.focused, samt.watch.AnswerField))
             await reached(app, pilot, lambda: shown(app, "#hints") == drawn_hints(app, answering=True))
             await pilot.pause()

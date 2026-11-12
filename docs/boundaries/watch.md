@@ -31,6 +31,37 @@ becoming a second judge or a quiet spender:
   there copies the message, as one line, when nothing else is selected.
   `samt setup` from the Setup tab on a folder not set up runs the guide's
   screens there, and that tab's conversation has the pane (item 5b).
+- **While a question waits, it owns the keyboard** (decided 2026-11-12,
+  the plan, item 1: at the draft's review a `y` typed with
+  focus on the transcript opened History over the guide, and the only way
+  out was quit). A waiting question is always in front: one that arrives
+  while another pane is open brings its pane forward (`Session.on_front`),
+  and what was typed in the ask field stays there, so no line under the
+  header says a question waits elsewhere. One gate, not focus: while a
+  question waits, or the guide's pane is shown -- a question waiting or a
+  model call running -- `WatchApp.check_action` refuses every action that
+  moves or starts anything (the pane letters, the command keys, `/`, Tab,
+  ←, Escape to the sidebar) and a click on the sidebar is refused too;
+  what still works is `GATE_ALLOWS`: the question's own keys, PgUp and
+  PgDn, `ctrl+c` and `ctrl+q`, which asks first. A refused key goes on to
+  the focused widget as if unbound, so a field still types its letter, and
+  focus that leaves the question's field (a click, a wheel scroll on the
+  lines) is put back in it. A question with a few fixed answers is a
+  *choice*: rows, each with its letter, the `▸` on the one Enter takes; the
+  letter answers at one press wherever focus is (`WatchApp.on_event`, before
+  any binding), ↑↓ move the mark and Enter takes it on every keyboard
+  layout; a letter in another script answers nothing and is said on the
+  hints row (`CHOICE_LAYOUT`), and a letter typed in the question's first
+  `QUESTION_SETTLE` seconds answers nothing, as an early Enter does. Every
+  `[y/N]` and `[Y/n]` a body asks that takes no words (`screen.a_choice`)
+  is drawn so by `Bridge.ask` -- its question, then `y  Yes` and `n  No`
+  -- and the body reads the letter as if typed; the draft's review, which
+  also takes words, keeps its field until its own choice. The quit
+  question is one too (`QUIT_ASK`, `QUIT_ROWS`): `y` or `ctrl+q` again
+  quits, `n`, Escape or Enter on its mark keeps both. The guide is left only
+  by *Not now* or `ctrl+q`: Escape on its welcome does nothing, Escape on a
+  later screen still goes back one screen, and Home's *Set up this folder*
+  brings a guide already running forward instead of saying busy.
 - **Verdicts are displayed, never recomputed.** Every line of report content
   on screen is a `report.py` line (`header_lines`, `contradiction_lines`,
   `phase_lines`, `goal_lines`), coloured by pattern with the text untouched.
@@ -236,7 +267,9 @@ becoming a second judge or a quiet spender:
   Arabic layout `shift+q` arrived as `arabic_fatha`, so every Shift +
   letter key failed, while `ctrl+q` arrived as `ctrl+q`; and a `y` typed at
   a `[y/N]` question on such a layout is said and asked again, never a yes,
-  `screen.in_latin` in `Bridge.ask`, decided 2026-11-05). `ctrl+q` quits
+  `screen.in_latin` in `Bridge.ask`, decided 2026-11-05; since 2026-11-12 a
+  `[y/N]` in the window is a choice, where such a letter answers nothing and
+  is said, the question staying). `ctrl+q` quits
   from anywhere, a field included, asked first while a command waits for
   an answer (`QUIT_ASK`, where `ctrl+q` again is a yes); `ctrl+l` looks
   again; `ctrl+c` copies -- the mouse selection, the focused field's, on
@@ -257,8 +290,10 @@ becoming a second judge or a quiet spender:
   The seven pane letters (`h` Home, `p` Phases, `a` Agents, `n` Next, `y`
   History, `f` Files, `o` Settings, the capital too) open their pane from
   anywhere outside a field and type their letter in one, so a question can
-  start with "How"; in a command's answer field every key types but Enter,
-  Escape, Tab, PgUp, PgDn and the `ctrl+` chords. `/` focuses the ask field and
+  start with "How" -- but never while a question waits or the guide is
+  shown (the gate above); in a command's answer field every key types but
+  Enter, Escape, PgUp, PgDn and the `ctrl+` chords, and at a choice its
+  letters answer. `/` focuses the ask field and
   Escape leaves it; Escape in a pane returns to the sidebar. Any other
   lowercase letter types in a field and does nothing outside it, so a stray
   `c` never spends, and the hints write each command as the chord that types

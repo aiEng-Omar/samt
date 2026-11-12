@@ -74,7 +74,7 @@ class Scripted:
             raise screen.Cancelled
         return answer
 
-    def pick(self, question: str, rows: tuple[str, ...], default: int) -> str:
+    def pick(self, question: str, rows: tuple[str, ...], default: int, letters: tuple[str, ...] = ()) -> str:
         self.lines.extend(f"{'▸' if at == default else ' '} {row}" for at, row in enumerate(rows))
         return self.ask(question + " ")
 
@@ -269,13 +269,20 @@ def test_the_test_command_is_asked_after_the_description_with_the_row_its_langua
     assert f"This project's test command is {marked} " in call["messages"][0]["content"] or marked in str(call)
 
 
-def test_a_choice_in_the_window_says_what_enter_does_and_at_a_terminal_asks_for_a_number(tmp_path: Path, keyed):
+def test_a_choice_in_the_window_says_what_enter_does_and_at_a_terminal_prints_its_letters(tmp_path: Path, keyed):
     own_goal(tmp_path)
-    window = run(tmp_path, ["2"], window=True, home=True)
+    window = run(tmp_path, ["n"], window=True, home=True)
     assert window.asked == [f"{samt.cli.PICK_ENTER} "]
     assert GUIDE_CHOICE not in "\n".join(window.lines)
-    terminal = run(tmp_path, ["2"])
-    assert terminal.asked == [f"{GUIDE_CHOICE} Enter is 1; or a number: "]
+    terminal = run(tmp_path, ["n"])
+    assert terminal.asked == [f"{GUIDE_CHOICE} Enter is y: "]
+    assert any(line.split() == ["y", SET_UP_ROW.split()[0], *SET_UP_ROW.split()[1:]] for line in terminal.lines)
+    assert samt.cli.NOT_NOW_SAID in flat(terminal.lines)
+    # Numbers are still read, and anything else is asked again.
+    again = run(tmp_path, ["x", "2"])
+    assert again.asked == [f"{GUIDE_CHOICE} Enter is y: "] * 2
+    assert "y or n, or Enter for y" in flat(again.lines)
+    assert samt.cli.NOT_NOW_SAID in flat(again.lines)
 
 
 def test_the_description_is_priced_on_the_largest_first_call_any_test_command_makes(tmp_path: Path, monkeypatch):
@@ -454,7 +461,7 @@ async def test_the_window_walks_a_new_folder_from_the_welcome_to_home(tmp_path: 
         hints = str(app.query_one("#hints", samt.watch.Static).content)
         assert "ctrl+q quit" in hints
         talked = app.session.talks["guide"]
-        assert talked.choice_rows() == [f"▸ {SET_UP_ROW}", f"  {NOT_NOW_HOME}"]
+        assert talked.choice_block() == [f"▸ y  {SET_UP_ROW}", f"  n  {NOT_NOW_HOME}"]
         await _shot(app, "1-welcome", size)
         await pilot.press("down")
         assert talked.chosen == 1

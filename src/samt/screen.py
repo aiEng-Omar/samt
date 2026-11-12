@@ -25,7 +25,7 @@ import re
 import sys
 import textwrap
 import threading
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -379,6 +379,71 @@ WORDS_TOO = "or type what to change"
 says this phrase): there an answer of more than one word is a change, in
 whatever language the goal is written, and only one word in another script
 -- a y or n on the wrong layout -- is asked again."""
+
+ENTER_IS = (" Enter is yes", " Enter is no")
+"""What a yes-or-no question says Enter does, before its mark (`setup.yes_no`)."""
+
+
+def either_of(words: Sequence[str]) -> str:
+    """`y or n`, `y, c or n`: the answers a choice takes, in prose."""
+    words = tuple(words)
+    if len(words) < 2:
+        return "".join(words)
+    return f"{', '.join(words[:-1])} or {words[-1]}"
+
+
+def choose(
+    ask: Callable[[str], str],
+    say: Callable[..., None],
+    question: str,
+    rows: Sequence[str],
+    default: int = 0,
+    letters: Sequence[str] = (),
+) -> int:
+    """A choice at a terminal, by the index of its row: the rows printed,
+    each after its letter (or its number, without `letters`), then
+    `question`. Enter alone is `default`; a row's letter or its number picks
+    it; anything else is said and asked again. End of input is `EOFError`,
+    as from `ask`."""
+    rows, letters = tuple(rows), tuple(letter.lower() for letter in letters)
+    if letters and len(letters) != len(rows):
+        raise ValueError("one letter per row")
+    labels = letters or tuple(f"{number}" for number in range(1, len(rows) + 1))
+    for line in body_lines(tuple(Row(label, row) for label, row in zip(labels, rows))):
+        say(line)
+    while True:
+        if letters:
+            answer = ask(f"{question} Enter is {letters[default]}: ")
+        else:
+            answer = ask(f"{question} Enter is {default + 1}; or a number: ")
+        answer = answer.strip()
+        if not answer:
+            return default
+        if answer.lower() in letters:
+            return letters.index(answer.lower())
+        if answer.isdigit() and 1 <= int(answer) <= len(rows):
+            return int(answer) - 1
+        if letters:
+            say(f"{INDENT}{either_of(letters)}, or Enter for {letters[default]}")
+        else:
+            say(f"{INDENT}a number from 1 to {len(rows)}")
+
+
+def a_choice(question: str) -> bool:
+    """Is `question` drawn as a choice in the window (screens rule 9,
+    the plan): a `[y/N]` or `[Y/n]` that takes no words?"""
+    return question.rstrip().endswith(YES_NO) and WORDS_TOO not in question
+
+
+def choice_words(question: str) -> str:
+    """A yes-or-no question as a choice says it: without its mark, and without
+    what Enter does, which the row marked `▸` shows."""
+    words = question.rstrip()
+    for mark in YES_NO:
+        words = words.removesuffix(mark).rstrip()
+    for said in ENTER_IS:
+        words = words.removesuffix(said).rstrip()
+    return words
 
 
 def other_script(answer: str) -> bool:

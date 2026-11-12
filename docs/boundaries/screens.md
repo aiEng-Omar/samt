@@ -315,6 +315,19 @@ old screen stands; the ratchets below make sure it gets no worse.
    only a one-word answer in another script is asked again, and a change of
    several words in any language is a change.
    *Test:* `test_a_y_or_n_typed_on_another_layout_is_said_and_asked_again_and_never_a_yes`.
+
+   In the window (decided 2026-11-12, the plan, item 1),
+   a `[y/N]` or `[Y/n]` question that takes no words (`screen.a_choice`) is
+   a *choice*: its question without its mark (`screen.choice_words`), then
+   rows `y  Yes` and `n  No`, the `▸` on the one Enter is. A letter answers
+   at one press; a letter in another script answers nothing, and the window
+   says `switch the keyboard to English letters, or use ↑↓ and Enter` with
+   the question still waiting -- never a re-ask, never a yes. At a terminal
+   nothing changes: the line typed is read by `setup.read_line` as above. A
+   choice a body names (`Talk.choose(letters=...)`, the guide's welcome) is
+   printed at a terminal with its letters, and a letter, Enter or a number
+   answers it.
+   *Test:* `tests/test_keyboard.py`.
 10. **Width and one idea per line.** No line wider than 80 columns, broken
     between words (`screen.wrap`); a path or a model id longer than that
     stays whole, and a line is excused only when one such word accounts
