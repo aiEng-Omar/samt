@@ -153,6 +153,7 @@ def wrap(text: str, indent: str = INDENT, first: str | None = None) -> list[str]
     breaks: Breaks | None = getattr(_listening, "breaks", None)
     if breaks is not None and lines:
         breaks.starts.add(lines[0])
+        breaks.ends.add(lines[-1])
         breaks.broken.update(zip(lines, lines[1:]))
     return lines
 
@@ -172,13 +173,19 @@ class Breaks:
 
     broken: set[tuple[str, str]] = field(default_factory=set)
     starts: set[str] = field(default_factory=set)
+    ends: set[str] = field(default_factory=set)
+    """The last line of each text `wrap` was handed: nothing it broke follows
+    it (found 2026-11-12: the draft's note `... c asks for a test of each
+    thing.` ended a wrapped text, and the title said after it, `Left out of
+    the draft`, was joined to it because its first word would not have fit)."""
 
     def joins(self, line: str, following: str) -> bool | None:
         """True when `wrap` broke `following` off `line`, False when it began
-        a text of its own there, None when `wrap` never made it."""
+        a text of its own there or `line` ended one, None when `wrap` never
+        made either."""
         if (line, following) in self.broken:
             return True
-        if following in self.starts:
+        if following in self.starts or line in self.ends:
             return False
         return None
 

@@ -582,16 +582,19 @@ class Typist:
         self.session = session
 
     def ask(self, prompt: str) -> str:
-        if prompt in (draft.REVIEW, draft.REVIEW_LAST):
-            return "y"
-        if prompt == draft.REVISE:
-            return ""
         return self.queue.pop(0) if self.queue else ""
 
+    def choose(self, question: str, rows, default: int, letters) -> int:
+        """`y` at the review; at a refused draft, back to the description."""
+        return letters.index("y") if "y" in letters else letters.index("n")
+
     def say(self, line: str) -> None:
-        if line.startswith("samt asks: "):
-            self.session.questions.append(line.removeprefix("samt asks: "))
-            self.queue = [*self.answers.pop(0).splitlines(), ""] if self.answers else [""]
+        pass
+
+    def asked(self, text: str) -> None:
+        """The model asked `text`: the next answer is typed after it."""
+        self.session.questions.append(text)
+        self.queue = [*self.answers.pop(0).splitlines(), ""] if self.answers else [""]
 
 
 def drive(
@@ -624,6 +627,10 @@ def drive(
     def parsed(*args: Any, **kwargs: Any) -> Any:
         reply = parse_reply(*args, **kwargs)
         session.turns.append(reply.turn.kind)
+        if isinstance(reply.turn, draft.Question):
+            # The model's question is the screen's title now, as it wrote it:
+            # read off the reply, no longer off a `samt asks:` line.
+            typist.asked(reply.turn.text)
         return reply
 
     def recorded(usage: Any, cost: Any, retries: Any) -> None:
@@ -643,6 +650,7 @@ def drive(
             client=client,
             model=model,
             today=TODAY,
+            choose=typist.choose,
         )
     session.approved = approved is not None
     return session

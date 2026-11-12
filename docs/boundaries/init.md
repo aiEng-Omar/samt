@@ -97,9 +97,11 @@ Seven rules, and one on how every screen of the first minute reads:
   review's yes; the state half, `.git`, `.gitignore`, the note, the trust
   entry, the hooks and the baseline wait for the last screen's Enter, the
   state file the last write so the first commit passes. The closing *Next*
-  names the coding agent to start, the first message to send it
-  (`notes.FIRST_MESSAGE`: fixed words, the goal file named and no project
-  text, no verdict word, no model; samt never sends it) and `samt check`.
+  is three lines (decided 2026-11-12, the plan, screen
+  G5): the coding agent to start, by its name and its command; the first
+  message to send it (`notes.FIRST_MESSAGE`: fixed words, the goal file
+  named and no project text, no verdict word, no model; samt never sends
+  it); and `samt check` -- in the window, `shift+c` -- with its price.
   *Not now* on the welcome, or `n` on the last screen, writes nothing.
   Off a terminal, with `--draft`, and on a folder already set up, the rules
   below stand.

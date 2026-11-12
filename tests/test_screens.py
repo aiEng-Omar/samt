@@ -1480,13 +1480,15 @@ def test_a_y_or_n_typed_on_another_layout_is_said_and_asked_again_and_never_a_ye
     # the note's numbers take any script.
     for other in ("> ", screen.WORDS_TOO, samt.cli.NEXT_ANSWER, "Agent? one or more numbers: "):
         assert not screen.wrong_layout(other, ghain), other
-    # The draft's review also takes words: a change in Arabic is a change; one
-    # Arabic letter there is the wrong layout.
-    review = samt.draft.REVIEW
-    assert screen.WORDS_TOO in review and review.rstrip().endswith("[y/N]")
+    # A yes-or-no that also takes words: a change in Arabic is a change; one
+    # Arabic letter there is the wrong layout. The draft's review was one
+    # until 2026-11-12; it is a choice of three now, its change typed on a
+    # screen of its own, a paragraph in any script.
+    review = f"Write it? y writes it; {screen.WORDS_TOO}. Enter is no [y/N] "
     assert screen.wrong_layout(review, ghain)
     assert not screen.wrong_layout(review, "احذف المرحلة 3")
-    assert screen.wrong_layout(samt.draft.REVIEW_LAST, "احذف المرحلة")
+    assert screen.wrong_layout("Write it? Enter is no [y/N] ", "احذف المرحلة")
+    assert not hasattr(samt.draft, "REVIEW") and samt.draft.REVIEW_LETTERS == ("y", "c", "n")
 
     # At the terminal: every question reads through `setup.read_line`.
     typed = [ghain, fatha, "y"]

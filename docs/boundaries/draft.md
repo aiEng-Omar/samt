@@ -195,7 +195,19 @@ or discards. It draws the agent layer's rules into code:
   feedback), so `proposer.chat_completion_body` is reused unchanged. It runs
   in every mode: a typed action.
 - **Nothing is written without a typed yes, and never over the user's
-  words.** The approved draft replaces the goal file only while it is still
+  words.** The review is a choice of three (decided 2026-11-12,
+  the plan, item 2): `y  Write it`, `c  Change
+  something`, `n  Don't write it`, the mark on `n`, and on the last call
+  no `c` row. `y` -- or, in the window, the mark moved to *Write it* and
+  Enter -- is the typed yes; Enter at the default writes nothing. `c`
+  opens the change's own screen (`CHANGE_QUESTION`, its example the
+  field's placeholder); nothing typed there is the review again. A draft
+  refused (nothing survived, or guards alone) offers `c  Say what is still
+  to build` or `n  Back to the description`, under its own title
+  (`REFUSED_TITLES`); what the model is told then is the checker's notes
+  as before (`NOTHING_SURVIVED`, `ALL_GUARDS`), unchanged. The model's
+  question is its screen's title, as it wrote it, without `samt asks:`.
+  The approved draft replaces the goal file only while it is still
   `init.is_scaffold` (the header mark and every criterion a `TODO` or a
   `COMMANDS` runner line) and only if the bytes on disk are still the bytes
   the session started from (`draft.write`, temp then `os.replace`). A goal

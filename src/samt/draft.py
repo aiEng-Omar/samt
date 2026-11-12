@@ -60,7 +60,7 @@ imported by `cli.py` alone — `init.py` still imports no model.
 import os
 import re
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path, PurePosixPath
@@ -767,11 +767,11 @@ def left_lines(admitted: Admitted, *, last: bool) -> list[str]:
     for where, words in admitted.left:
         lines.extend(screen.wrap(f"{where}  {words}", indent=" " * (len(screen.INDENT) + len(where) + 2), first=screen.INDENT))
     it = "it" if len(admitted.left) == 1 else "them"
-    by_hand = f"add {it} to {FINAL_RESULT} yourself after the draft is written"
     if last:
-        lines.extend(screen.wrap(f"To keep {it}, {by_hand}."))
+        lines.extend(screen.wrap(f"To keep {it}, add {it} to {FINAL_RESULT} yourself after the draft is written."))
     else:
-        lines.extend(screen.wrap(f"To keep {it}, type what to change at the question below, or {by_hand}."))
+        # The review's `c` (the plan, item 2): the key, not "the question below".
+        lines.extend(screen.wrap(f"{CHANGE_KEY} keeps {it}; or add {it} to {FINAL_RESULT} yourself later."))
     return lines
 
 
@@ -792,8 +792,10 @@ def uncovered_lines(admitted: Admitted, *, last: bool) -> list[str]:
         for words in admitted.uncovered:
             lines.extend(screen.wrap(f"- {words}", indent=screen.INDENT * 2))
     it = "it" if one else "them"
-    by_hand = f"add a line for {it} to {FINAL_RESULT} yourself after the draft is written"
-    lines.extend(screen.wrap(f"To check {it}, {by_hand}." if last else f"To check {it}, type what to change at the question below, or {by_hand}."))
+    if last:
+        lines.extend(screen.wrap(f"To check {it}, add a line for {it} to {FINAL_RESULT} yourself after the draft is written."))
+    else:
+        lines.extend(screen.wrap(f"{CHANGE_KEY} adds a line for {it}; or add one yourself later."))
     return lines
 
 
@@ -809,8 +811,10 @@ def unnamed_lines(admitted: Admitted, *, last: bool) -> list[str]:
     for where, outcome, _ in admitted.unnamed:
         lines.extend(screen.wrap(f'{where}  "{outcome}"', indent=" " * (len(screen.INDENT) + len(where) + 2), first=screen.INDENT))
     it = "it" if len(admitted.unnamed) == 1 else "them"
-    by_hand = f"edit or delete {it} in {FINAL_RESULT} after the draft is written"
-    lines.extend(screen.wrap(f"Kept as written; {by_hand}." if last else f"Kept as written; say what {it} should check at the question below, or {by_hand}."))
+    if last:
+        lines.extend(screen.wrap(f"Kept as written; edit or delete {it} in {FINAL_RESULT} after the draft is written."))
+    else:
+        lines.extend(screen.wrap(f"Kept as written; {CHANGE_KEY} says what {it} should check."))
     return lines
 
 
@@ -836,7 +840,7 @@ def existence_lines(admitted: Admitted, *, last: bool) -> list[str]:
         screen.wrap(
             f"To check what it does, name the function {each} must define in {FINAL_RESULT} yourself."
             if last
-            else f"To check what it does, ask at the question below for the function {each} must define."
+            else f"{CHANGE_KEY} asks for the function {each} must define."
         )
     )
     return lines
@@ -913,7 +917,7 @@ def no_command_lines(admitted: Admitted, runner: Runner | None, *, last: bool) -
     tail = (
         f"To run it, add a line that quotes it to {FINAL_RESULT} yourself after the draft is written."
         if last
-        else "To run it, ask at the question below for a test of each thing."
+        else f"{CHANGE_KEY} asks for a test of each thing."
     )
     return screen.wrap(f"{NO_COMMAND.format(command=runner.command)} {tail}", indent="", first="")
 
@@ -1175,23 +1179,43 @@ AGAIN = (
 """Said when the description's first line is empty, before the one more
 try: Enter pressed at `>` without typing, because the prompt did not say
 what to write there, ended three trials of 2026-10-12 in silence."""
-ANSWER = ("  Answer in your own words after the >, then press Enter.", "  Enter with nothing typed drafts now.")
-"""Said under each of the model's questions. No example: one fixed example
-("No, it is a CLI only.") stood under every question, unrelated to it
-(found 2026-10-26). One Enter answers (`screen.paragraph`, decided
-2026-11-04): an empty line no longer finishes an answer, so nothing says it."""
-CHANGE_EXAMPLE = '"drop phase 3"'
-REVIEW = (
-    f"Write this to {FINAL_RESULT}? y writes it; {screen.WORDS_TOO}, for\n"
-    f"  example {CHANGE_EXAMPLE}. Enter is no [y/N] "
-)
-REVIEW_LAST = f"Write this to {FINAL_RESULT}? Enter is no [y/N] "
-REVISE = f"Type what to change, for example {CHANGE_EXAMPLE}; Enter stops: "
+ANSWER = ("  Enter with nothing typed drafts now.",)
+"""Said under each of the model's questions, which is the screen's title
+as the model wrote it (the plan, item 2: the `samt asks:`
+prefix and "Answer in your own words after the >" went). No example: one
+fixed example ("No, it is a CLI only.") stood under every question,
+unrelated to it (found 2026-10-26). One Enter answers (`screen.paragraph`,
+decided 2026-11-04)."""
+CHANGE_KEY = "c"
+"""The review's row that asks for a change (`REVIEW_ROWS`), named by the
+notes beneath a draft where they said "at the question below"."""
+CHANGE_EXAMPLE = "merge phases 2 and 3"
+"""The change's example, the placeholder of its field in the window."""
+REVIEW_QUESTION = f"Write this to {FINAL_RESULT}?"
+REVIEW_ROWS = ("Write it", "Change something", "Don't write it")
+REVIEW_LETTERS = ("y", CHANGE_KEY, "n")
+"""The review, a choice of three (the plan, item 2): the
+mark on `n`, so Enter at the default writes nothing; `y`, or the mark moved
+to *Write it* and Enter, is the typed yes (docs/boundaries/draft.md). On the
+last call there is no `c` row."""
+CHANGE_QUESTION = "What should change?"
+STILL_TO_BUILD = "What is still to build?"
+REDRAFTS = "Enter redrafts it: call {number} of up to {most}."
+"""The change's screen (G3c), and the one `c` opens from a refused draft."""
 NOTHING_SURVIVED = "Nothing survived the checks."
 ALL_GUARDS = (
     "Everything in this draft already works today.\n"
     "A goal with nothing left to reach checks nothing."
 )
+"""What the model is told after a refused draft (the checker's notes, sent
+with the change): unchanged by the screens, which say `REFUSED_TITLES`."""
+REFUSED_TITLES = {NOTHING_SURVIVED: "Nothing in this draft could be checked", ALL_GUARDS: "All of this already works here"}
+REFUSED_PLAIN = "A goal needs something still to build."
+REFUSED_ROWS = ("Say what is still to build", "Back to the description")
+REFUSED_LETTERS = (CHANGE_KEY, "n")
+"""A refused draft's screen (G3d): the mark on `c`."""
+CHOICE = "Your choice?"
+"""What a terminal asks under a choice's rows (`screen.choose`)."""
 GUARDS_TAIL = f"remove any of them by editing {FINAL_RESULT}"
 DRAFT_NOW = "No answer. Draft now with what you have."
 NOTHING_TYPED = "Nothing to draft from; the scaffold stays."
@@ -1315,6 +1339,9 @@ def run(
     waiting: Callable[[], bool] | None = None,
     description: str | None = None,
     runner: "Runner | None" = DETECTED,
+    choose: "Callable[[str, Sequence[str], int, Sequence[str]], int] | None" = None,
+    begin: Callable[[str, str], None] | None = None,
+    example: Callable[[str], None] | None = None,
 ) -> Approved | None:
     """One drafting session at a terminal: the description, at most
     `MAX_QUESTIONS` questions, a draft shown in full with what the gate
@@ -1326,9 +1353,19 @@ def run(
     `description`, when given, was typed on the guide's screen, whose
     question it is, and is not asked again; `runner` is the one the guide's
     closed list chose where none was found, by default the one found.
+    `choose(question, rows, default, letters)` reads a choice -- the
+    review's, a refused draft's -- by its row's index (`Talk.choose`; at a
+    terminal by default, `screen.choose`); `begin(kind, status)`, where given, is
+    called as each of the session's screens begins -- a question, the
+    review, a change -- with what the window's status row says there;
+    `example(words)` gives the next field its placeholder, and without it
+    the example is said on the line before `> `.
     Raises `ProposerError` for what the provider or the model did, and
     nothing else; the caller writes the file."""
     root = Path(root)
+    if choose is None:
+        choose = lambda question, rows, default, letters: screen.choose(ask, say, question, rows, default, letters)  # noqa: E731
+    spent: list[float | None] = []
     model = resolve_model(model)
     today = today or date.today()
     runner = detect_runner(root) if runner is DETECTED else runner
@@ -1363,12 +1400,17 @@ def run(
         announce(model, request)
         completion = complete(chat_completion_body(request), client)
         calls += 1
+        spent.append(cost_of(completion))
         record(usage_of(completion), cost_of(completion), retries_of(completion))
         reply = parse_reply(completion, questions_left=questions_left)
 
         if isinstance(reply.turn, Question):
             questions += 1
-            say(f"samt asks: {reply.turn.text}")
+            if begin is not None:
+                begin("question", f"Drafting your goal · question {questions} of up to {MAX_QUESTIONS}")
+            # The model's question is the screen's title, as it wrote it (screens rule 8).
+            say(reply.turn.text)
+            say("")
             for line in ANSWER:
                 say(line)
             try:
@@ -1385,50 +1427,97 @@ def run(
         admitted = admit(reply.turn, root=root, snapshot_text=snapshot_text, runner=runner)
         text = render(admitted, name, today)
         shown = text if admitted.phases else ""
-        if shown:
-            say("")
-            for line in review_lines(admitted):
-                say(line)
-            say("")
         last = calls >= MAX_CALLS
-        for line in split_lines(admitted):
-            say(line)
-        for line in no_command_lines(admitted, runner, last=last):
-            say(line)
-        for line in left_lines(admitted, last=last):
-            say(line)
-        for line in uncovered_lines(admitted, last=last):
-            say(line)
-        for line in unnamed_lines(admitted, last=last):
-            say(line)
-        for line in existence_lines(admitted, last=last):
-            say(line)
-        if runner is None and admitted.phases:
-            for line in screen.wrap(NO_TEST_COMMAND, indent="", first=""):
-                say(line)
-        for line in guard_lines(admitted):
-            say(line)
         # A draft with nothing to reach is not a goal: nothing survived, or
         # everything that did already holds. Either way: say why, then one
-        # more call or Enter to stop.
+        # more call or back to the description.
         refused = NOTHING_SURVIVED if not admitted.phases else ALL_GUARDS if not admitted.checks else None
+
+        def review() -> None:
+            """The draft and what the checks said of it: the review's screen."""
+            if begin is not None:
+                begin("refused" if refused else "review", drafted_words(calls, spent))
+            if shown:
+                say("")
+                for line in review_lines(admitted):
+                    say(line)
+                say("")
+            for line in split_lines(admitted):
+                say(line)
+            for line in no_command_lines(admitted, runner, last=last):
+                say(line)
+            for line in left_lines(admitted, last=last):
+                say(line)
+            for line in uncovered_lines(admitted, last=last):
+                say(line)
+            for line in unnamed_lines(admitted, last=last):
+                say(line)
+            for line in existence_lines(admitted, last=last):
+                say(line)
+            if runner is None and admitted.phases:
+                for line in screen.wrap(NO_TEST_COMMAND, indent="", first=""):
+                    say(line)
+            for line in guard_lines(admitted):
+                say(line)
+
+        def change(title: str) -> str:
+            """The change's screen (G3c): what to change, as a paragraph;
+            empty on Enter with nothing typed or Escape."""
+            if begin is not None:
+                begin("change", drafted_words(calls, spent))
+            say(title)
+            say("")
+            say(screen.INDENT + REDRAFTS.format(number=calls + 1, most=MAX_CALLS))
+            if example is not None:
+                example(CHANGE_EXAMPLE)
+            else:
+                say(f"{screen.INDENT}For example: {CHANGE_EXAMPLE}")
+            try:
+                return _paragraph(ask, waiting)
+            except screen.Cancelled:
+                return ""
+
         if refused:
-            say(refused)
+            if begin is None or last:
+                review()
+            else:
+                # The window's screen G3d stands alone (the plan):
+                # its title says why, its rows what to do next.
+                begin("refused", drafted_words(calls, spent).split(" · ")[0])
             if last:
                 say("No calls left; the scaffold stays.")
                 return None
-            feedback = _line(ask, REVISE)
+            say(REFUSED_TITLES[refused])
+            say("")
+            say(screen.INDENT + REFUSED_PLAIN)
+            say("")
+            try:
+                picked = REFUSED_LETTERS[choose(CHOICE, REFUSED_ROWS, 0, REFUSED_LETTERS)]
+            except EOFError:
+                picked = "n"
+            feedback = change(STILL_TO_BUILD) if picked == CHANGE_KEY else ""
             if not feedback:
                 say("The scaffold stays.")
                 return None
         else:
-            answer = _line(ask, REVIEW_LAST if last else REVIEW)
-            if answer.lower() in ("y", "yes"):
-                return Approved(text, len(admitted.phases), admitted.checks, len(admitted.guards))
-            if last or answer.lower() in ("", "n", "no"):
-                say("Not written; the scaffold stays.")
-                return None
-            feedback = answer
+            letters = tuple(letter for letter in REVIEW_LETTERS if not (last and letter == CHANGE_KEY))
+            rows = tuple(row for row, letter in zip(REVIEW_ROWS, REVIEW_LETTERS) if letter in letters)
+            feedback = ""
+            while not feedback:
+                review()
+                say(REVIEW_QUESTION)
+                say("")
+                try:
+                    picked = letters[choose(CHOICE, rows, len(rows) - 1, letters)]
+                except EOFError:
+                    picked = "n"
+                if picked == "y":
+                    return Approved(text, len(admitted.phases), admitted.checks, len(admitted.guards))
+                if picked == "n":
+                    say("Not written; the scaffold stays.")
+                    return None
+                # `c`: what to change; nothing typed, or Escape, is the review again.
+                feedback = change(CHANGE_QUESTION)
         notes = [
             *(f"dropped by the checker: {each}" for each in admitted.dropped),
             *(
@@ -1457,6 +1546,13 @@ def run(
         ]
         told = shown + "\n".join(notes)
         exchanges.append((told or f"({NOTHING_SURVIVED.lower().rstrip('.')})", feedback))
+
+
+def drafted_words(calls: int, costs: Sequence[float | None]) -> str:
+    """The review's status: how many calls the draft took and, where every
+    one was priced, what they cost -- then how to read the whole draft."""
+    spent = f", {screen.money(sum(cost for cost in costs if cost is not None))}" if costs and None not in costs else ""
+    return f"Drafted with {screen.plural(calls, 'model call')}{spent} · pgup pgdn read the whole draft"
 
 
 def describe(ask: Callable[[str], str], say: Callable[[str], None], waiting: Callable[[], bool] | None = None) -> str:

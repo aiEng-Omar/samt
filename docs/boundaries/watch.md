@@ -21,7 +21,14 @@ becoming a second judge or a quiet spender:
   is rows with a mark that ↑↓ move (`Talk.pick`), its question line saying
   what Enter does (`cli.PICK_ENTER`), never a question that reads as if
   something must be typed (the walkthrough of 2026-11-10); Escape goes back
-  one screen. Where no test command is found, it is chosen on a screen of
+  one screen. Since 2026-11-12 (the plan, item 2) each
+  screen is one question, its title, with at most one plain line under it
+  (`cli.guide_screen`); its step stands on the header's right
+  (`Talk.mark`, `step 2 of 3`), and what the screen would have said in
+  prose sits on a status row of the guide's own above its keys
+  (`Talk.status`, `watch.guide_status`) -- the ask frame that carries the
+  status elsewhere is hidden there. A field's example is its placeholder
+  (`Talk.example`), gone at the first key. Where no test command is found, it is chosen on a screen of
   its own after the description, which says what a test command is for and
   marks the one a language the description names; the description's price
   covers the largest first call any of them makes. *Not now* opens Home with *Set up this folder* as its first row,
@@ -55,8 +62,9 @@ becoming a second judge or a quiet spender:
   `QUESTION_SETTLE` seconds answers nothing, as an early Enter does. Every
   `[y/N]` and `[Y/n]` a body asks that takes no words (`screen.a_choice`)
   is drawn so by `Bridge.ask` -- its question, then `y  Yes` and `n  No`
-  -- and the body reads the letter as if typed; the draft's review, which
-  also takes words, keeps its field until its own choice. The quit
+  -- and the body reads the letter as if typed; a `[y/N]` that also takes
+  words keeps its field (none does since the draft's review became a
+  choice of three, `y`, `c`, `n`, step 2 of the same plan). The quit
   question is one too (`QUIT_ASK`, `QUIT_ROWS`): `y` or `ctrl+q` again
   quits, `n`, Escape or Enter on its mark keeps both. The guide is left only
   by *Not now* or `ctrl+q`: Escape on its welcome does nothing, Escape on a

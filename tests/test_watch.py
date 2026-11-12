@@ -4579,6 +4579,25 @@ async def answer_setup(
         await settle(app, pilot, lambda: app.session.talks[screen].code is not None and app.session.busy is None)
 
 
+def drawn_as_lettered(lines: list[str]) -> list[str]:
+    """A terminal's lettered choice (`screen.choose`: its rows `  y  Write it`,
+    then `Your choice? Enter is n: y`) as the window draws it (`Talk.choose`
+    through `Bridge.pick`): the rows, the one answered marked, and no prompt."""
+    out: list[str] = []
+    for line in lines:
+        found = re.match(r"^Your choice\? Enter is ([a-z]): ?(.*)$", line)
+        rows = []
+        while found and out and re.match(r"^  [a-z]  ", out[-1]):
+            rows.insert(0, out.pop())
+        if not found or not rows:
+            out.append(line)
+            continue
+        letters = [row[2] for row in rows]
+        typed = found.group(2).strip().lower() or found.group(1)
+        out += [f"{'▸' if letter == typed else ' '}{row[1:]}" for letter, row in zip(letters, rows)]
+    return out
+
+
 def drawn_as_choices(lines: list[str]) -> list[str]:
     """A terminal's lines as the window draws them: each `[y/N]` or `[Y/n]`
     question that takes no words, answered on its line, becomes the choice
@@ -4587,7 +4606,7 @@ def drawn_as_choices(lines: list[str]) -> list[str]:
     from samt import screen as screen_module
 
     out: list[str] = []
-    for line in lines:
+    for line in drawn_as_lettered(lines):
         found = re.match(r"^(.*(?:\[y/N\]|\[Y/n\])) ?(.*)$", line)
         if found is None or not screen_module.a_choice(found.group(1)) or (out and screen_module.WORDS_TOO in out[-1]):
             out.append(line)
@@ -5358,12 +5377,13 @@ async def test_a_draft_longer_than_the_pane_can_be_read_back_before_it_is_approv
         await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
         await start_on_home(app, pilot, "draft")
         await answer_setup(app, pilot, ["y", "a big app"], screen="home", end=False)
-        await reached(app, pilot, lambda: app.session.waiting is not None and "Enter is no [y/N]" in app.session.waiting.asking)
+        # The review, a choice of three (the plan, item 2).
+        await reached(app, pilot, lambda: app.session.waiting is not None and app.session.waiting.letters == ("y", "c", "n"))
         await pilot.pause()
         field = app.focused
         assert isinstance(field, samt.watch.AnswerField)
         assert "Stage 1" not in frame(app)[0]  # the draft's top, above the pane
-        question = app.session.waiting.asking
+        question = "Don't write it"  # its last row, on the field's own row
         seen = False
         for _ in range(12):
             await pilot.press("pageup")
@@ -8558,8 +8578,9 @@ def test_the_hints_are_one_row_at_every_width_and_keep_their_parts_in_order_of_n
     # Home after the guide, and every screen of the guide, keep it too.
     assert samt.watch.QUIT_KEY in samt.watch.fitted(samt.watch.FRESH_HOME_HINTS.split("  "), width)
     guide = session(pane="guide")
-    for keys in (samt.cli.WELCOME_KEYS, samt.cli.KEY_KEYS, samt.cli.KEPT_KEYS, samt.cli.GOAL_KEYS,
-                 samt.cli.RUNNER_KEYS, samt.cli.READY_KEYS, samt.cli.DRAFT_KEYS):
+    for keys in (samt.cli.WELCOME_KEYS, samt.cli.KEY_KEYS, samt.cli.PROVIDER_KEYS, samt.cli.ADDRESS_KEYS,
+                 samt.cli.GOAL_KEYS, samt.cli.CHOOSE_KEYS, samt.cli.RUNNER_KEYS, samt.cli.READY_KEYS,
+                 samt.cli.DRAFT_KEYS, samt.cli.REVIEW_KEYS, samt.cli.CHANGE_KEYS):
         guide.talks["guide"] = samt.watch.Talked("samt", hint=keys)
         drawn = hints(guide, width=width)
         assert len(drawn) <= width and drawn.endswith(samt.watch.GUIDE_QUIT), (columns, keys, drawn)

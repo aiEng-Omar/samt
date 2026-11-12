@@ -767,6 +767,17 @@ class Talked:
     hint: str = ""
     """What the keys do on the screen shown (`Talk.hint`), for the hints row."""
 
+    mark: str = ""
+    """Where the screen shown stands (`Talk.mark`): the guide's `step 2 of 3`."""
+
+    status: str = ""
+    """The status row of the screen shown (`Talk.status`), or what it says now."""
+
+    placeholder: str = ""
+    value: str = ""
+    """The next question's field: its example and the value it holds to edit
+    (`Talk.field`), used once, by the question that follows."""
+
     def said(self, text: str) -> None:
         *done, self.partial = (self.partial + text).split("\n")
         self.lines += tuple(done)
@@ -915,6 +926,7 @@ class Talked:
             self.lines += (self.partial,)
             self.partial = ""
         self.page_at = len(self.lines)
+        self.progress = None
 
     def ended(self, code: int | None) -> None:
         if self.partial:
@@ -1015,7 +1027,7 @@ class Looked:
     """The newest history entry's moment and summary line (`cli.on_record`),
     for Home before the session's first check. Display, never an input."""
 
-    upcoming: tuple[str | None, str] = (None, "")
+    upcoming: tuple[str | None, str, str] = (None, "", "")
     """For Home's *Next* once the folder is set up (`cli.home_next`): the
     command that starts the one coding agent found here, and which of samt's
     hooks are installed, in the user's words."""
@@ -1083,7 +1095,7 @@ class Session:
     keyed: bool = True
     no_note: tuple[str, ...] | None = None
     on_record: tuple[str, str] | None = None
-    upcoming: tuple[str | None, str] = (None, "")
+    upcoming: tuple[str | None, str, str] = (None, "", "")
     """What Home reads beside the report, as the last look found it (`Looked`)."""
 
     guided: bool = False
@@ -1706,7 +1718,7 @@ def look(
     on_record: Callable[[Path], tuple[str, str] | None] = on_record,
     keyed: Callable[[], bool] = has_key,
     no_note: Callable[[Path], tuple[str, ...] | None] = note_wanted,
-    upcoming: Callable[[Path], tuple[str | None, str]] = home_next,
+    upcoming: Callable[[Path], tuple[str | None, str, str]] = home_next,
 ) -> Looked:
     """The free tier, on a worker thread: never raises, never calls a model.
     With `rerun_commands` off the second look spawns nothing (`cli.ReplayRunner`).
@@ -2235,6 +2247,7 @@ def home_facts(session: Session) -> Facts:
         no_note=note_offered(session),
         agent=session.upcoming[0],
         hooks=session.upcoming[1],
+        agent_title=session.upcoming[2],
         guided=session.guided,
     )
 
@@ -2648,6 +2661,18 @@ def mode_words(session: Session) -> str:
     return f"automatic: checks on its own, {spent} of ${limit:.2f}{unpriced}"
 
 
+def guide_status(session: "Session") -> str:
+    """The guide's status row: what was just said of a key (a letter in
+    another script), else what the screen's command says it is doing now (a
+    call's price before the call), else the screen's own status."""
+    talked = session.talks.get("guide")
+    if session.said and session.pane == "guide":
+        return session.said
+    if talked is None:
+        return ""
+    return talked.progress or talked.status
+
+
 NOT_SET_UP = "not set up"
 """The header's right side while the guide runs."""
 
@@ -2658,7 +2683,8 @@ def header_right(session: Session) -> list[str]:
     or the verdicts on screen made, what the chat has spent. On the guide,
     that the folder is not set up."""
     if session.pane == "guide":
-        return [NOT_SET_UP]
+        talked = session.talks.get("guide")
+        return [talked.mark if talked is not None and talked.mark else NOT_SET_UP]
     lines = [phase_of(session)]
     runs = runs_line(session)
     if runs is not None:
@@ -2846,9 +2872,20 @@ def status(session: Session) -> list[str]:
             parts.append("--run-tests: shift+c and shift+l run the goal's test commands; a save does not")
     if session.screen in WITHHELD:
         parts.insert(0, WITHHELD_WORDS)
+    if session.screen == "home" and home_facts(session).fresh:
+        parts.insert(0, set_up_words(session))
     if session.said:
         parts.insert(0, session.said)
     return ["  ".join(parts)]
+
+
+def set_up_words(session: Session) -> str:
+    """What the guide recorded, said once on the status line, until the
+    first check (the plan, screen G5): the mode, the
+    tests, the hooks -- Home's rows under *Next* until 2026-11-12."""
+    tests = "your tests run" if session.consent.run_tests else "your tests do not run"
+    hooks = "hooks installed" if session.upcoming[1].startswith("installed") else "no hooks"
+    return f"Set up: {session.consent.mode}, {tests}, {hooks}"
 
 
 def transcript_text(session: Session) -> Text:
@@ -3027,7 +3064,7 @@ def hints(
         # The guide's screen says its own keys (`Talk.hint`); `ctrl+q quit`
         # stays on the row whatever its width, the screen's keys dropping first.
         talked = session.talks.get("guide")
-        parts = [*said, *(part for part in (talked.hint if talked is not None else "").split("  ") if part)]
+        parts = [part for part in (talked.hint if talked is not None else "").split("  ") if part]
         while width is not None and parts and len("  ".join([*parts, GUIDE_QUIT])) > width:
             parts.pop()
         return "  ".join([*parts, GUIDE_QUIT])
@@ -3656,6 +3693,9 @@ class Bridge:
             pick=self.pick,
             page=self.page,
             hint=self.hint,
+            mark=self.mark,
+            status=self.status,
+            field=self.field,
         )
 
     def pick(self, prompt: str, rows: tuple[str, ...], default: int, letters: tuple[str, ...] = ()) -> str:
@@ -3679,6 +3719,18 @@ class Bridge:
     def hint(self, keys: str) -> None:
         """The keys of the screen just begun (`Talk.hint`)."""
         self._app.call_from_thread(self._app._hinted, keys)
+
+    def mark(self, words: str) -> None:
+        """Where the screen just begun stands (`Talk.mark`), for the header."""
+        self._app.call_from_thread(self._app._marked, words)
+
+    def status(self, words: str) -> None:
+        """The screen's status row (`Talk.status`)."""
+        self._app.call_from_thread(self._app._statused, words)
+
+    def field(self, placeholder: str, value: str) -> None:
+        """The next question's field (`Talk.field`)."""
+        self._app.call_from_thread(self._app._fielded, placeholder, value)
 
     def say(self, *objects: object, sep: str | None = " ", end: str | None = "\n", file: object = None, flush: bool = False) -> None:
         """`print`'s signature: both streams reach the pane, in order."""
@@ -4324,6 +4376,10 @@ class WatchApp(App[None]):
        `hints` keeps its parts in order of need and drops from the end what
        does not fit the width. */
     #hints { height: 1; padding: 0 1; color: #8B7B63; text-wrap: nowrap; text-overflow: ellipsis; }
+    /* The guide's status row (the plan, item 2): the ask
+       frame that carries the status elsewhere is hidden on the guide. */
+    #guide-status { display: none; height: 1; padding: 0 1; text-wrap: nowrap; text-overflow: ellipsis; }
+    Screen.-guide #guide-status { display: block; }
     Screen.-narrow #hints { display: none; }
     /* A short window: the body is the product, so what repeats yields —
        the banner to its headline (the outline carries the claim, `!` the
@@ -4604,6 +4660,7 @@ class WatchApp(App[None]):
                     with Horizontal(id="quitrow"):
                         yield Static("\n".join(quit_rows(1)), id="quit-ask", markup=False)
                         yield QuitField(id="quit")
+                    yield Static(id="guide-status", markup=False)
                     yield Static(id="hints", markup=False)
 
     def on_mount(self) -> None:
@@ -5402,17 +5459,44 @@ class WatchApp(App[None]):
         self.session.on_went(words)
         if self.is_running:
             self.query_one("#askrow").border_subtitle = status(self.session)[0]
+            self.query_one("#guide-status", Static).update(guide_status(self.session))
             self._render_talks()
 
     def _paged(self) -> None:
-        """On the loop: a new screen of the conversation running begins."""
+        """On the loop: a new screen of the conversation running begins, from
+        its top: a shorter screen after a longer one (the doing screen after
+        the ready screen) kept the longer one's scroll, its first lines above
+        the pane."""
         self.session.on_paged()
+        talk = None if self.session.talking is None else self._conversation(self.session.talking)
+        if talk is not None:
+            talk.query_one(".said", Transcript).scroll_home(animate=False, immediate=True)
         self._render_talks()
 
     def _hinted(self, keys: str) -> None:
         """On the loop: the keys of the screen just begun, on the hints row."""
         self.session.on_hinted(keys)
         self._draw_hints()
+
+    def _marked(self, words: str) -> None:
+        """On the loop: where the guide's screen stands, on the header."""
+        talked = self.session.talked
+        if talked is not None:
+            talked.mark = words
+        self._render()
+
+    def _statused(self, words: str) -> None:
+        """On the loop: the screen's status row."""
+        talked = self.session.talked
+        if talked is not None:
+            talked.status = words
+        self._render()
+
+    def _fielded(self, placeholder: str, value: str) -> None:
+        """On the loop: the next question's field, its example and value."""
+        talked = self.session.talked
+        if talked is not None:
+            talked.placeholder, talked.value = placeholder, value
 
     def action_choice_step(self, step: int) -> None:
         """↑ or ↓ in the answer field at a choice: the mark moves."""
@@ -5428,8 +5512,15 @@ class WatchApp(App[None]):
         person was (the plan, item 1)."""
         self.session.on_asked(prompt, secret, choices, chosen, letters)
         talk = None if self.session.talking is None else self._conversation(self.session.talking)
+        talked = self.session.talked
         if talk is not None:
-            talk.field(secret).asked_at = key_clock()
+            field = talk.field(secret)
+            field.asked_at = key_clock()
+            if talked is not None and not secret:
+                # The example, gone at the first key; the value, to edit.
+                field.placeholder, field.value = talked.placeholder, talked.value
+                field.cursor_position = len(field.value)
+                talked.placeholder = talked.value = ""
         if self.session.on_front():
             self._peek(None)
             self._close_menu()
@@ -5975,6 +6066,7 @@ class WatchApp(App[None]):
         self._render_measure_rows()
         self._render_hooks()
         self.query_one("#quitrow").set_class(session.quitting, "-shown")
+        self.query_one("#guide-status", Static).update(guide_status(session))
         if session.quitting:
             self.query_one("#quit-ask", Static).update("\n".join(quit_rows(session.quit_chosen)))
         waiting_in =pane_of(session.talking) if session.waiting is not None and session.talking else None
@@ -6240,7 +6332,9 @@ class WatchApp(App[None]):
             widget.query_one(".question").set_class(asking is not None or working, "-shown")
             if working:
                 said_first = f"{session.said}  " if session.said else ""
-                widget.query_one(".prompt", Static).update(Text(said_first + working_words(session), style=SECONDARY))
+                # On the guide its status row says what it is doing (`guide_status`).
+                words = "" if screen == "guide" else said_first + working_words(session)
+                widget.query_one(".prompt", Static).update(Text(words, style=SECONDARY))
             else:
                 widget.query_one(".prompt", Static).update(Text(asking or ""))
             widget.query_one(".answer").set_class(working or talked.secret, "-off")

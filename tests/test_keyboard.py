@@ -79,10 +79,10 @@ async def test_the_users_run_y_at_the_review_with_focus_on_the_transcript_writes
     use_client(monkeypatch, ScriptedClient(drafted()))
     app, _, _ = make_app(tmp_path, saved=False, consent=trust.DEFAULT, guide=True)
     async with app.run_test(size=SIZE) as pilot:
-        await reached(app, pilot, _asking(app, "Set up this folder"))
+        await reached(app, pilot, _asking(app, samt.cli.WELCOME_TITLE))
         await _settled()
         await pilot.press("enter")
-        await reached(app, pilot, _asking(app, "Cost:"))
+        await reached(app, pilot, _asking(app, samt.cli.DESCRIBE_QUESTION))
         app.focused.value = "a todo app"
         await _settled()
         await pilot.press("enter")
@@ -90,18 +90,13 @@ async def test_the_users_run_y_at_the_review_with_focus_on_the_transcript_writes
         await _settled()
         await pilot.press("enter")
         await reached(app, pilot, _asking(app, f"Write this to {FINAL_RESULT}?"))
-        # The review takes words too (a change), so it keeps its field.
-        assert app.session.waiting.letters == ()
+        # A choice of three since step 2: `y` writes, the mark is on `n`.
+        assert app.session.waiting.letters == ("y", "c", "n") and app.session.waiting.chosen == 2
         # As a click or a wheel scroll on the lines does: focus on the transcript.
         app.query_one("#talk-guide .said", Transcript).focus()
         await _settled()
         await pilot.press("y")
-        # No pane opened: the gate refused the letter, focus went back to
-        # the field, and the letter is the field's.
-        await reached(app, pilot, lambda: isinstance(app.focused, AnswerField) and app.focused.value == "y")
-        assert app.session.pane == "guide"
-        await pilot.press("enter")
-        await reached(app, pilot, _asking(app, "Enter does all of it"))
+        await reached(app, pilot, _asking(app, samt.cli.READY_QUESTION))
         assert app.session.pane == "guide", "a pane letter opened a pane over the guide"
     assert (tmp_path / FINAL_RESULT).exists()
 
@@ -290,15 +285,15 @@ async def test_on_the_guide_between_questions_no_pane_opens_and_escape_on_the_we
     use_client(monkeypatch, client)
     app, _, _ = make_app(tmp_path, saved=False, consent=trust.DEFAULT, guide=True)
     async with app.run_test(size=SIZE) as pilot:
-        await reached(app, pilot, _asking(app, "Set up this folder"))
+        await reached(app, pilot, _asking(app, samt.cli.WELCOME_TITLE))
         await _settled()
         # Escape on the welcome: nothing; the welcome stays.
         await pilot.press("escape")
-        await reached(app, pilot, _asking(app, "Set up this folder"))
+        await reached(app, pilot, _asking(app, samt.cli.WELCOME_TITLE))
         assert app.session.pane == "guide" and app.session.talking == "guide"
         await _settled()
         await pilot.press("y")
-        await reached(app, pilot, _asking(app, "Cost:"))
+        await reached(app, pilot, _asking(app, samt.cli.DESCRIBE_QUESTION))
         app.focused.value = "a todo app"
         await _settled()
         await pilot.press("enter")
@@ -321,21 +316,21 @@ async def test_n_on_the_welcome_opens_home_and_homes_row_brings_a_running_guide_
 ):
     app, _, _ = make_app(tmp_path, saved=False, consent=trust.DEFAULT, guide=True)
     async with app.run_test(size=SIZE) as pilot:
-        await reached(app, pilot, _asking(app, "Set up this folder"))
+        await reached(app, pilot, _asking(app, samt.cli.WELCOME_TITLE))
         await _settled()
         await pilot.press("n")
         await settle(app, pilot, lambda: app.session.pane == "home" and app.session.looked_at is not None)
         assert list(tmp_path.iterdir()) == []
         # Home's *Set up this folder* opens the guide again.
         assert app._open_guide()
-        await reached(app, pilot, _asking(app, "Set up this folder"))
+        await reached(app, pilot, _asking(app, samt.cli.WELCOME_TITLE))
         # Forced behind it (no key reaches this): the row brings it forward, never busy.
         app.session.pane = "home"
         app._render()
         assert app._open_guide()
         await pilot.pause()
         assert app.session.pane == "guide" and app.session.note is None
-        await reached(app, pilot, _asking(app, "Set up this folder"))
+        await reached(app, pilot, _asking(app, samt.cli.WELCOME_TITLE))
 
 
 # --- the quit question is a choice ---------------------------------------------------

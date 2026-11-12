@@ -428,7 +428,8 @@ def test_a_draft_made_of_what_exists_comes_back_as_guards_and_is_refused_as_a_go
     # person may say what to change or stop.
     approved, terminal = session(root, ScriptedClient(drafted(*existing.model_dump()["phases"])), "a todo app", "")
     assert approved is None
-    assert ALL_GUARDS in terminal.said and terminal.prompts[-1] == draft.REVISE
+    # Enter at the refusal is its mark, `c`: what is still to build; nothing typed stops.
+    assert draft.REFUSED_TITLES[ALL_GUARDS] in terminal.said and terminal.prompts[-1] == "> "
     assert terminal.said[-1] == "The scaffold stays."
 
 
@@ -501,7 +502,7 @@ def test_the_review_lists_the_guards_in_the_users_sentences_never_a_path(tmp_pat
     assert "`" not in "\n".join(summary) and "src/app.py" not in "\n".join(summary)
     # After the draft as it will be written, before the question.
     shown = terminal.said.index("Phase 1 — Storage")
-    assert shown < at and terminal.prompts[-1] == draft.REVIEW
+    assert shown < at and terminal.prompts[-1] == f"{draft.CHOICE} Enter is n: "
     assert terminal.said[shown + 1] == "  1.1  guard: `src/app.py` exists: the app has a store"
     assert guards_head(1) == "1 thing in your goal already works today; samt will keep watching it:"
 
@@ -660,7 +661,7 @@ def test_a_line_that_covers_nothing_named_is_kept_said_and_covers_nothing(tmp_pa
     assert admitted.uncovered == ("list notes",)
     shown = draft.unnamed_lines(admitted, last=False)
     assert shown[:2] == [draft.UNNAMED_TITLE, '  1.2  "notes are exported"']
-    assert "say what it should check at the question below" in " ".join(" ".join(shown).split())
+    assert "Kept as written; c says what it should check." in " ".join(" ".join(shown).split())
     assert draft.unnamed_lines(Admitted((), ()), last=False) == []
 
 
@@ -671,7 +672,7 @@ def test_a_line_that_covers_nothing_named_is_told_to_the_model_on_a_revision(tmp
         behaviours=["add a note"],
     )
     client = ScriptedClient(drifted, drafted())
-    approved, terminal = session(root, client, "a notes app", "cover the right thing", "y")
+    approved, terminal = session(root, client, "a notes app", "c", "cover the right thing", "y")
     assert approved is not None
     assert draft.UNNAMED_TITLE in terminal.said
     told = client.calls[1]["messages"][2]["content"]
@@ -815,11 +816,11 @@ def test_with_a_test_command_a_draft_that_quotes_none_is_said_and_told(tmp_path:
     assert runner is not None
     declared = drafted({"title": "Notes", "criteria": [{"outcome": "a note is saved", "anchor": {"kind": "contains", "path": "src/notes.py", "symbol": "def save"}}]})
     client = ScriptedClient(declared, drafted())
-    approved, terminal = session(root, client, "a notes CLI", "add tests", "y")
+    approved, terminal = session(root, client, "a notes CLI", "c", "add tests", "y")
     assert approved is not None
     said = " ".join(" ".join(terminal.said).split())
     assert draft.NO_COMMAND.format(command=runner.command) in said
-    assert "ask at the question below for a test of each thing" in said
+    assert "c asks for a test of each thing." in said
     told = client.calls[1]["messages"][2]["content"]
     assert f"no kept criterion quotes the test command {runner.command}" in told
     admitted = admit(a_draft(("Notes", [criterion(kind="test_passes", argv=list(runner.argv))])), root=root, snapshot_text=outline(root), runner=runner)
@@ -883,7 +884,7 @@ def test_an_existence_line_on_a_source_file_is_kept_and_said(tmp_path: Path):
     shown = draft.existence_lines(admitted, last=False)
     assert shown[0] == draft.EXISTENCE_TITLE
     assert shown[1] == "  1.1  checks only that notes/store.py exists; an empty file meets it."
-    assert "ask at the question below for the function each must define" in " ".join(" ".join(shown).split())
+    assert "c asks for the function each must define." in " ".join(" ".join(shown).split())
     assert draft.existence_lines(Admitted((), ()), last=False) == []
 
 
@@ -896,7 +897,7 @@ def test_the_review_says_what_nothing_checks_the_weak_lines_and_the_ceiling_with
         principles=(("Works offline", "it makes no network request"),),
     )
     client = ScriptedClient(weak, drafted())
-    approved, terminal = session(root, client, "a notes CLI", "anchor the functions", "y")
+    approved, terminal = session(root, client, "a notes CLI", "c", "anchor the functions", "y")
     assert approved is not None
     said = "\n".join(terminal.said)
     assert f"{draft.UNCOVERED_ONE}: search notes by a word" in said
@@ -1229,11 +1230,11 @@ def test_a_question_is_answered_and_the_draft_is_approved(tmp_path: Path):
     ]
     assert terminal.announced == [MODEL, MODEL]
     assert terminal.recorded == [({"in": 1, "out": 1}, None)] * 2
-    assert "samt asks: Is Telegram part of the goal?" in terminal.said
+    assert "Is Telegram part of the goal?" in terminal.said  # the screen's title, as the model wrote it
     second = client.calls[1]["messages"]
     assert [m["role"] for m in second] == ["system", "user", "assistant", "user"]
     assert second[2]["content"] == "Is Telegram part of the goal?" and second[3]["content"] == "no, only the web"
-    assert terminal.prompts[-1] == draft.REVIEW
+    assert terminal.prompts[-1] == f"{draft.CHOICE} Enter is n: "
 
 
 def test_the_price_is_announced_before_each_call_and_recorded_after(tmp_path: Path):
@@ -1296,7 +1297,7 @@ def test_feedback_is_one_more_call_that_reenters_the_shown_draft_the_drops_and_t
         {"outcome": "it is VERIFIED", "anchor": {"kind": "file_exists", "path": "src/other.py"}},
     ]})
     client = ScriptedClient(stale, drafted())
-    approved, terminal = session(root, client, "a todo app", "drop the old phase", "y")
+    approved, terminal = session(root, client, "a todo app", "c", "drop the old phase", "y")
     assert approved is not None and len(client.calls) == 2
     second = client.calls[1]["messages"]
     assert second[2]["role"] == "assistant"
@@ -1310,7 +1311,7 @@ def test_feedback_is_one_more_call_that_reenters_the_shown_draft_the_drops_and_t
     at = terminal.said.index(draft.LEFT_TITLE)
     assert terminal.said[at + 1 : at + 3] == [
         '  1.3  "it is VERIFIED": its sentence carries a verdict word (VERIFIED)',
-        "  To keep it, type what to change at the question below, or add it to",
+        "  c keeps it; or add it to FINAL_RESULT.md yourself later.",
     ]
     assert not any(line.startswith("dropped ") for line in terminal.said)
     assert guards_head(1) in terminal.said
@@ -1378,18 +1379,20 @@ def test_the_prompts_say_one_enter_answers():
     assert not hasattr(screen, "FINISH")
     assert draft.DESCRIBE[-1] == "  Type it after the > and press Enter."
     assert draft.AGAIN[-1] == "  Enter with nothing typed again ends the draft."
-    assert draft.ANSWER == ("  Answer in your own words after the >, then press Enter.", "  Enter with nothing typed drafts now.")
+    assert draft.ANSWER == ("  Enter with nothing typed drafts now.",)  # its first line went (the plan)
     assert all(len(line) <= 80 for line in lines)
 
 
 def test_at_the_call_cap_the_review_offers_only_yes_or_no(tmp_path: Path):
     root = project(tmp_path)
     client = ScriptedClient(*([drafted()] * MAX_CALLS))
-    answers = ["a todo app"] + ["change it"] * (MAX_CALLS - 1) + ["change it again"]
+    answers = ["a todo app"] + ["c", "change it"] * (MAX_CALLS - 1) + ["c"]
     approved, terminal = session(root, client, *answers)
     assert approved is None and len(client.calls) == MAX_CALLS
-    assert terminal.prompts[-1] == draft.REVIEW_LAST
-    assert terminal.prompts[-2] == draft.REVIEW
+    # The last review has no `c` row: `c` there is asked again, and end of input is no.
+    assert terminal.prompts[-2:] == [f"{draft.CHOICE} Enter is n: "] * 2
+    assert terminal.said.count("  c  Change something") == MAX_CALLS - 1
+    assert "  y or n, or Enter for n" in terminal.said
     # And the last call's schema could not have carried a question.
     assert "Question" not in client.calls[-1]["tools"][0]["function"]["parameters"]["$defs"]
 
@@ -1397,9 +1400,9 @@ def test_at_the_call_cap_the_review_offers_only_yes_or_no(tmp_path: Path):
 def test_a_draft_that_survives_nothing_offers_a_revision_or_stops(tmp_path: Path):
     root = project(tmp_path)
     nothing = drafted({"title": "Old", "criteria": [{"outcome": "x is VERIFIED", "anchor": {"kind": "file_exists", "path": "src/x.py"}}]})
-    approved, terminal = session(root, ScriptedClient(nothing, drafted()), "a todo app", "name new files", "y")
+    approved, terminal = session(root, ScriptedClient(nothing, drafted()), "a todo app", "c", "name new files", "y")
     assert approved is not None
-    assert draft.NOTHING_SURVIVED in terminal.said and draft.REVISE in terminal.prompts
+    assert draft.REFUSED_TITLES[draft.NOTHING_SURVIVED] in terminal.said and f"{draft.CHOICE} Enter is c: " in terminal.prompts
     approved, terminal = session(root, ScriptedClient(nothing), "a todo app", "")
     assert approved is None and terminal.said[-1] == "The scaffold stays."
 
@@ -1408,9 +1411,9 @@ def test_a_draft_of_guards_alone_is_refused_the_same_way_and_the_model_is_told(t
     root = project(tmp_path)
     guards = drafted({"title": "Old", "criteria": [{"outcome": "the app has a store", "anchor": {"kind": "file_exists", "path": "src/app.py"}}]})
     client = ScriptedClient(guards, drafted())
-    approved, terminal = session(root, client, "a todo app", "name new files", "y")
+    approved, terminal = session(root, client, "a todo app", "c", "name new files", "y")
     assert approved is not None
-    assert ALL_GUARDS in terminal.said and draft.REVISE in terminal.prompts
+    assert draft.REFUSED_TITLES[ALL_GUARDS] in terminal.said and f"{draft.CHOICE} Enter is c: " in terminal.prompts
     assert draft.NOTHING_SURVIVED not in terminal.said
     assert ALL_GUARDS in client.calls[1]["messages"][2]["content"]
     approved, terminal = session(root, ScriptedClient(guards), "a todo app", "")
@@ -1572,7 +1575,7 @@ def test_a_vague_description_gets_a_question_not_a_guess(tmp_path: Path):
     root = vague_project(tmp_path)
     approved, terminal = session(root, ScriptedClient(recorded, drafted()), VAGUE, "three values, web only", "y")
     assert approved is not None
-    assert f"samt asks: {reply.turn.text}" in terminal.said
+    assert reply.turn.text in terminal.said
 
 
 # --- boundaries --------------------------------------------------------------------------
@@ -1758,7 +1761,7 @@ def test_a_question_round_trips_through_the_terminal_and_each_call_is_priced(tmp
         init_app, [str(root), "--write"], input="n\ny\na todo app\nno, web only\ny\n"
     )
     assert result.exit_code == EXIT_OK, result.stderr
-    assert "samt asks: Is Telegram part of the goal?" in result.stdout
+    assert "Is Telegram part of the goal?" in result.stdout
     # The offer priced the first call; the second has its own line, before it.
     assert draft.OFFER_TITLE in result.stdout
     [line] = price_lines(result.stderr)
@@ -1883,3 +1886,57 @@ def test_a_scaffold_that_changes_mid_session_is_not_replaced(tmp_path: Path, tty
 # The questions as asked on a folder already set up: a folder not set up
 # opens on the guide at a terminal (tests/test_guide.py).
 pytestmark = pytest.mark.usefixtures("asked_as_before")
+
+
+# --- the review is a choice of three (the plan, item 2) ------------
+
+
+def test_the_review_is_a_choice_of_three_and_only_y_writes(tmp_path: Path):
+    root = project(tmp_path)
+    for typed, written in (("y", True), ("", False), ("n", False), ("x", False)):
+        approved, terminal = session(root, ScriptedClient(drafted()), "a todo app", typed)
+        assert (approved is not None) is written, typed
+        at = terminal.said.index(draft.REVIEW_QUESTION)
+        assert terminal.said[at + 2 : at + 5] == ["  y  Write it", "  c  Change something", "  n  Don't write it"]
+        assert terminal.prompts[1] == f"{draft.CHOICE} Enter is n: "
+        if not written:
+            assert terminal.said[-1] == "Not written; the scaffold stays."
+
+
+def test_c_at_the_review_asks_what_should_change_and_nothing_typed_is_the_review_again(tmp_path: Path):
+    root = project(tmp_path)
+    client = ScriptedClient(drafted(), drafted())
+    approved, terminal = session(root, client, "a todo app", "c", "", "y")
+    assert approved is not None and len(client.calls) == 1  # nothing typed: no call
+    assert draft.CHANGE_QUESTION in terminal.said
+    assert f"{screen.INDENT}{draft.REDRAFTS.format(number=2, most=draft.MAX_CALLS)}" in terminal.said
+    assert f"{screen.INDENT}For example: {draft.CHANGE_EXAMPLE}" in terminal.said
+    assert terminal.said.count(draft.REVIEW_QUESTION) == 2
+
+
+def test_a_refused_draft_offers_what_is_still_to_build_or_the_description(tmp_path: Path):
+    root = project(tmp_path)
+    guards = drafted({"title": "Old", "criteria": [{"outcome": "the app has a store", "anchor": {"kind": "file_exists", "path": "src/app.py"}}]})
+    approved, terminal = session(root, ScriptedClient(guards), "a todo app", "n")
+    assert approved is None and terminal.said[-1] == "The scaffold stays."
+    at = terminal.said.index(draft.REFUSED_TITLES[ALL_GUARDS])
+    assert terminal.said[at + 2] == f"{screen.INDENT}{draft.REFUSED_PLAIN}"
+    assert terminal.said[at + 4 : at + 6] == ["  c  Say what is still to build", "  n  Back to the description"]
+    # The model is still told what it was told before (the checker's notes).
+    client = ScriptedClient(guards, drafted())
+    approved, terminal = session(root, client, "a todo app", "c", "name new files", "y")
+    assert approved is not None and ALL_GUARDS in client.calls[1]["messages"][2]["content"]
+    assert draft.STILL_TO_BUILD in terminal.said
+
+
+def test_the_drafts_requests_are_the_same_bytes_whatever_the_review_asks(tmp_path: Path):
+    """No wire change (the plan, step 2): a change typed
+    after `c` is sent as a change typed at the review was, the draft and the
+    checker's notes before it."""
+    root = project(tmp_path)
+    client = ScriptedClient(question(), drafted(), drafted())
+    session(root, client, "a todo app", "no", "c", "drop phase 2", "y")
+    first, second, third = (call["messages"] for call in client.calls)
+    assert second[-1] == {"role": "user", "content": "no"}
+    assert third[-1] == {"role": "user", "content": "drop phase 2"}
+    assert third[: len(second)] == second

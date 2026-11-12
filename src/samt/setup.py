@@ -1586,76 +1586,49 @@ class ReadyFacts:
     """A `.git` is here or the git line creates one: a pre-commit can go in."""
 
 
-READY_TITLE_WORDS = "Ready to go"
 
 
 def ready_lines(facts: ReadyFacts) -> tuple[tuple[str, str], ...]:
-    """Screen 4's lines as (name, words) and in the order they run: git
-    first, so the pre-commit has somewhere to go; the state file last of
-    what is written here, so the first commit passes; the snapshot after it,
-    outside the folder, from the tree the coding agent starts on."""
+    """Screen G4's lines as (name, words) and in the order they run
+    (the plan, item 2): git first, so the pre-commit has
+    somewhere to go; the hooks and the tests, recorded together; the state
+    file last of what is written here, so the first commit passes; the
+    snapshot after it, outside the folder, from the tree the coding agent
+    starts on. Each appears only where it applies. No mode line: the mode
+    recorded (`GUIDE_MODE`) is said once the folder is set up."""
     lines: list[tuple[str, str]] = []
     if facts.git:
-        lines.append(("git", "start a repository here (git init)"))
+        lines.append(("git", "start a repository"))
     if facts.gitignore:
-        lines.append((".gitignore", f"create it: {' '.join(facts.gitignore)}"))
+        lines.append((".gitignore", f"ignore {' '.join(facts.gitignore)}"))
     if facts.note is not None:
-        lines.append((facts.note, f"add samt's note for {facts.note_agent}: what a Done line is"))
+        lines.append((facts.note, f"add a note for {facts.note_agent}"))
     elif facts.note_asked:
-        lines.append(("note", "asked as it runs: which coding agent reads this project, for samt's note on what a Done line is"))
-    lines.append(("mode", f"{GUIDE_MODE}: samt looks again on save and on commit, for free; nothing paid runs on its own"))
+        lines.append(("note", "asks which coding agent, as it runs"))
+    lines.append(("hooks", _ready_hooks(facts)))
     if facts.commands:
         count = len(facts.commands)
-        lines.append(
-            (
-                "tests",
-                f"RUNS YOUR TESTS: each check runs the {screen.plural(count, 'command')} your goal quotes, "
-                f"like `{facts.commands[0]}`, on this machine, in this folder -- that runs the project's code",
-            )
-        )
+        commands = "command" if count == 1 else f"{count} commands"
+        lines.append(("tests", f"RUNS YOUR TESTS: your goal's {commands}, on each check"))
     else:
-        lines.append(
-            (
-                "tests",
-                "RUNS YOUR TESTS once your goal quotes a test command: each check runs it on this "
-                "machine, in this folder -- that runs the project's code",
-            )
-        )
-    lines.append(("hooks", _ready_hooks(facts)))
-    lines.append(("state", "PROJECT_STATE.md, written and up to date"))
-    lines.append(
-        ("snapshot", "a snapshot of the project once the lines above are done, so samt can see what changes later; kept outside this folder")
-    )
+        lines.append(("tests", "RUNS YOUR TESTS once your goal names a test command"))
+    lines.append(("state", "write PROJECT_STATE.md"))
+    lines.append(("snapshot", "note the files as they are, to see what changes later"))
     return tuple(lines)
 
 
 def _ready_hooks(facts: ReadyFacts) -> str:
-    """The hooks line: a check before each commit where git is, and one when
-    each coding agent found says its work is done."""
+    """The hooks line: a check on each commit where git is, and one when
+    each coding agent found stops."""
     agents = list(facts.agents)
     named = agents[0] if len(agents) == 1 else ", ".join(agents[:-1]) + " or " + agents[-1] if agents else ""
     if facts.pre_commit and named:
-        return f"a check before each git commit, and one when {named} says its work is done; free"
+        return f"check on each commit and when {named} stops"
     if facts.pre_commit:
-        return "a check before each git commit; free (no coding agent found here)"
+        return "check on each commit"
     if named:
-        return f"a check when {named} says its work is done; free (no git here, so none before a commit)"
+        return f"check when {named} stops"
     return "none to install: no git and no coding agent here"
-
-
-def ready(facts: ReadyFacts, title: str, *, home: bool) -> screen.Screen:
-    """Screen 4, from facts alone: its title (the caller's step mark), what
-    Enter does, one line per thing done, and the question last. `home`: the
-    window's guide, where `n` opens Home; at a terminal `n` writes nothing."""
-    body: list[str | screen.Row] = ["Enter does all of this:", ""]
-    body.extend(screen.Row(name, words) for name, words in ready_lines(facts))
-    body.append("")
-    after = "none of it, back to Home" if home else "none of it, nothing written"
-    return screen.Screen(
-        title,
-        body=tuple(body),
-        question=f"Enter does all of it; c chooses line by line; n: {after}: ",
-    )
 
 
 def _ours_installed(root: Path) -> bool:

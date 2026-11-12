@@ -895,7 +895,14 @@ def test_first_open_shows_the_goal_its_principles_and_starts_with_the_check(plan
     # it (the plan, screen 5).
     guided = replace(facts, guided=True)
     assert guided.fresh and home_views.start_here(guided) == []
-    assert home_views.home(guided)[0][:3] == [home_views.SET_UP_DONE, "", home_views.NEXT_TITLE]
+    words, status, _ = home_views.home(guided)
+    # Three lines under one heading, and no rows under them (screen G5 of
+    # the plan): the status line says the setup once.
+    assert words[:3] == [home_views.SET_UP_DONE, "", f"  1  {home_views.START_AGENT}"]
+    assert [line[:4] for line in words if line[2:3].isdigit()] == ["  1 ", "  2 ", "  3 "]
+    assert words[5].startswith("  3  Press shift+c to see where it stands (") and status == []
+    titled = home_views.next_words(replace(guided, agent="claude", agent_title="Claude Code"))
+    assert titled[2] == "  1  Start Claude Code here: claude"
     # Not set up: the guide's row first, which opens the guide again.
     rows = home_views.start_here(replace(facts, set_up=False))
     assert [row.where for row in rows] == ["enter", "shift+c", "enter: Agents"]

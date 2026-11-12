@@ -2487,6 +2487,17 @@ class Talk:
     hint: Callable[[str], None] | None = None
     """The window's: what the keys do on the screen just begun, for its hints
     row. None at a terminal, where the question says it."""
+    mark: Callable[[str], None] | None = None
+    """The window's: where the screen just begun stands, for the header's
+    right side (the guide's `step 2 of 3`). None at a terminal."""
+    status: Callable[[str], None] | None = None
+    """The window's: the status row of the screen just begun, or what it
+    says now (a call's price before the call). None at a terminal, where
+    `new_screen` says it as a line."""
+    field: Callable[[str, str], None] | None = None
+    """The window's: the next question's field, its placeholder (an example,
+    gone at the first key) and the value it holds to edit. None at a
+    terminal, where `example` says the example on its own line."""
 
     def choose(
         self, question: str, rows: Sequence[str], default: int = 0, letters: Sequence[str] = (), *, shown: str | None = None
@@ -2515,15 +2526,35 @@ class Talk:
                 return int(answer) - 1
             self.say(f"{screen.INDENT}{screen.either_of(letters) if letters else f'a number from 1 to {len(rows)}'}")
 
-    def new_screen(self, keys: str = "") -> None:
-        """A screen begins: in the window the pane starts again and `keys`
-        go to its hints row; at a terminal one empty line between screens."""
+    def new_screen(self, keys: str = "", *, mark: str = "", status: str = "") -> None:
+        """A screen begins: in the window the pane starts again, `keys` go to
+        its hints row, `mark` to the header and `status` to its status row;
+        at a terminal one empty line between screens, then the mark, a line
+        of its own when there is one (the status is the caller's to say, where
+        a terminal reads it: `guide_screen` says it above the question's
+        prompt)."""
         if self.page is not None:
             self.page()
         else:
             self.say("")
+            if mark:
+                self.say(mark)
         if self.hint is not None:
             self.hint(keys)
+        if self.mark is not None:
+            self.mark(mark)
+        if self.status is not None:
+            self.status(status)
+
+    def example(self, words: str, *, value: str = "") -> None:
+        """The next field's example and the value it holds: the window's
+        placeholder and value; at a terminal the example on the line before
+        `> ` (the question shape), and nothing for the value, which the
+        question says."""
+        if self.field is not None:
+            self.field(words, value)
+        elif words:
+            self.say(f"{screen.INDENT}For example: {words}")
 
     def door(self, command: str, *, terminal: str | None = None, window: str | None = None) -> str:
         """The words a line tells a person to run `command` with (item 9 of
@@ -3438,7 +3469,8 @@ def _draft_goal(
 
     try:
         approved = draft_module.run(
-            root, ask=talk.ask, say=say, announce=announce, record=record, model=model, waiting=talk.waiting
+            root, ask=talk.ask, say=say, announce=announce, record=record, model=model, waiting=talk.waiting,
+            choose=lambda question, rows, default, letters: talk.choose(question, rows, default, letters),
         )
     except (ProposerError, SnapshotError) as exc:
         talk.say(f"samt: {exc}", file=sys.stderr)
@@ -3575,30 +3607,32 @@ def _install_note(root: Path, name: str, talk: Talk) -> list[screen.Row]:
 GUIDE_COMMAND = "samt"
 """The guide's line in the window: what was typed to open it."""
 
-WELCOME_TITLE = "Welcome to samt"
-WELCOME = (
-    "When your coding agent says a piece of work is done and it is not, samt shows it. "
-    "It also tells you how far the project is from what you set out to build, and what "
-    "comes next. samt looks at the files themselves; it never takes a model's word for it."
-)
-"""What samt does, in the user's words (decided 2026-11-10, the screens' review)."""
+WELCOME_TITLE = "Set up this folder?"
+WELCOME = "samt checks your coding agent's work against your goal."
+"""The welcome (the plan, screen G1): one question, one
+plain line. What samt does in full is the README's."""
 
 SET_UP_ROW = "Set up this folder"
-NOT_NOW_HOME = "Not now: open Home"
-NOT_NOW_HERE = "Not now: nothing is written"
+NOT_NOW_HOME = "Not now"
+NOT_NOW_HERE = "Not now"
 NOT_NOW_SAID = "nothing written; samt init --write sets this folder up when you are ready"
 GUIDE_CHOICE = "Your choice?"
 WELCOME_LETTERS = ("y", "n")
 """The welcome's rows, each answered at one press (the plan, item 1)."""
 SPELLED = {1: "one", 2: "two", 3: "three"}
 
-WELCOME_KEYS = "↑↓ move  enter choose"
-KEY_KEYS = "enter stores it  o and enter: another provider  esc back"
-KEPT_KEYS = "enter goes on  esc back"
-GOAL_KEYS = "enter sends it (the paid step)  empty enter: I write the goal myself  esc back"
-RUNNER_KEYS = "↑↓ test command  enter takes it  esc back"
-READY_KEYS = "enter does it  c choose  n not now  esc back"
-DRAFT_KEYS = "type the answer  enter answers  pgup pgdn read back"
+WELCOME_KEYS = "↑↓ enter choose"
+KEY_KEYS = "enter store it  o enter another provider  esc back"
+PROVIDER_KEYS = "↑↓ enter choose  esc back"
+ADDRESS_KEYS = "enter keep it  esc back"
+GOAL_KEYS = "enter draft it  empty enter: I write it myself  esc back"
+CHOOSE_KEYS = "↑↓ enter choose  esc back"
+RUNNER_KEYS = "↑↓ move  enter take it  esc back"
+READY_KEYS = "↑↓ enter choose  esc back"
+DRAFT_KEYS = "enter answer  pgup pgdn read back"
+REVIEW_KEYS = "↑↓ enter choose  pgup pgdn read back"
+CHANGE_KEYS = "enter redraft it  esc back"
+DOING_KEYS = ""
 """Each screen's keys, for the window's hints row (`Talk.hint`); `ctrl+q
 quit` is the window's own, kept on the row whatever its width."""
 
@@ -3633,9 +3667,28 @@ def guided(root: Path) -> bool:
     return not load_trust(root)[0].set_up
 
 
-def guide_title(number: int, total: int, words: str) -> str:
-    """A guide screen's title: its step among the steps left, and what it is."""
-    return f"Step {number} of {total} · {words}"
+def guide_mark(number: int, total: int) -> str:
+    """Where a guide screen stands among the steps left, for the header's
+    right side (the plan, item 2): `step 2 of 3`."""
+    return f"step {number} of {total}"
+
+
+def guide_screen(talk: Talk, keys: str, mark: str, question: str, plain: str = "", *, status: str = "") -> None:
+    """A guide screen begins (the question shape, the plan):
+    the question as its title, at most one plain line under it, the step
+    mark on the header and the status row beneath -- at a terminal the mark
+    and the status are lines of their own, said where they would be seen.
+    What answers it -- rows or a field -- the caller asks next."""
+    talk.new_screen(keys, mark=mark, status=status)
+    talk.say(question)
+    if plain:
+        talk.say("")
+        talk.lines(screen.wrap(plain))
+    talk.say("")
+    if status and talk.status is None:
+        # A terminal has no status row: the line under the question's words.
+        talk.lines(screen.wrap(status))
+        talk.say("")
 
 
 @dataclass(frozen=True)
@@ -3692,89 +3745,60 @@ def guide_steps(facts: GuideFacts) -> tuple[str, ...]:
     return tuple(steps)
 
 
-def welcome_screen(facts: GuideFacts, steps: Sequence[str]) -> screen.Screen:
-    """Screen 1: what samt does, then the steps setting up takes -- the ones
-    left numbered, a fact already here said and not asked."""
+def welcome_status(facts: GuideFacts, steps: Sequence[str]) -> str:
+    """The welcome's status row: how many steps setting up takes, and a fact
+    already here, said and not asked (screen G1)."""
     count = len(steps)
-    number = {step: at for at, step in enumerate(steps, 1)}
-    rows: list[str | screen.Row] = []
-    if "key" in number:
-        rows.append(screen.Row(f"{number['key']}  your key", "where model calls go"))
-    else:
-        rows.append(screen.Row("   your key", f"found ({facts.key_words}); not asked"))
-    if "goal" in number:
-        rows.append(screen.Row(f"{number['goal']}  your goal", "what you are building, in your words"))
-    else:
-        rows.append(
-            screen.Row("   your goal", f"{FINAL_RESULT}, {screen.plural(facts.phases, 'phase')}; kept as you wrote it")
-        )
-    if "ready" in number:
-        rows.append(screen.Row(f"{number['ready']}  ready", "one screen of what samt will do; one Enter does it"))
+    steps_words = screen.plural(count, "step")
+    key = "key" not in steps
+    goal = "goal" not in steps
+    if key and goal:
+        return f"{steps_words} · key and goal found"
+    if key:
+        return f"{steps_words} · key found: {facts.key_words}"
+    if goal:
+        return f"{steps_words} · your goal: {FINAL_RESULT}, {screen.plural(facts.phases, 'phase')}, kept as you wrote it"
     spelled = SPELLED.get(count, str(count))
-    takes = f"Setting up this folder takes {spelled} step{'s' if count != 1 else ''}, about {spelled} minute{'s' if count != 1 else ''}:"
-    return screen.Screen(WELCOME_TITLE, body=(WELCOME, "", takes, *rows, ""))
+    return f"{steps_words}, about {spelled} minute{'s' if count != 1 else ''}"
 
 
-def key_screen(provider: providers.Provider, title: str, *, stored: str | None, refused: bool = False) -> screen.Screen:
-    """Screen 2: where model calls go, where to get a key and roughly what
-    samt costs (decided 2026-11-10: "cents", and the price line before each
-    paid step; samt keeps no price table), the provider, and the key typed
-    in a field that draws nothing. OpenRouter's list of models is public, so
-    a key is not checked there until a step uses it, and the screen says so."""
+def key_plain(provider: providers.Provider, *, stored: str | None, refused: bool = False) -> str:
+    """The key screen's one plain line (screen G2): where to get a key; that
+    the provider refused the one typed; or that one is stored already."""
     label = provider.label
-    if provider.name == providers.DEFAULT:
-        about = (
-            f"{label}: one key reaches many models, and every answer carries its price, "
-            "so samt can count what it spends. A key starts with sk-or-."
-        )
-        get = "No key yet? Make one at openrouter.ai/keys."
-        check = "nothing is shown as you type; Enter stores it, and the first step that calls a model shows whether it works."
-    else:
-        about = f"{label}: the key from your {label} account."
-        get = f"No key yet? Make one in your {label} account."
-        check = f"nothing is shown as you type; Enter stores it and checks it for free against {label}'s list of models."
-    body: list[str | screen.Row] = [
-        about,
-        "It is kept in this machine's credential store, never in this folder.",
-        "",
-        f"{get} Most of what samt does is free; a step that calls a model costs cents, "
-        "and says its price before it runs.",
-        "",
-        screen.Row("Provider", f"{label}   ({OTHER_PROVIDER}: another, like OpenAI or Anthropic)"),
-        "",
-    ]
     if refused:
-        body += [f"{label} refused that key (401); paste it again, or another.", ""]
+        return f"{label} refused that key. Paste it again, or another."
     if stored:
-        body.append(f"One is stored for {label} in {stored}: Enter keeps it, or paste another; {check}")
-    else:
-        body.append(f"Paste your key; {check}")
-    return screen.Screen(title, body=tuple(body))
+        return f"One is stored in {stored}. Enter keeps it."
+    if provider.name == providers.DEFAULT:
+        return "No key yet? Make one at openrouter.ai/keys."
+    return f"No key yet? Make one in your {label} account."
 
 
-GOAL_PROSE = (
-    "Say what you are building in a few sentences: what it does, and what it must never do. "
-    f"samt drafts {FINAL_RESULT} from it -- phases with checkable criteria -- and shows you "
-    "the draft before writing anything. For example: a command-line expense tracker; money in "
-    "whole cents; it never touches the network."
-)
-NO_TEST_NEXT = "none found here; you choose one after the description"
+def store_words() -> str:
+    """Where a key typed now will be kept, in `keystore`'s words: the OS
+    store by its name, or a private file where none answers."""
+    name, _ = keystore.available()
+    return name or "a private file with samt's settings"
+
+
+DESCRIBE_QUESTION = "What are you building?"
+DESCRIBE_EXAMPLE = "a command-line expense tracker that never goes online"
+FINISHED_QUESTION = "What should this project do when it is finished?"
+FINISHED_EXAMPLE = "what it does now, and what is still to build"
+"""The description's screen (G3); on a folder with code, the second pair
+(the plan, item 6: words only, nothing sent changes)."""
+YOURSELF_QUESTION = "Write the goal yourself?"
+YOURSELF_ROWS = (f"Write {FINAL_RESULT} for me to fill in", "Not now")
+"""The description's screen where no draft can be made: no model resolves,
+or no key for its provider."""
+TESTS_QUESTION = "Which test command will this project use?"
+TESTS_PLAIN = "Your coding agent sets it up. Not sure? Take the one marked."
+TESTS_STATUS = "Drafting starts after this · the price above covers every choice"
+"""The tests screen (G3t), after the description, where no runner is found."""
+SCAFFOLD_WRITTEN = f"{FINAL_RESULT} written for you to fill in: every TODO is yours to replace"
+NO_TEST_NEXT = "Tests: you choose a command next"
 TEST_QUESTION = "Which test command?"
-GOAL_TITLE_WORDS = "What you are building"
-TESTS_TITLE_WORDS = "Your tests"
-DRAFTED_TITLE_WORDS = "Your goal, drafted"
-TESTS_PROSE = (
-    "A test command runs your project's tests. With one, a line of the goal can say "
-    "that a test passes, and samt runs it to check the line; without one, samt checks "
-    "only that the code declares each thing, not that it works."
-)
-TESTS_CHOOSE = (
-    "Choose the one this project will use; your coding agent sets it up. "
-    "Not sure? The one marked fits what you described, and none yet is fine too."
-)
-"""The tests screen, after the description (the walkthrough of 2026-11-10:
-asked before it, under "What you are building", a new user did not know
-what `uv run pytest` was)."""
 RUNNER_FOR: dict[tuple[str, ...] | None, str] = {
     init_module.CHOSEN[0]: "Python, with uv",
     init_module.PYTHON_PYTEST: "Python",
@@ -3794,7 +3818,6 @@ RUNNER_NAMED: dict[str, tuple[str, ...] | None] = {
 }
 """A language the description names, as a whole word, and the row marked
 for it: only the mark, never the choice (the person's Enter is)."""
-SCAFFOLD_WRITTEN = f"{FINAL_RESULT} written for you to fill in: every TODO is yours to replace"
 
 
 def runner_words(argv: tuple[str, ...] | None) -> str:
@@ -3815,13 +3838,37 @@ def named_runner(description: str) -> tuple[str, ...] | None | Literal[False]:
     return found.pop() if len(found) == 1 else False
 
 
+def has_code(root: Path) -> bool:
+    """Does the walk list a source file here -- one an outline reads
+    (`languages.for_path`) or one it lists as not outlined
+    (`models.SOURCE_KINDS`)? Then the description asks what the project
+    should do when it is finished (the plan, item 6).
+    Free: a walk, no read."""
+    from samt.languages import for_path
+    from samt.models import SOURCE_KINDS
+
+    try:
+        files = take(root).files
+    except SnapshotError:
+        return False
+    return any(for_path(entry.path) is not None or Path(entry.path).suffix.lower() in SOURCE_KINDS for entry in files)
+
+
 @dataclass
 class Guided:
     """What the guide carries from one screen to the next: the test command
-    chosen where none was found."""
+    chosen where none was found, and what the next screen's status row says
+    once, about the one before it (a key stored, the scaffold written)."""
 
     runner: tuple[str, ...] | None = init_module.CHOSEN[0]
     chosen: bool = False
+    said: str = ""
+
+    def once(self, words: str) -> str:
+        """The status row of the screen beginning now: what was said of the
+        screen before it, else `words`; said once."""
+        said, self.said = self.said, ""
+        return said or words
 
 
 def first_run_body(root: Path, talk: Talk, *, start: str = "welcome", home: bool = False) -> None:
@@ -3854,8 +3901,7 @@ def _guide(root: Path, talk: Talk, *, start: str, home: bool) -> None:
                 return
             facts = guide_facts(root)
             steps = guide_steps(facts)
-            talk.new_screen(WELCOME_KEYS)
-            talk.lines(guide_lines(welcome_screen(facts, steps)))
+            guide_screen(talk, WELCOME_KEYS, "", WELCOME_TITLE, WELCOME, status=welcome_status(facts, steps))
             try:
                 choice = talk.choose(GUIDE_CHOICE, (SET_UP_ROW, NOT_NOW_HOME if home else NOT_NOW_HERE), letters=WELCOME_LETTERS)
             except screen.Cancelled:
@@ -3872,13 +3918,13 @@ def _guide(root: Path, talk: Talk, *, start: str, home: bool) -> None:
             continue
         if not steps:
             return
-        step, number, total = steps[at], at + 1, len(steps)
+        step, mark = steps[at], guide_mark(at + 1, len(steps))
         if step == "key":
-            went = "next" if _guide_key(root, talk, guide_title(number, total, "Where model calls go")) else "back"
+            went = "next" if _guide_key(root, talk, mark, guided) else "back"
         elif step == "goal":
-            went = "next" if _guide_goal(root, talk, guided, number, total) else "back"
+            went = _guide_goal(root, talk, guided, mark)
         else:
-            went = _guide_ready(root, talk, guide_title(number, total, setup_module.READY_TITLE_WORDS), guided, home=home)
+            went = _guide_ready(root, talk, mark, guided, home=home)
         if went == "back":
             at -= 1
         elif went in ("done", "none"):
@@ -3900,29 +3946,35 @@ def _back(exc: EOFError) -> bool:
     raise GuideStopped from None
 
 
-def _guide_key(root: Path, talk: Talk, title: str) -> bool:
-    """Screen 2. False on Escape (back). The key typed is stored at once, as
-    setup stores it; on a provider whose list reads the key, the list is
+def _guide_key(root: Path, talk: Talk, mark: str, guided: Guided) -> bool:
+    """Screen G2. False on Escape (back). The key typed is stored at once,
+    as setup stores it; on a provider whose list reads the key, the list is
     asked for free and a refusal asks again. The model is said, not asked:
-    the measured default, which Settings, Setup changes."""
+    the measured default, which Settings, Setup changes. Accepted, the next
+    screen opens at once and its status row says where the key went."""
     selection = selected(root)
     provider = selection.provider
     refused = False
     while True:
         name = provider.key_env
-        held = keystore.held().get(name) if name else None
-        talk.new_screen(KEY_KEYS)
-        talk.lines(guide_lines(key_screen(provider, title, stored=held.where if held else None, refused=refused)))
         if name is None:
-            # A server you run: its address in place of a key (setup's question).
-            try:
-                url = setup_module.ask_address(talk.ask, talk.say, selection.base_url or setup_module.LOCAL_ADDRESS)
-            except (EOFError, SetupError):
+            # A server you run: its address in place of a key (screen G2c).
+            url = _guide_address(talk, mark, selection.base_url or setup_module.LOCAL_ADDRESS)
+            if url is None:
                 return False
             pick(providers.Chosen(provider.name, url))
             break
+        held = keystore.held().get(name)
+        guide_screen(
+            talk,
+            KEY_KEYS,
+            mark,
+            f"Paste your {provider.label} key",
+            key_plain(provider, stored=held.where if held else None, refused=refused),
+            status=f"Nothing shows as you type · Enter stores it in {store_words()}",
+        )
         try:
-            value = talk.ask_secret("Key: ").strip()
+            value = talk.ask_secret("> ").strip()
         except setup_module.Unhidden:
             talk.say(f"{screen.INDENT}This terminal cannot hide what you type, so samt will not read a key here.")
             talk.say(setup_module.wrap(f"Set {name} in your shell profile, or in this folder's {ENV_FILE}, and run samt again."))
@@ -3930,7 +3982,7 @@ def _guide_key(root: Path, talk: Talk, title: str) -> bool:
         except EOFError as exc:
             return _back(exc)
         if value.lower() == OTHER_PROVIDER:
-            chosen = _other_provider(talk, provider)
+            chosen = _other_provider(talk, mark, provider)
             if chosen is not None:
                 provider = chosen
                 pick(providers.Chosen(provider.name, provider.base_url or ""))
@@ -3960,41 +4012,59 @@ def _guide_key(root: Path, talk: Talk, title: str) -> bool:
                 refused = True
                 continue
         break
-    # Accepted: one line in place of the field, and the model said.
+    # Accepted: no screen of its own; the next screen's status row says it.
     forget_listings()
     selection = selected(root)
     held = keystore.held().get(provider.key_env) if provider.key_env else None
-    talk.new_screen(KEPT_KEYS)
-    talk.lines(guide_lines(screen.Screen(title, body=(_key_line(root, selection, held.where if held else None), ""))))
-    try:
-        talk.ask("Enter goes on: ")
-    except EOFError as exc:
-        return _back(exc)
+    guided.said = _key_line(root, selection, held.where if held else None)
+    if talk.page is None:
+        # At a terminal no status row follows: the line is said here.
+        talk.say(f"{screen.INDENT}{guided.said}")
     return True
 
 
 def _key_line(root: Path, selection: Selection, where: str | None) -> str:
-    """`key stored in Windows Credential Manager; model openai/gpt-6-luna,
-    the measured default (Settings, Setup chooses another)`."""
+    """`Key stored in Windows Credential Manager · model openai/gpt-6-luna,
+    the measured default`: the status row after a key is accepted (G2)."""
     found = resolution(None, root)
-    key = f"key stored in {where}" if where else ("no key needed" if selection.provider.key_env is None else "key found")
-    other = screen.door("samt setup", terminal="`samt setup` chooses another", window="{place} chooses another")
+    key = f"Key stored in {where}" if where else ("No key needed" if selection.provider.key_env is None else "Key found")
     if found.model == UNNAMED:
-        return f"{key}; no model measured on {selection.provider.label} yet: {other}"
+        return f"{key} · no model measured on {selection.provider.label} yet"
     tag = DERIVED_TAG if found.kind == "derived" else found.source
-    return f"{key}; model {found.model}, {tag} ({other})"
+    return f"{key} · model {found.model}, {tag}"
 
 
-def _other_provider(talk: Talk, current: providers.Provider) -> providers.Provider | None:
-    """`o` at the key: another provider, one row each in setup's words."""
+def _guide_address(talk: Talk, mark: str, default: str) -> str | None:
+    """Screen G2c: the address of a server you run, in a field holding the
+    address offered, to edit; None on Escape. Setup's rule: `http://` or
+    `https://` and a host."""
+    from urllib.parse import urlsplit
+
+    while True:
+        guide_screen(talk, ADDRESS_KEYS, mark, "Your server's address?")
+        talk.example("", value=default)
+        try:
+            answer = talk.ask("> " if talk.page is not None else f"Enter keeps {default}: ").strip()
+        except EOFError as exc:
+            _back(exc)
+            return None
+        if not answer:
+            return default
+        if answer.startswith(("http://", "https://")) and urlsplit(answer).hostname:
+            return answer
+        talk.say(f"{screen.INDENT}an address starting with http:// or https://")
+
+
+def _other_provider(talk: Talk, mark: str, current: providers.Provider) -> providers.Provider | None:
+    """`o` at the key (screen G2b): another provider, one row each in setup's
+    words; a row note is the one plain line."""
     rows = provider_rows()
     names = [facts.provider.name for facts in rows]
-    shown = [
-        f"{facts.provider.label if facts.provider.key_env else 'A server you run'}: {setup_module.row_words(facts)}"
-        for facts in rows
-    ]
-    talk.new_screen(WELCOME_KEYS)
-    talk.say("Which provider")
+    labels = [facts.provider.label if facts.provider.key_env else "A server you run" for facts in rows]
+    width = max(len(label) for label in labels) + 2
+    shown = [f"{label:<{width}}{setup_module.row_words(facts)}" for label, facts in zip(labels, rows)]
+    notes = setup_module.row_notes(rows)
+    guide_screen(talk, PROVIDER_KEYS, mark, "Which provider?", " ".join(" ".join(note.split()) for note in notes))
     try:
         at = talk.choose(GUIDE_CHOICE, shown, names.index(current.name) if current.name in names else 0)
     except EOFError:
@@ -4002,22 +4072,40 @@ def _other_provider(talk: Talk, current: providers.Provider) -> providers.Provid
     return rows[at].provider
 
 
-def _guide_goal(root: Path, talk: Talk, guided: Guided, number: int, total: int) -> bool:
-    """Screen 3, and the draft's questions and review after it. False on
-    Escape (back). The description is the yes to the priced call; Enter on
-    an empty line writes the scaffold. Where no test runner is found, the
+def price_sentence(root: Path, consent: Consent, model: str, selection: Selection, first: Mapping[str, Any]) -> str:
+    """The description screen's one plain line (screen G3, approved
+    2026-11-12): rule 5's facts as one sentence -- what is sent, the model
+    and the base URL it goes to, how many calls at most, what one costs at
+    most at the largest first call's size, and today's spend. Every other
+    paid screen keeps its four items (screens rule 3)."""
+    base = (selection.base_url or "").removeprefix("https://").removeprefix("http://").rstrip("/")
+    price = call_price(root, consent, model)
+    most = ledger.dollars_for(ledger.Usage(1, request_tokens(first), int(first["max_tokens"])), price) if price else None
+    today = screen.money(ledger.today(root).spent)
+    if most is not None:
+        cost = f"at most {screen.ceiling(most)} a call"
+    else:
+        cost = ledger.price_words(wire(root), consent).split(":")[0]
+    return (
+        f"Sends your words and file names to {model} at {base}: up to {draft_module.MAX_CALLS} calls, "
+        f"{cost} (today: {today})."
+    )
+
+
+def _guide_goal(root: Path, talk: Talk, guided: Guided, mark: str) -> str:
+    """Screen G3, and the draft's questions and review after it: `next` once
+    a goal is written, `back` on Escape, `none` on *Not now* where no draft
+    can be made. The description is the yes to the priced call; Enter on an
+    empty line writes the scaffold. Where no test runner is found, the
     closed list chooses one after the description (`_guide_tests`), handed
-    to the draft as a detected one is; Escape there comes back here. The
-    draft's questions and review then have a screen of their own."""
-    title = guide_title(number, total, GOAL_TITLE_WORDS)
+    to the draft as a detected one is; Escape there comes back here."""
     detected = detect_runner(root)
+    code = has_code(root)
     while True:
-        talk.new_screen(GOAL_KEYS)
-        talk.lines(guide_lines(screen.Screen(title, body=(GOAL_PROSE, ""))))
         if detected is not None:
-            tests = f"`{detected.command}` ({detected.source})"
+            tests = f"Tests: {detected.command}, found in {detected.source}"
         elif guided.chosen:
-            tests = f"{runner_words(guided.runner)}, as you chose; asked again after the description"
+            tests = f"Tests: {runner_words(guided.runner)}, as you chose; asked again after the description"
         else:
             tests = NO_TEST_NEXT
         consent, _ = load_trust(root)
@@ -4025,10 +4113,10 @@ def _guide_goal(root: Path, talk: Talk, guided: Guided, number: int, total: int)
         selection = selected(root)
         model = found.model
         ready = model != UNNAMED and has_key()
-        body: list[str | screen.Row] = [screen.Row("Tests", tests), ""]
+        notes: tuple[str, ...] = ()
         if ready:
             try:
-                named, notes = model_item(root, consent, model, measured=False, why=True)
+                _, notes = model_item(root, consent, model, measured=False, why=True)
                 # Priced on the largest first call the choice after the
                 # description can make: never a lower price than it may pay.
                 runners = (detected,) if detected is not None else tuple(init_module.chosen_runner(argv) for argv in init_module.CHOSEN)
@@ -4036,57 +4124,60 @@ def _guide_goal(root: Path, talk: Talk, guided: Guided, number: int, total: int)
             except (ProposerError, SnapshotError) as exc:
                 talk.say(f"samt: {exc}", file=sys.stderr)
                 ready, notes = False, ()
-        if ready:
-            cost = cost_words(
-                wire(root),
-                consent,
-                ledger.today(root),
-                price=call_price(root, consent, model),
-                most=ledger.Usage(1, request_tokens(first), int(first["max_tokens"])),
-                each=True,
-            )
-            shown = draft_module.offer_screen(named, cost, notes, question=False)
-            talk.lines(screen.body_lines(tuple(body)))
-            talk.lines(shown.lines()[1:])
-            talk.say("")
-            talk.say(screen.INDENT + "Type it after the > and press Enter; Enter with nothing typed writes the goal file for you to fill in.")
-        else:
+        if not ready:
             why = no_model(found, selection, root) if model == UNNAMED else missing_key(selection, root=root)
-            talk.lines(screen.body_lines(tuple(body)))
-            talk.lines(screen.body_lines(tuple(f"No draft here: {line.strip()}" if at == 0 else line.strip() for at, line in enumerate(why.splitlines()))))
-            talk.say(screen.INDENT + "Enter writes the goal file for you to fill in.")
+            guide_screen(talk, CHOOSE_KEYS, mark, YOURSELF_QUESTION, why.splitlines()[0].strip(), status=guided.once(tests))
+            try:
+                choice = talk.choose(GUIDE_CHOICE, YOURSELF_ROWS, 0, ("y", "n"))
+            except EOFError as exc:
+                return "next" if _back(exc) else "back"
+            if choice == 1:
+                if talk.page is None:
+                    talk.say(f"{screen.INDENT}{NOT_NOW_SAID}")
+                return "none"
+            guided.said = _write_scaffold(root, talk)
+            return "next"
+        guide_screen(
+            talk,
+            GOAL_KEYS,
+            mark,
+            FINISHED_QUESTION if code else DESCRIBE_QUESTION,
+            price_sentence(root, consent, model, selection, first),
+            status=guided.once(tests),
+        )
+        for note in notes:
+            talk.lines(screen.wrap(note))
+        if notes:
+            talk.say("")
+        talk.example(FINISHED_EXAMPLE if code else DESCRIBE_EXAMPLE)
         try:
-            if ready:
-                description = screen.paragraph(talk.ask, talk.waiting)
-            else:
-                talk.ask("Enter writes it: ")
-                description = ""
+            description = screen.paragraph(talk.ask, talk.waiting)
         except EOFError as exc:
-            return _back(exc)
+            return "next" if _back(exc) else "back"
         if not description:
-            _write_scaffold(root, talk)
-            return True
+            guided.said = _write_scaffold(root, talk)
+            return "next"
         runner = detected
         if detected is None:
-            if not _guide_tests(talk, guide_title(number, total, TESTS_TITLE_WORDS), guided, description):
+            if not _guide_tests(talk, mark, guided, description):
                 continue  # Escape: the description again
             runner = init_module.chosen_runner(guided.runner)
-        talk.new_screen(DRAFT_KEYS)
-        talk.lines(guide_lines(screen.Screen(guide_title(number, total, DRAFTED_TITLE_WORDS))))
-        approved = _guide_draft(root, talk, consent, model, description, runner)
+        approved = _guide_draft(root, talk, consent, model, description, runner, mark)
         if approved:
-            return True
+            return "next"
         # Not written: the screen again, to describe it otherwise or write it yourself.
+        guided.said = NOT_WRITTEN
 
 
-def _guide_tests(talk: Talk, title: str, guided: Guided, description: str) -> bool:
-    """The tests screen, after the description, where no runner is found:
-    what a test command is for, then `init.CHOSEN`'s rows, the one a language
-    named in the description marked (or the one chosen before). False on
-    Escape. The paid call waits for this answer: the description was its
-    yes, and the price said covers every row."""
-    talk.new_screen(RUNNER_KEYS)
-    talk.lines(guide_lines(screen.Screen(title, body=(TESTS_PROSE, "", TESTS_CHOOSE, ""))))
+NOT_WRITTEN = "Not written; the scaffold stays"
+
+
+def _guide_tests(talk: Talk, mark: str, guided: Guided, description: str) -> bool:
+    """Screen G3t, after the description, where no runner is found:
+    `init.CHOSEN`'s rows, the one a language named in the description marked
+    (or the one chosen before). False on Escape. The paid call waits for this
+    answer: the description was its yes, and the price said covers every row."""
+    guide_screen(talk, RUNNER_KEYS, mark, TESTS_QUESTION, TESTS_PLAIN, status=TESTS_STATUS)
     named = named_runner(description)
     default = guided.runner if guided.chosen or named is False else named
     try:
@@ -4097,27 +4188,37 @@ def _guide_tests(talk: Talk, title: str, guided: Guided, description: str) -> bo
     return True
 
 
-def _write_scaffold(root: Path, talk: Talk) -> None:
+def _write_scaffold(root: Path, talk: Talk) -> str:
     """The scaffold's goal half, when there is no goal file yet: what `samt
-    init` writes there. A scaffold already here is left as it is."""
+    init` writes there. A scaffold already here is left as it is. Returns
+    what the next screen's status row says; at a terminal it is said here."""
     path = root / FINAL_RESULT
     if path.exists():
-        return
+        return ""
     text = init_module.goal_text(root.resolve().name or "project", detect_runner(root), datetime.now().date())
     try:
         with open(path, "x", encoding="utf-8", newline="\n") as file:
             file.write(text)
     except OSError as exc:
         talk.say(f"samt: {path} could not be written: {exc}", file=sys.stderr)
-        return
-    talk.say(f"{screen.INDENT}{SCAFFOLD_WRITTEN}")
+        return ""
+    if talk.page is None:
+        talk.say(f"{screen.INDENT}{SCAFFOLD_WRITTEN}")
+    return SCAFFOLD_WRITTEN
 
 
-def _guide_draft(root: Path, talk: Talk, consent: Consent, model: str, description: str, runner: init_module.Runner | None) -> bool:
+DRAFT_SCREEN_KEYS = {"question": DRAFT_KEYS, "review": REVIEW_KEYS, "change": CHANGE_KEYS, "refused": REVIEW_KEYS}
+"""The keys of each of the draft's screens (`draft.run`'s `begin`)."""
+
+
+def _guide_draft(
+    root: Path, talk: Talk, consent: Consent, model: str, description: str, runner: init_module.Runner | None, mark: str = ""
+) -> bool:
     """The draft's session from the guide's description: its questions and
-    its review, each later call priced on its own line before it is sent,
-    every call in the ledger as `kind="draft"`. True once the review's yes
-    wrote the goal."""
+    its review, each a screen of its own (G3q, G3r, G3c, G3d), each later
+    call priced before it is sent -- on the status row in the window, on its
+    own line at a terminal -- every call in the ledger as `kind="draft"`.
+    True once the review's yes wrote the goal."""
     path = root / FINAL_RESULT
     expected = path.read_bytes() if path.exists() else None
     calls = 0
@@ -4126,7 +4227,11 @@ def _guide_draft(root: Path, talk: Talk, consent: Consent, model: str, descripti
         nonlocal calls
         calls += 1
         if calls > 1:
-            talk.tell(session_call(root, consent, model, request, calls, draft_module.MAX_CALLS))
+            line = session_call(root, consent, model, request, calls, draft_module.MAX_CALLS)
+            if talk.status is not None:
+                talk.status(f"Drafting your goal · {line}")
+            else:
+                talk.tell(line)
 
     def record(usage: dict[str, int] | None, cost: float | None, retries: int) -> None:
         if retries:
@@ -4135,6 +4240,9 @@ def _guide_draft(root: Path, talk: Talk, consent: Consent, model: str, descripti
         note = ledger.append(root, entry)
         if note is not None:
             talk.say(screen.warning(note), file=sys.stderr)
+
+    def begin(kind: str, status: str) -> None:
+        talk.new_screen(DRAFT_SCREEN_KEYS.get(kind, DRAFT_KEYS), mark=mark, status=status)
 
     try:
         approved = draft_module.run(
@@ -4147,6 +4255,9 @@ def _guide_draft(root: Path, talk: Talk, consent: Consent, model: str, descripti
             waiting=talk.waiting,
             description=description,
             runner=runner,
+            choose=lambda question, rows, default, letters: talk.choose(question, rows, default, letters),
+            begin=begin if talk.page is not None else None,
+            example=(lambda words: talk.example(words)) if talk.page is not None else None,
         )
     except (ProposerError, SnapshotError) as exc:
         talk.say(f"samt: {exc}", file=sys.stderr)
@@ -4242,27 +4353,33 @@ def _ready_facts(root: Path) -> tuple[setup_module.ReadyFacts, tuple[Any, ...]]:
     return facts, agents
 
 
-def _guide_ready(root: Path, talk: Talk, title: str, guided: Guided, *, home: bool) -> str:
-    """Screen 4: `done` once Enter (or `c`, line by line) did it, `none`
+READY_QUESTION = "Set up this folder like this?"
+READY_ROWS = ("Yes, do all of it", "Choose line by line", "Not now")
+READY_LETTERS = ("y", "c", "n")
+READY_STATUS = "All free: nothing paid runs on its own"
+"""The ready screen (G4): one Enter does it all, the mark on `y`. The mode
+it records (`setup.GUIDE_MODE`) is said on Home's status row once it is set
+up, and on Settings' Setup tab; it is no line here any more."""
+DOING_TITLE = "Setting up this folder"
+
+
+def _guide_ready(root: Path, talk: Talk, mark: str, guided: Guided, *, home: bool) -> str:
+    """Screen G4: `done` once Enter (or `c`, line by line) did it, `none`
     after `n`, which writes nothing, `back` on Escape."""
     facts, _ = _ready_facts(root)
-    while True:
-        talk.new_screen(READY_KEYS)
-        shown = setup_module.ready(facts, title, home=home)
-        talk.lines(guide_lines(replace(shown, question=None)))
-        try:
-            answer = talk.ask(shown.question or "").strip().lower()
-        except EOFError as exc:
-            _back(exc)
-            return "back"
-        if answer in ("", "y", "yes", "c"):
-            break
-        if answer in ("n", "no"):
-            if not home:
-                talk.say(f"{screen.INDENT}{NOT_NOW_SAID}")
-            return "none"
-        talk.say(f"{screen.INDENT}Enter, c or n")
-    done = _guide_do(root, talk, facts, line_by_line=answer == "c")
+    guide_screen(talk, READY_KEYS, mark, READY_QUESTION, status=guided.once(READY_STATUS))
+    talk.lines(screen.body_lines(tuple(screen.Row(name, words) for name, words in setup_module.ready_lines(facts))))
+    talk.say("")
+    try:
+        answer = READY_LETTERS[talk.choose(GUIDE_CHOICE, READY_ROWS, 0, READY_LETTERS)]
+    except EOFError as exc:
+        _back(exc)
+        return "back"
+    if answer == "n":
+        if not home:
+            talk.say(f"{screen.INDENT}{NOT_NOW_SAID}")
+        return "none"
+    done = _guide_do(root, talk, facts, line_by_line=answer == "c", mark=mark)
     if done and not home:
         talk.lines(screen.Section("Next", next_rows(root)).lines())
     return "done"
@@ -4288,17 +4405,61 @@ def _guide_consent(root: Path) -> Consent:
     return Consent(mode=setup_module.GUIDE_MODE, run_tests=True, hooks=True, destination=destination_, key_digest=bound)
 
 
+class Doing:
+    """Screen G4b: the ready screen's lines as they are done, each ticked
+    (✓) or `failed` and why, the rest going on. In the window the screen is
+    drawn again at each line, the lines not done yet beneath, the one being
+    done saying what it does; at a terminal each line is said as it ends."""
+
+    def __init__(self, talk: Talk, mark: str, lines: Sequence[tuple[str, str]]) -> None:
+        self.talk, self.mark = talk, mark
+        self.ahead = [name for name, _ in lines]
+        self.words = dict(lines)
+        self.done: list[tuple[str, str, bool]] = []
+        if talk.page is None:
+            talk.say("")
+            talk.say(DOING_TITLE)
+        self._draw()
+
+    def _draw(self) -> None:
+        if self.talk.page is None:
+            return
+        doing = self.ahead[0] if self.ahead else None
+        count = len(self.done) + len(self.ahead)
+        status = f"Setting up · {len(self.done) + 1} of {count}: {doing}" if doing else ""
+        guide_screen(self.talk, DOING_KEYS, self.mark, DOING_TITLE, status=status)
+        rows = [screen.Row(f"{'✓' if ok else 'failed'} {name}".ljust(13), words) for name, words, ok in self.done]
+        rows += [screen.Row(f"  {name}".ljust(13), self.words.get(name, "") if name == doing else "") for name in self.ahead]
+        self.talk.lines(screen.body_lines(tuple(rows)))
+
+    def tick(self, name: str, words: str, *, ok: bool = True) -> None:
+        if name in self.ahead:
+            self.ahead.remove(name)
+        self.done.append((name, words, ok))
+        if self.talk.page is None:
+            self.talk.lines(screen.body_lines((screen.Row(f"{'✓' if ok else 'failed'} {name}".ljust(13), words),)))
+        else:
+            self._draw()
+
+    def skip(self, name: str) -> None:
+        """A line not wanted (`c`, line by line): it leaves the list."""
+        if name in self.ahead:
+            self.ahead.remove(name)
+            self._draw()
+
+
 def _ticked(talk: Talk, name: str, words: str, *, ok: bool = True) -> None:
-    """One line of screen 4 as it finished (✓) or failed, without stopping the rest."""
+    """One line of a list as it finished (✓) or failed, without stopping the rest."""
     mark = "✓" if ok else "failed"
     talk.lines(screen.body_lines((screen.Row(f"{mark} {name}".ljust(13), words),)))
 
 
-def _guide_do(root: Path, talk: Talk, facts: setup_module.ReadyFacts, *, line_by_line: bool) -> bool:
-    """Screen 4's lines, in their order, each ticked as it finishes or said
-    as it fails without stopping the rest; with `line_by_line` (`c`) each is
-    asked first, today's question where there is one, this screen's answer
-    its default. True when the setup was recorded."""
+def _guide_do(root: Path, talk: Talk, facts: setup_module.ReadyFacts, *, line_by_line: bool, mark: str = "") -> bool:
+    """Screen G4b: the ready screen's lines, in their order, each ticked as
+    it finishes or said as it fails without stopping the rest; with
+    `line_by_line` (`c`) each is asked first, today's question where there
+    is one, this screen's answer its default. True when the setup was
+    recorded."""
 
     def wanted(question: str) -> bool:
         if not line_by_line:
@@ -4308,28 +4469,38 @@ def _guide_do(root: Path, talk: Talk, facts: setup_module.ReadyFacts, *, line_by
         except SetupError:
             return False
 
-    talk.say("")
-    if facts.git and wanted("Start a repository here (git init)?"):
-        problem = git_init(root)
-        _ticked(talk, "git", problem or "a repository started here", ok=problem is None)
-    if facts.gitignore and wanted("Create .gitignore?"):
-        try:
-            with open(root / ".gitignore", "x", encoding="utf-8", newline="\n") as file:
-                file.write("".join(f"{name}\n" for name in facts.gitignore))
-            _ticked(talk, ".gitignore", " ".join(facts.gitignore))
-        except OSError as exc:
-            _ticked(talk, ".gitignore", f"not created: {exc.strerror or exc}", ok=False)
+    doing = Doing(talk, mark, setup_module.ready_lines(facts))
+    if facts.git:
+        if wanted("Start a repository here (git init)?"):
+            problem = git_init(root)
+            doing.tick("git", problem or "started", ok=problem is None)
+        else:
+            doing.skip("git")
+    if facts.gitignore:
+        if wanted("Create .gitignore?"):
+            try:
+                with open(root / ".gitignore", "x", encoding="utf-8", newline="\n") as file:
+                    file.write("".join(f"{name}\n" for name in facts.gitignore))
+                doing.tick(".gitignore", "created")
+            except OSError as exc:
+                doing.tick(".gitignore", f"not created: {exc.strerror or exc}", ok=False)
+        else:
+            doing.skip(".gitignore")
     if facts.note is not None:
         note = next(note for note in notes_module.plan(root) if note.name == facts.note)
         if not line_by_line or notes_module.offer(talk.ask, note):
             try:
-                _ticked(talk, facts.note, notes_module.install(root, facts.note).removeprefix(f"{facts.note}: ").removeprefix(f"{facts.note} "))
+                notes_module.install(root, facts.note)
+                doing.tick(facts.note, "note added")
             except notes_module.NotesError as exc:
-                _ticked(talk, facts.note, str(exc), ok=False)
+                doing.tick(facts.note, str(exc), ok=False)
+        else:
+            doing.skip(facts.note)
     elif facts.note_asked:
         rows, said = _agent_notes(root, notes_module.plan(root), write=True, talk=talk)
+        doing.skip("note")
         for row in rows:
-            _ticked(talk, row.label, row.text)
+            doing.tick(row.label, row.text)
     consent = _guide_consent(root)
     recorded = False
     try:
@@ -4345,33 +4516,37 @@ def _guide_do(root: Path, talk: Talk, facts: setup_module.ReadyFacts, *, line_by
             )
         applied = apply_setup(root, consent)
         recorded = True
-        _ticked(talk, "mode", consent.mode)
-        _ticked(talk, "tests", "they run on each check" if consent.run_tests else "they do not run")
-        hooks_words = ", ".join(applied.written) if applied.written else "none installed"
-        _ticked(talk, "hooks", hooks_words + (f" ({applied.git})" if applied.git else ""))
+        doing.tick("hooks", "installed" if applied.written else "none installed")
+        doing.tick("tests", "on" if consent.run_tests else "off")
     except SetupError as exc:
-        _ticked(talk, "setup", str(exc), ok=False)
+        doing.tick("hooks", str(exc), ok=False)
+        doing.skip("tests")
     if wanted(f"Write {PROJECT_STATE}?"):
         try:
             planned = plan_sync(root)
             write_sync(planned)
-            _ticked(talk, "state", f"{PROJECT_STATE}, up to date")
+            doing.tick("state", f"{PROJECT_STATE} written")
         except (SyncError, SnapshotError) as exc:
-            _ticked(talk, "state", str(exc), ok=False)
+            doing.tick("state", str(exc), ok=False)
+    else:
+        doing.skip("state")
     if wanted("Take the snapshot samt compares later changes with?"):
         try:
             taken = baseline.take(root, take(root), commit=history.head(root))
             count = len(taken.baseline.files)
-            _ticked(talk, "snapshot", f"{screen.plural(count, 'file')}, {baseline.size_words(taken.bytes)}, kept outside this folder")
+            doing.tick("snapshot", f"{screen.plural(count, 'file')}, {baseline.size_words(taken.bytes)}, kept outside this folder")
         except (baseline.BaselineError, SnapshotError) as exc:
-            _ticked(talk, "snapshot", str(exc), ok=False)
+            doing.tick("snapshot", str(exc), ok=False)
+    else:
+        doing.skip("snapshot")
     return recorded
 
 
-def home_next(root: Path) -> tuple[str | None, str]:
+def home_next(root: Path) -> tuple[str | None, str, str]:
     """For Home's *Next*, through `cli` as the window reads every store: the
     command that starts the one coding agent found here (None for none or
-    several), and which of samt's hooks are installed, in the user's words.
+    several), which of samt's hooks are installed, in the user's words, and
+    that agent's name as spelled (`Claude Code`), empty with none.
     Free and never raises: a lookup over files."""
     try:
         agents = detect_agents(root, agents_home(), os.environ)
@@ -4381,10 +4556,11 @@ def home_next(root: Path) -> tuple[str | None, str]:
         ).read_text(encoding="utf-8", errors="replace")
         stop = stop_hook_installed(root)
     except Exception:
-        return None, ""
+        return None, "", ""
     titles = " and ".join(agent.title for agent in agents) or "a coding agent"
     parts = [words for words, there in (("a check before each commit", pre_commit), (f"one when {titles} stops", stop)) if there]
-    return agent, ("installed: " + ", and ".join(parts)) if parts else "none installed"
+    title = agents[0].title if len(agents) == 1 else ""
+    return agent, ("installed: " + ", and ".join(parts)) if parts else "none installed", title
 
 
 def next_rows(root: Path) -> tuple[str | screen.Row, ...]:
@@ -4392,20 +4568,20 @@ def next_rows(root: Path) -> tuple[str | screen.Row, ...]:
     `samt init --write`, and Home's after the guide: start the coding agent,
     send it the first message (`notes.FIRST_MESSAGE`), check."""
     agents = detect_agents(root, agents_home(), os.environ)
-    start = f"Start your coding agent here: {agents[0].name}" if len(agents) == 1 else "Start your coding agent here"
-    check = "no model call: your goal is checked by code end to end"
+    start = f"Start {agents[0].title} here: {agents[0].name}" if len(agents) == 1 else "Start your coding agent here"
+    check = "no model call"
     try:
         inputs = load(root)
         if needs_a_model(root, inputs, run_tests=True, listed=[entry.path for entry in take(root).files], truncated=False):
-            check = "one model call, priced before it is made"
+            check = "1 model call, priced first"
     except Exception:
         check = "priced before any model call"
+    # Three lines (the plan, screen G5; init.md's closing *Next*).
     return (
-        screen.Row("1.", start),
-        screen.Row("2.", "Send it this first message:"),
+        screen.Row("1", start),
+        screen.Row("2", "Send it this first message:"),
         screen.Row("", f"    {notes_module.FIRST_MESSAGE}"),
-        screen.Row("", "samt checks every Done line it writes, on commit and whenever you run samt."),
-        screen.Row("3.", f"samt check   where the project stands ({check})"),
+        screen.Row("3", f"Run samt check to see where it stands ({check})"),
     )
 
 

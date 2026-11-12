@@ -1378,6 +1378,9 @@ class Facts:
     hooks: str = ""
     """Which of samt's hooks are installed here, in the user's words."""
 
+    agent_title: str = ""
+    """That one coding agent's name as spelled (`Claude Code`), for Home's *Next*."""
+
     guided: bool = False
     """The guide set this folder up in this window."""
 
@@ -1458,11 +1461,12 @@ SETUP_FIRST_WORDS = "choose where model calls go and store the key (free)"
 SET_UP_FOLDER_WORDS = "Set up this folder: your key, your goal, and one screen of what samt will do"
 """Home's first row in a folder not set up, after *Not now* on the guide's
 welcome: Enter opens the guide again."""
-SET_UP_DONE = "This folder is set up."
+SET_UP_DONE = "This folder is set up. Next:"
 NEXT_TITLE = "Next"
 START_AGENT = "Start your coding agent here"
-SEND_FIRST = "Send it this first message (ctrl+c copies it):"
-CHECKS_EVERY = "samt checks every Done line it writes, on save and on commit."
+SEND_FIRST = "Send it this first message:"
+"""Home's *Next* once the guide set the folder up (the plan,
+screen G5): three lines; `ctrl+c` copying the message is the keys row's."""
 DRAFT_WORDS = "describe what you are building; samt drafts the goal (paid; shows what it sends and costs, then asks)"
 NEEDS_KEY = "needs a key: choose where model calls go first"
 UNCHANGED = "free; nothing that exists is changed"
@@ -2082,21 +2086,22 @@ def needs_you(facts: Facts) -> list[tuple[str, list[Todo]]]:
 
 
 def next_words(facts: Facts) -> list[str]:
-    """Home's *Next* once the guide set the folder up: start the coding agent,
-    send it the first message (`notes.FIRST_MESSAGE`, which `ctrl+c` copies),
-    check. The message is one line, wrapped only on screen."""
+    """Home's *Next* once the guide set the folder up (screen G5): start the
+    coding agent, send it the first message (`notes.FIRST_MESSAGE`, which
+    `ctrl+c` copies), check. The message is one line, wrapped only on screen."""
     from samt.notes import FIRST_MESSAGE
 
-    start = f"{START_AGENT}:  {facts.agent}" if facts.agent else START_AGENT
+    if facts.agent:
+        start = f"Start {facts.agent_title} here: {facts.agent}" if facts.agent_title else f"{START_AGENT}: {facts.agent}"
+    else:
+        start = START_AGENT
     return [
         SET_UP_DONE,
         "",
-        NEXT_TITLE,
-        f"  1. {start}",
-        f"  2. {SEND_FIRST}",
+        f"  1  {start}",
+        f"  2  {SEND_FIRST}",
         f"       {FIRST_MESSAGE}",
-        f"     {CHECKS_EVERY}",
-        f"  3. shift+c checks where the project stands ({facts.price})",
+        f"  3  Press shift+c to see where it stands ({facts.price})",
         "",
     ]
 
@@ -2106,8 +2111,10 @@ def home(facts: Facts) -> tuple[list[str], list[tuple[str, tuple[str, ...]]], li
     set it up), the status rows, and the rows beneath -- Start here, then
     "Needs you" with its groups."""
     if facts.fresh:
-        status: list[tuple[str, tuple[str, ...]]] = [("Goal", (goal_words(facts.inputs, principles=True) + ", none met yet",))] if facts.inputs else []
-        status += [("Mode", (facts.mode,)), ("Hooks", (facts.hooks or "none installed",))]
+        # No rows under *Next* (screen G5): the goal is the Phases pane's, the
+        # mode and the hooks Settings', and the status line says them once,
+        # until the first check (`watch.set_up_words`).
+        status: list[tuple[str, tuple[str, ...]]] = []
         items: list[HomeItem] = []
         started = start_here(facts)
         if started:

@@ -16,10 +16,14 @@ the plan, item 1). `samt setup` at a terminal with
 no flag, on a folder whose entry has no confirmed setup, runs the guide
 from its key screen on (`cli.first_run_body`), and so do plain `samt` and
 `samt init --write`. In place of the questions below, the guide's last
-screen says what one Enter records (`setup.ready`): Balanced, the tests
-run -- `RUNS YOUR TESTS`, with the command count, an example, where it
-runs and that it runs the project's code -- the hooks, the default
-timeout, and where automatic work goes: the measured default on the
+screen says what one Enter does (`setup.ready_lines`), one line each:
+the tests run -- `RUNS YOUR TESTS`, with the goal's command count -- and
+the hooks; it records Balanced with them, the default timeout, and
+where automatic work goes. Since 2026-11-12 (the plan,
+item 2) it has no mode line: the mode is said on its status row (`All
+free: nothing paid runs on its own`), on Home's status line once the
+folder is set up, until the first check, and on Settings' Setup tab,
+and recorded as before (`setup.GUIDE_MODE`). Where automatic work goes: the measured default on the
 provider the key is for, said and not asked, the key in use bound to it.
 `c` asks the questions below line by line, each with that screen's answer
 as its default; `n` records nothing. The probe is not offered on this

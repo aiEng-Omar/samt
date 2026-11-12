@@ -137,7 +137,18 @@ old screen stands; the ratchets below make sure it gets no worse.
    the draft's and `samt seal`'s later calls are said (decided 2026-10-24,
    in place of the plan's shorter mockup line, rule 7); its second question,
    `Write the first?`, is gone (decided 2026-10-21, question 4).
+   One screen says them otherwise, on purpose (decided 2026-11-12,
+   the plan, item 2, question 1): the guide's description
+   screen, one question and at most one plain line, says rule 5's facts as
+   that one line, a sentence of up to two rows at 80 columns
+   (`cli.price_sentence`): what is sent, the model and the base URL it
+   goes to, how many calls at most, the most a call can cost at the
+   largest first call's size where a price is known (else which source
+   prices it), and today's spend. Every other paid screen keeps the four
+   items, the draft's typed `--draft` opening and Home's draft row among
+   them.
    *Test:* `test_a_screen_is_a_title_four_items_and_the_question_last`;
+   `test_the_description_screens_one_line_is_rule_5s_price_and_the_review_writes_the_goal`;
    per command as converted (`test_setups_probe_is_the_four_items_before_its_question`,
    `test_samt_dot_is_the_four_items_before_its_call`,
    `test_the_draft_and_seal_screens_are_the_four_items`,
@@ -311,9 +322,11 @@ old screen stands; the ratchets below make sure it gets no worse.
    question goes through, `setup.read_line` at a terminal and
    `watch.Bridge.ask` in the window; the window's quit question says it on
    the status line and stays. Enter alone and end of input keep their
-   meaning. The draft's review also takes words (`screen.WORDS_TOO`): there
-   only a one-word answer in another script is asked again, and a change of
-   several words in any language is a change.
+   meaning. A yes-or-no that also takes words (`screen.WORDS_TOO`) asks
+   again only a one-word answer in another script, and a change of several
+   words in any language is a change. The draft's review was the one such
+   question until 2026-11-12; it is a choice of three since
+   (docs/boundaries/draft.md), its change typed on a screen of its own.
    *Test:* `test_a_y_or_n_typed_on_another_layout_is_said_and_asked_again_and_never_a_yes`.
 
    In the window (decided 2026-11-12, the plan, item 1),
