@@ -4371,7 +4371,7 @@ async def test_quitting_while_a_question_waits_asks_first_and_ends_it_at_that_qu
         await reached(app, pilot, lambda: not app.session.quitting)
         app.action_quit()
         await reached(app, pilot, lambda: isinstance(app.focused, samt.watch.QuitField))
-        await pilot.press("y", "enter")
+        await pilot.press("y")  # a choice: `y` alone quits
         await pilot.pause()
     # The window is gone; the body read end of input at its question.
     assert ended.wait(5) and answers == [EOFError]
@@ -5543,7 +5543,7 @@ async def test_closing_the_window_while_the_description_is_typed_sends_nothing(t
         await pilot.press("h", "a", "l", "f")
         await pilot.press("ctrl+q")
         await reached(app, pilot, lambda: isinstance(app.focused, samt.watch.QuitField))
-        await pilot.press("y", "enter")
+        await pilot.press("y")  # a choice: `y` alone quits
     assert first_minute.calls == [] and ledger.read(root)[0] == []
 
 
@@ -8359,7 +8359,12 @@ async def test_the_last_line_said_is_right_above_each_question_at_80_by_24(plant
             assert rows[at - 1].split()[:2] == last.split(), "\n".join(rows)  # a scrollbar may share the row
             gate.set()
             await pilot.pause(0.35)
-            await pilot.press("y", "enter")
+            # `y` alone answers a choice (the plan, item 1).
+            # An Enter pressed after it was a key for the next question: once
+            # pilot's wait for idle after the `y` outlasted `QUESTION_SETTLE`
+            # (WSL, 2026-11-12), it answered the second question `n` before
+            # the loop reached it.
+            await pilot.press("y")
         await settle(app, pilot, lambda: app.session.busy is None)
     assert answers == ["y", "y"] and calls == []
 
