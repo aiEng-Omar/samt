@@ -65,6 +65,7 @@ class Scripted:
         self.marks: list[str] = []
         self.statuses: list[str] = []
         self.examples: list[tuple[str, str]] = []
+        self.flashed: list[str] = []
 
     def say(self, *objects: object, sep: str | None = " ", end: str | None = "\n", file=None, flush: bool = False) -> None:
         text = (" " if sep is None else sep).join(str(each) for each in objects) + ("\n" if end is None else end)
@@ -105,6 +106,7 @@ class Scripted:
             mark=self.marks.append if self.window else None,
             status=self.statuses.append if self.window else None,
             field=(lambda words, value: self.examples.append((words, value))) if self.window else None,
+            note=self.flashed.append if self.window else None,
         )
 
     def screens(self) -> list[list[str]]:
@@ -244,7 +246,8 @@ def test_a_key_typed_is_stored_the_next_screen_opens_at_once_and_its_status_says
     scripted = run(tmp_path, ["", "sk-or-typed-in-the-guide", "n"], window=True, home=True)
     assert keystore.held().get(KEY_ENV) is not None
     assert scripted.screen_of(samt.cli.READY_QUESTION)
-    stored = next(status for status in scripted.statuses if status.startswith("Key stored in "))
+    # Said for a moment on the next screen's status row (`Talk.flash`).
+    stored = next(said for said in scripted.flashed if said.startswith("Key stored in "))
     assert " · model " in stored and stored.endswith("the measured default")
     assert "Which model" not in "\n".join(scripted.lines)
 
@@ -258,7 +261,7 @@ def test_an_empty_description_writes_the_scaffold_and_the_next_status_says_so(tm
     assert samt.cli.TESTS_QUESTION not in "\n".join(scripted.lines)
     assert (tmp_path / FINAL_RESULT).is_file()
     assert sorted(path.name for path in tmp_path.iterdir()) == [FINAL_RESULT]
-    assert samt.cli.SCAFFOLD_WRITTEN in scripted.statuses
+    assert samt.cli.SCAFFOLD_WRITTEN in scripted.flashed
 
 
 def test_the_closed_list_is_valid_evidence_and_a_chosen_runner_makes_the_same_request_as_a_detected_one(tmp_path: Path, monkeypatch):
@@ -274,28 +277,39 @@ def test_the_closed_list_is_valid_evidence_and_a_chosen_runner_makes_the_same_re
     assert draft.RUNNER.split("{")[0] in detected["system"]
 
 
-def test_the_description_screens_one_line_is_rule_5s_price_and_the_review_writes_the_goal(tmp_path: Path, monkeypatch, keyed, no_git):
+def test_the_description_screens_status_is_rule_5s_price_and_the_review_writes_the_goal(tmp_path: Path, monkeypatch, keyed, no_git):
+    """The walkthrough of 2026-11-13: the description screen is the question
+    and the field only -- no plain line, no example in the field -- and rule
+    5's facts are its status row: the most a call costs, the model and the
+    host, today's spend; the count of calls is said as Enter starts the draft."""
     from test_draft import drafted
 
     use_client(monkeypatch, ScriptedClient(drafted()))
-    # Set up; the description; uv run pytest; the review's y; n at the last screen.
+    # Set up; the description; Python; the review's y; n at the last screen.
     scripted = run(tmp_path, ["", "a todo app", "", "y", "n"], window=True, home=True)
     assert "Drafted by" in (tmp_path / FINAL_RESULT).read_text(encoding="utf-8")
     goal = scripted.screen_of(samt.cli.DESCRIBE_QUESTION)
-    _one_question(goal)
-    price = flat(goal[2:4])
-    assert price.startswith("Sends your words and file names to openai/gpt-6-luna at openrouter.ai/api/v1: ")
-    assert "up to 8 calls" in price and price.endswith("(today: $0.00).")
-    # One sentence in place of the four items, on this screen alone (screens rule 3).
+    _one_question(goal, plain=False)
+    assert [line for line in goal if line.strip()] == [samt.cli.DESCRIBE_QUESTION, "> "]
+    price = next(status for status in scripted.statuses if " at openrouter.ai · today " in status)
+    assert price == "Priced by the provider · openai/gpt-6-luna at openrouter.ai · today $0.00"
+    # In place of the four items, on this screen alone (screens rule 3).
     assert not any(line.lstrip().startswith(f"{label}:") for line in goal for label in screen.LABELS)
-    assert (samt.cli.DESCRIBE_EXAMPLE, "") in scripted.examples
+    assert scripted.examples == [] or all(words == "" for words, _ in scripted.examples)
+
+
+def test_the_price_status_says_at_most_in_whole_cents_rounded_up():
+    assert samt.cli.at_most_words(0.0004) == "at most 1 cent"
+    assert samt.cli.at_most_words(0.01) == "at most 1 cent"
+    assert samt.cli.at_most_words(0.0101) == "at most 2 cents"
+    assert samt.cli.at_most_words(1.234) == "at most $1.24"
 
 
 def test_a_folder_with_code_is_asked_what_it_should_do_when_it_is_finished(tmp_path: Path, keyed, no_git):
     (tmp_path / "app.py").write_text("def main():\n    pass\n", encoding="utf-8")
     scripted = run(tmp_path, ["", "", "n"], window=True, home=True)
     assert scripted.screen_of(samt.cli.FINISHED_QUESTION)
-    assert (samt.cli.FINISHED_EXAMPLE, "") in scripted.examples
+    assert all(words == "" for words, _ in scripted.examples)
 
 
 def test_with_no_model_the_description_screen_offers_to_write_the_goal_yourself(tmp_path: Path, unkeyed, no_git, monkeypatch):
@@ -505,7 +519,9 @@ def test_the_terminal_guide_prints_the_window_s_screens_in_the_same_order(tmp_pa
     at = [said.index(title) for title in titles if title in said]
     assert len(at) == len(titles) and at == sorted(at), titles
     # The terminal says the step mark and the status where the window has a header and a row.
-    assert "step 1 of 2" in said and f"  {samt.cli.NO_TEST_NEXT}" in said
+    assert "step 1 of 2" in said and any(line.startswith("  Priced by the provider · openai/gpt-6-luna") for line in said)
+    # Each of the draft's calls has its line at a terminal, the first's too.
+    assert any(line.startswith("samt: calling openai/gpt-6-luna: call 1 of at most") for line in said)
 
 
 def test_setup_on_a_folder_not_set_up_starts_at_the_key_screen(tmp_path: Path, unkeyed, no_git, monkeypatch):
@@ -593,7 +609,7 @@ async def test_the_window_walks_a_new_folder_from_the_welcome_to_home(tmp_path: 
     monkeypatch.setattr(samt.cli, "write_sync", slow_write)
 
     def guide_status() -> str:
-        return str(app.query_one("#guide-status", samt.watch.Static).content)
+        return str(app.query_one("#status", samt.watch.Static).content)
 
     async with app.run_test(size=size) as pilot:
         await reached(app, pilot, asking(samt.cli.WELCOME_TITLE))
@@ -627,7 +643,10 @@ async def test_the_window_walks_a_new_folder_from_the_welcome_to_home(tmp_path: 
         # No screen waits after the key: the description, its status saying where it went.
         await reached(app, pilot, asking(samt.cli.DESCRIBE_QUESTION))
         assert guide_status().startswith("Key stored in ") and "model openai/gpt-6-luna" in guide_status()
-        assert app.focused.placeholder == samt.cli.DESCRIBE_EXAMPLE
+        # No example in the field, only its cursor (the walkthrough of 2026-11-13).
+        assert app.focused.placeholder == ""
+        # Said for a moment: after `SAID_SECONDS`, or at a key, the price.
+        await reached(app, pilot, lambda: guide_status() == "Priced by the provider · openai/gpt-6-luna at openrouter.ai · today $0.00", timeout=10)
         assert samt.watch.header_right(app.session) == ["step 2 of 3"]
         await _shot(app, "3-describe", size)
         app.focused.value = "a todo app"
@@ -664,7 +683,8 @@ async def test_the_window_walks_a_new_folder_from_the_welcome_to_home(tmp_path: 
         assert lines[:3] == [samt.views.SET_UP_DONE, "", "  1  Start Claude Code here: claude"]
         assert notes.FIRST_MESSAGE in " ".join(lines)
         assert "Goal" not in lines and not any(line.startswith("Mode") for line in lines)
-        assert "Set up: balanced, your tests run, hooks installed" in samt.watch.status(app.session)[0]
+        # What setup changed is said first, for a moment; then what the guide set up.
+        await reached(app, pilot, lambda: "Set up: balanced, your tests run, hooks installed" in samt.watch.status(app.session)[0], timeout=10)
         hints = str(app.query_one("#hints", samt.watch.Static).content)
         assert "ctrl+c copy the message" in hints and "ctrl+q quit" in hints
         copied: list[str] = []
@@ -758,7 +778,7 @@ async def test_the_window_asks_the_models_question_offers_a_refused_draft_and_wr
         return holds
 
     def guide_status() -> str:
-        return str(app.query_one("#guide-status", samt.watch.Static).content)
+        return str(app.query_one("#status", samt.watch.Static).content)
 
     size = (80, 24)
     async with app.run_test(size=size) as pilot:
@@ -766,7 +786,7 @@ async def test_the_window_asks_the_models_question_offers_a_refused_draft_and_wr
         await _enter(pilot)
         # A folder with code: what it should do when it is finished.
         await reached(app, pilot, asking(samt.cli.FINISHED_QUESTION))
-        assert app.focused.placeholder == samt.cli.FINISHED_EXAMPLE
+        assert app.focused.placeholder == ""
         await _shot(app, "3-describe-code", size)
         app.focused.value = "an expense tracker"
         await _enter(pilot)

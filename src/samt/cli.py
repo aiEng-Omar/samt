@@ -2500,6 +2500,11 @@ class Talk:
     """The window's: the next question's field, its placeholder (an example,
     gone at the first key) and the value it holds to edit. None at a
     terminal, where `example` says the example on its own line."""
+    note: Callable[[str], None] | None = None
+    """The window's: something just said about the screen before (a key
+    stored, the scaffold written), on the status row until the next key or a
+    few seconds (`watch.SAID_SECONDS`). None at a terminal, where it was a
+    line of its own when it happened."""
 
     def choose(
         self, question: str, rows: Sequence[str], default: int = 0, letters: Sequence[str] = (), *, shown: str | None = None
@@ -2547,6 +2552,12 @@ class Talk:
             self.mark(mark)
         if self.status is not None:
             self.status(status)
+
+    def flash(self, words: str) -> None:
+        """`words` on the window's status row for a moment (`note`); nothing
+        at a terminal, where the line was said when it happened."""
+        if words and self.note is not None:
+            self.note(words)
 
     def example(self, words: str, *, value: str = "") -> None:
         """The next field's example and the value it holds: the window's
@@ -3785,11 +3796,11 @@ def store_words() -> str:
 
 
 DESCRIBE_QUESTION = "What are you building?"
-DESCRIBE_EXAMPLE = "a command-line expense tracker that never goes online"
 FINISHED_QUESTION = "What should this project do when it is finished?"
-FINISHED_EXAMPLE = "what it does now, and what is still to build"
-"""The description's screen (G3); on a folder with code, the second pair
-(the plan, item 6: words only, nothing sent changes)."""
+"""The description's screen (G3); on a folder with code, the second
+(the plan, item 6: words only, nothing sent changes). The
+question and the field, nothing else: no example in the field, only its
+cursor, and the price on the status row (the walkthrough of 2026-11-13)."""
 YOURSELF_QUESTION = "Write the goal yourself?"
 YOURSELF_ROWS = (f"Write {FINAL_RESULT} for me to fill in", "Not now")
 """The description's screen where no draft can be made: no model resolves,
@@ -3857,18 +3868,19 @@ def has_code(root: Path) -> bool:
 @dataclass
 class Guided:
     """What the guide carries from one screen to the next: the test command
-    chosen where none was found, and what the next screen's status row says
-    once, about the one before it (a key stored, the scaffold written)."""
+    chosen where none was found, and what was said of the screen before (a
+    key stored, the scaffold written), flashed once on the next screen's
+    status row (`Talk.flash`)."""
 
     runner: tuple[str, ...] | None = init_module.CHOSEN[0]
     chosen: bool = False
     said: str = ""
 
-    def once(self, words: str) -> str:
-        """The status row of the screen beginning now: what was said of the
-        screen before it, else `words`; said once."""
+    def told(self, talk: "Talk") -> None:
+        """What was said of the screen before, on the status row for a
+        moment: the screen's own status row follows it."""
         said, self.said = self.said, ""
-        return said or words
+        talk.flash(said)
 
 
 def first_run_body(root: Path, talk: Talk, *, start: str = "welcome", home: bool = False) -> None:
@@ -4072,24 +4084,35 @@ def _other_provider(talk: Talk, mark: str, current: providers.Provider) -> provi
     return rows[at].provider
 
 
-def price_sentence(root: Path, consent: Consent, model: str, selection: Selection, first: Mapping[str, Any]) -> str:
-    """The description screen's one plain line (screen G3, approved
-    2026-11-12): rule 5's facts as one sentence -- what is sent, the model
-    and the base URL it goes to, how many calls at most, what one costs at
-    most at the largest first call's size, and today's spend. Every other
-    paid screen keeps its four items (screens rule 3)."""
-    base = (selection.base_url or "").removeprefix("https://").removeprefix("http://").rstrip("/")
+def at_most_words(usd: float) -> str:
+    """The most a call can cost, in whole cents rounded up -- `at most 1
+    cent`, never a lower figure (`screen.ceiling`'s rounding) -- or in
+    dollars from a dollar up."""
+    cents = max(1, -(-int(round(usd * 100_000)) // 1_000)) if usd > 0 else 0
+    if cents >= 100:
+        return f"at most {screen.ceiling(usd)}"
+    return f"at most {cents} cent{'' if cents == 1 else 's'}"
+
+
+def price_status(root: Path, consent: Consent, model: str, selection: Selection, first: Mapping[str, Any]) -> str:
+    """The description screen's status row (decided 2026-11-13, the
+    walkthrough: the screen is the question and the field only): rule 5's
+    facts in one short line -- the most a call can cost at the largest
+    first call's size where a price is known (else which source prices it),
+    the model and the host its base URL names, today's spend. How many calls
+    the status row says as Enter starts the draft (`Drafting your goal ·
+    call 1 of up to 4`), before the first is sent; the full base URL is
+    Settings', Setup tab. Every other paid screen keeps its four items
+    (screens rule 3)."""
+    from urllib.parse import urlsplit
+
+    base = selection.base_url or ""
+    host = urlsplit(base).netloc or base.removeprefix("https://").removeprefix("http://").rstrip("/")
     price = call_price(root, consent, model)
     most = ledger.dollars_for(ledger.Usage(1, request_tokens(first), int(first["max_tokens"])), price) if price else None
     today = screen.money(ledger.today(root).spent)
-    if most is not None:
-        cost = f"at most {screen.ceiling(most)} a call"
-    else:
-        cost = ledger.price_words(wire(root), consent).split(":")[0]
-    return (
-        f"Sends your words and file names to {model} at {base}: up to {draft_module.MAX_CALLS} calls, "
-        f"{cost} (today: {today})."
-    )
+    cost = f"{at_most_words(most)} a call" if most is not None else ledger.price_words(wire(root), consent).split(":")[0]
+    return f"{cost[:1].upper()}{cost[1:]} · {model} at {host} · today {today}"
 
 
 def _guide_goal(root: Path, talk: Talk, guided: Guided, mark: str) -> str:
@@ -4126,7 +4149,8 @@ def _guide_goal(root: Path, talk: Talk, guided: Guided, mark: str) -> str:
                 ready, notes = False, ()
         if not ready:
             why = no_model(found, selection, root) if model == UNNAMED else missing_key(selection, root=root)
-            guide_screen(talk, CHOOSE_KEYS, mark, YOURSELF_QUESTION, why.splitlines()[0].strip(), status=guided.once(tests))
+            guide_screen(talk, CHOOSE_KEYS, mark, YOURSELF_QUESTION, why.splitlines()[0].strip(), status=tests)
+            guided.told(talk)
             try:
                 choice = talk.choose(GUIDE_CHOICE, YOURSELF_ROWS, 0, ("y", "n"))
             except EOFError as exc:
@@ -4142,14 +4166,13 @@ def _guide_goal(root: Path, talk: Talk, guided: Guided, mark: str) -> str:
             GOAL_KEYS,
             mark,
             FINISHED_QUESTION if code else DESCRIBE_QUESTION,
-            price_sentence(root, consent, model, selection, first),
-            status=guided.once(tests),
+            status=price_status(root, consent, model, selection, first),
         )
+        guided.told(talk)
         for note in notes:
             talk.lines(screen.wrap(note))
         if notes:
             talk.say("")
-        talk.example(FINISHED_EXAMPLE if code else DESCRIBE_EXAMPLE)
         try:
             description = screen.paragraph(talk.ask, talk.waiting)
         except EOFError as exc:
@@ -4167,6 +4190,8 @@ def _guide_goal(root: Path, talk: Talk, guided: Guided, mark: str) -> str:
             return "next"
         # Not written: the screen again, to describe it otherwise or write it yourself.
         guided.said = NOT_WRITTEN
+        if talk.page is None:
+            talk.say(f"{screen.INDENT}{NOT_WRITTEN}")
 
 
 NOT_WRITTEN = "Not written; the scaffold stays"
@@ -4233,12 +4258,14 @@ def _guide_draft(
     def announce(model: str, request: dict[str, Any]) -> None:
         nonlocal calls
         calls += 1
-        if calls > 1:
+        if talk.status is None:
+            # At a terminal each call's line, the first's too: the
+            # description's status said its price, model and host; this
+            # says how many calls (the agent layer, rule 5).
+            talk.tell(session_call(root, consent, model, request, calls, draft_module.MAX_CALLS))
+        elif calls > 1:
             line = session_call(root, consent, model, request, calls, draft_module.MAX_CALLS)
-            if talk.status is not None:
-                talk.status(f"Drafting your goal · {line}")
-            else:
-                talk.tell(line)
+            talk.status(f"Drafting your goal · {line}")
 
     def record(usage: dict[str, int] | None, cost: float | None, retries: int) -> None:
         if retries:
@@ -4374,7 +4401,8 @@ def _guide_ready(root: Path, talk: Talk, mark: str, guided: Guided, *, home: boo
     """Screen G4: `done` once Enter (or `c`, line by line) did it, `none`
     after `n`, which writes nothing, `back` on Escape."""
     facts, _ = _ready_facts(root)
-    guide_screen(talk, READY_KEYS, mark, READY_QUESTION, status=guided.once(READY_STATUS))
+    guide_screen(talk, READY_KEYS, mark, READY_QUESTION, status=READY_STATUS)
+    guided.told(talk)
     talk.lines(screen.body_lines(tuple(screen.Row(name, words) for name, words in setup_module.ready_lines(facts))))
     talk.say("")
     try:
@@ -5267,9 +5295,15 @@ def watch(
     shift+l looks again, free: the files read again and the verifier judging
     the last check's claims against the disk as it is now; / asks (a model
     answers from the last report over read-only tools; at least one model
-    call, the field states the cap); shift+q quits. Every other command is a
-    line in its pane: Enter starts it, and a paid one first says what it
-    does, sends and costs, then asks \\[y/N], where Enter alone is no.
+    call, its price shown under the screen while the field has focus);
+    ctrl+q quits. Every other command is a line in its pane: Enter starts
+    it, and a paid one first says what it does, sends and costs, then asks
+    \\[y/N], where Enter alone is no.
+
+    At most four keys show under each screen. Also: ctrl+l
+    looks again; pgup pgdn read back what a command printed, while it
+    asks or runs; / reaches the ask field, esc leaves it; tab moves to the
+    next widget, and under 60 columns opens the menu.
 
     What runs on its own depends on the mode `samt setup` recorded for ROOT
     (Home names it). In balanced mode a file change makes the window look

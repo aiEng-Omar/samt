@@ -138,17 +138,20 @@ old screen stands; the ratchets below make sure it gets no worse.
    in place of the plan's shorter mockup line, rule 7); its second question,
    `Write the first?`, is gone (decided 2026-10-21, question 4).
    One screen says them otherwise, on purpose (decided 2026-11-12,
-   the plan, item 2, question 1): the guide's description
-   screen, one question and at most one plain line, says rule 5's facts as
-   that one line, a sentence of up to two rows at 80 columns
-   (`cli.price_sentence`): what is sent, the model and the base URL it
-   goes to, how many calls at most, the most a call can cost at the
-   largest first call's size where a price is known (else which source
-   prices it), and today's spend. Every other paid screen keeps the four
-   items, the draft's typed `--draft` opening and Home's draft row among
-   them.
+   the plan, item 2, question 1; changed 2026-11-13, the
+   user's walkthrough): the guide's description screen is the question and
+   its field only, and rule 5's facts are its status row, one short line
+   (`cli.price_status`): the most a call can cost at the largest first
+   call's size, in whole cents rounded up (`at most 1 cent a call`), where a
+   price is known, else which source prices it; the model and the host its
+   base URL names; today's spend. How many calls is said on the same row as
+   Enter starts the draft (`Drafting your goal · call 1 of up to 4`), before
+   the first call is sent, and at a terminal each call's line says it. The
+   full base URL is Settings', Setup tab. Every other paid screen keeps the
+   four items, the draft's typed `--draft` opening and Home's draft row
+   among them.
    *Test:* `test_a_screen_is_a_title_four_items_and_the_question_last`;
-   `test_the_description_screens_one_line_is_rule_5s_price_and_the_review_writes_the_goal`;
+   `test_the_description_screens_status_is_rule_5s_price_and_the_review_writes_the_goal`;
    per command as converted (`test_setups_probe_is_the_four_items_before_its_question`,
    `test_samt_dot_is_the_four_items_before_its_call`,
    `test_the_draft_and_seal_screens_are_the_four_items`,

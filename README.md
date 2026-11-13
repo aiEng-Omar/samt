@@ -167,11 +167,12 @@ anywhere outside a field (the capital works too):
 | `o` | Settings | setup, health (`samt doctor`), the measure, the hooks |
 
 Everywhere: `shift+c` checks, as `samt check` does -- one model call, or none
-where code checks the whole goal, priced on the hints before you press it (a
+where code checks the whole goal, priced on the keys row before you press it (a
 capital, so a stray `c` never spends); `ctrl+l` (or `shift+l`) looks again,
 free: the files read again and the verifier judging the last check's claims
 against the disk as it is now; `/` asks the chat about what is on screen (at
-least one model call, the field states the cap); `ctrl+q` quits, from
+least one model call: while the field has focus the status row says the
+model, the address it goes to, 1 to 4 calls and today's spend); `ctrl+q` quits, from
 anywhere, an answer field included (`shift+q` too, outside a field), and while
 a command waits for an answer it asks first, where `y` and Enter or `ctrl+q`
 again quits; Escape goes back to the sidebar; `ctrl+c` copies and never quits.
@@ -184,7 +185,7 @@ question again, at a terminal as in the window (Enter alone is still no). At
 the draft's review, which also takes a change, a change of several words in
 any script is a change. Every other command
 is a row in its pane, highlighted when the pane opens, with what Enter does
-on its right (`enter`, or `enter: Agents` for a row that opens a pane): Enter
+in a line under it while it is highlighted (`Press Enter to run them.`): Enter
 starts it, and a paid one first says what it does, sends and costs, then
 asks `[y/N]` -- Enter alone is no. While it runs, its lines have the pane and
 the ask field steps aside until it ends; between its questions, the line
@@ -192,6 +193,15 @@ where it asks says what it is doing. A command
 started from the window runs the same body the command line runs, with the
 same questions, and writes only what that command writes. No verdict is the
 window's: each is the verifier's, shown as issued.
+
+Under every pane, three rows: a status line (what is running, the
+chat's price while you type a question, something just said, or
+when the project was last checked), the ask field, and at most four keys --
+what Enter does here, the screen's one command key, `esc menu`, `ctrl+q
+quit`. The keys not listed there: `ctrl+l` looks again; `pgup` `pgdn` read
+back what a command printed, while it asks or runs; `/` reaches the ask
+field and Escape leaves it; Tab moves to the next widget, and under 60
+columns opens the menu.
 
 There is no `--details` to type in the window. Once a command started there
 ends, each line `--details` would have printed more under is marked `▸`, and

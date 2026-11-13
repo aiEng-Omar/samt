@@ -28,9 +28,10 @@ becoming a second judge or a quiet spender:
   screen is one question, its title, with at most one plain line under it
   (`cli.guide_screen`); its step stands on the header's right
   (`Talk.mark`, `step 2 of 3`), and what the screen would have said in
-  prose sits on a status row of the guide's own above its keys
-  (`Talk.status`, `watch.guide_status`) -- the ask frame that carries the
-  status elsewhere is hidden there. A field's example is its placeholder
+  prose sits on the status row above its keys (`Talk.status`,
+  `watch.guide_status`) -- the guide has no ask row. What was said of the
+  screen before (a key stored, the scaffold written) is said there for a
+  moment (`Talk.flash`), as anything just said is. A field's example is its placeholder
   (`Talk.example`), gone at the first key. Where no test command is found,
   the screen after the description asks `Which language?` (Python,
   JavaScript or TypeScript, Rust, Go, Not sure) and picks the command from
@@ -39,7 +40,9 @@ becoming a second judge or a quiet spender:
   the language that screen is not shown and its command is taken
   (`cli.named_runner`). The command is handed to the draft as a detected one
   is, so its model has the language; `Not sure` hands it none. The
-  description's price covers the largest first call any of them makes. *Not now* opens Home with *Set up this folder* as its first row,
+  description's price covers the largest first call any of them makes;
+  since 2026-11-13 (the walkthrough) it is the status row's, the screen
+  being the question and a field with no example in it (screens rule 3). *Not now* opens Home with *Set up this folder* as its first row,
   which opens the guide again. Once the guide sets the folder up, Home says
   what to do next until the first check: the coding agent to start, the
   first message to send it (`notes.FIRST_MESSAGE`), the check; `ctrl+c`
@@ -322,15 +325,35 @@ becoming a second judge or a quiet spender:
   the key event's own time is compared, so a busy machine that handles an
   early Enter late does not make it an answer (found 2026-11-05). No paid action has a key of its own but `shift+c`: each is a row
   in its pane that Enter starts, and it says what it does, sends and costs,
-  then asks, before it spends. The ask field is framed on every pane, its frame
-  naming the model and the price before they are paid and carrying the
-  status line, and its cursor blinks — the bright tone, bold and
+  then asks, before it spends. Under every pane is the bar (since
+  2026-11-13, the plan, item 4): a rule, then three rows
+  and no frame -- the status row, one plain sentence (`watch.status`); the
+  ask row, the prompt glyph and the field, whose placeholder is `/ to ask
+  about this project`; the keys row. The status row says the first of these
+  that applies: on the guide, the guide's own; a key just said at a question
+  (a letter in another script); while the ask field has focus, the chat's
+  price, rule 5's facts in one line -- the model, the base URL, 1 to
+  `chat.MAX_CALLS` calls, today's spend (`ask_price`), first so that it is
+  on screen before Enter even while a check runs and the question would
+  wait for it (the frame's title said the model and the calls, never the
+  base URL or today's spend); what is running (`running_words`), and a
+  question queued; something just said, which clears at the next key or
+  after `SAID_SECONDS` (the walkthrough of 2026-11-13: `copied 134
+  characters` stayed on the bar across several screens); a watcher that
+  could not start; else when the project was last checked and what since
+  (`idle_words`: `Not checked yet`, `Checked 14:02 · last change 14:05`, the
+  check's notes and where), or on Home after the guide what it set up.
+  `watching` is never said: only its failure is. While a command's
+  conversation runs on the pane shown, the status row steps aside with the
+  ask row (below), the question's row saying what it does, and a key just
+  said at its question comes first on the keys row. The ask field's cursor
+  blinks — the bright tone, bold and
   underlined, never the block, which is CONTRADICTED's — from the first
   frame, focused or not (`AskField` draws it without focus and keeps the
   blink running through blur), so the field reads as live without being
   discovered; focus itself stays on the body at launch, since an Input with
   focus takes Enter and lets ↑↓ reach no outline. Nothing else on the
-  screen blinks. One exception to the framed field (step 8 of
+  screen blinks. One exception to the ask row (step 8 of
   the plan, 2026-11-03): while a command's conversation
   runs on the pane shown, the ask row and the chat step aside from its
   first line to its end, not only while a question waits (item 6 of
@@ -375,15 +398,19 @@ becoming a second judge or a quiet spender:
   has a criterion not met, the Next pane says those wait for their phase.
   The check's notes (`Run.warnings`) have a block of their own on the
   Report tab, apart from every verdict, and the status line names how many
-  and where (item 12). The hints are one row, always (item 15): the pane's
-  own keys, then `shift+c` with its price, `/ ask`, `ctrl+q quit`, `ctrl+l
-  look again`, the last that does not fit the width dropped first
-  (`watch.fitted`) but `ctrl+q quit`, which is never dropped (`QUIT_KEY`,
-  item 5c of the plan: at 80 columns it fell off
-  seven panes); the pane letters are the sidebar's to show, and `←
-  menu` says how back to it. With no goal file the hints offer no check
-  and no look, and `shift+c` starts nothing and says `no goal yet: Home
-  starts one` (item 13). Every scrollbar is a thin line in the secondary
+  and where (item 12). The keys row is one row, always (item 15), of at
+  most four keys (the plan, item 4): what Enter does
+  here -- the highlighted row's own words (`enter run them`), else the
+  screen's --, the screen's one command key (`shift+c` with its price on
+  Home and the Report tab, a derived view's own key back), how back (`esc
+  menu`), and `ctrl+q quit`, which is never dropped (`QUIT_KEY`, item 5c of
+  the plan: at 80 columns it fell off seven panes);
+  at a question, in the ask field, in the sidebar and in a conversation's
+  lines, the keys of that place. The keys that left the row (`ctrl+l look
+  again`, `pgup pgdn read back`, `/`, Tab) are `watch.MOVED_KEYS`, in
+  `samt watch --help` and the README's window section; the pane letters
+  are the sidebar's to show. With no goal file the keys offer no check, and
+  `shift+c` starts nothing and says `no goal yet: Home starts one` (item 13). Every scrollbar is a thin line in the secondary
   tone, hovered, grabbed or not (`watch.ThinBar`, item 17). A chat turn is handed the screen the
   question was typed on and what it shows (`ChatView.screen`,
   `screen_text`, `WatchApp.screen_text` — the folded stays folded), so a

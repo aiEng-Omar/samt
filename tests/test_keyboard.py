@@ -216,6 +216,8 @@ async def test_y_and_n_answer_at_one_press_another_script_answers_nothing_and_ar
         await pilot.press("غ")
         await pilot.pause()
         assert answers == [] and app.session.waiting is talked
+        # Said first on the keys row: the status row has stepped aside with
+        # the ask row for the command on the pane shown.
         assert _hints(app).startswith(CHOICE_LAYOUT)
         await pilot.press("y")
         await reached(app, pilot, lambda: answers == ["y"] and app.session.waiting is not None)

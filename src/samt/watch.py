@@ -171,6 +171,7 @@ import os
 import queue
 import re
 import textwrap
+import time
 import traceback
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
@@ -272,7 +273,7 @@ from samt.cli import (
 from samt.init import is_scaffold
 from samt.loader import FINAL_RESULT, PROJECT_STATE, LoaderError, casefolds, load
 from samt.models import Inputs, Snapshot, Verdict
-from samt.proposer import ProposerError, resolve_model
+from samt.proposer import ProposerError, resolve_model, selected
 from samt.screen import (
     WIDTH,
     YES_NO,
@@ -283,6 +284,7 @@ from samt.screen import (
     in_latin,
     noting,
     other_script,
+    money,
     plural,
 )
 from samt.screen import door
@@ -1162,6 +1164,10 @@ class Session:
 
     chat_call_now: int = 0
     """Which model call of the turn is in flight; 0 outside a turn."""
+
+    asks: str = ""
+    """The model a question goes to and its base URL (`asks_words`), for the
+    chat's price on the status row while the ask field has focus."""
 
     telling: str | None = None
     """What the run in flight said it is about to do -- the probes' extra runs
@@ -2814,9 +2820,38 @@ def working_words(session: Session) -> str:
     line, and on the conversation's question row while no question waits
     there and the ask row has stepped aside (`Session.asked_here`)."""
     talked = session.talked
-    if talked is not None and talked.progress is not None:
-        return f"{talked.command}: {talked.progress}..."
-    return f"{session.busy_words()}..."
+    if talked is None:
+        return f"Running {session.busy_words()}"
+    verb = verb_of(talked.command)
+    return verb if talked.progress is None else f"{verb} · {talked.progress}"
+
+
+VERBS: tuple[tuple[str, str], ...] = (
+    ("samt measure --layer agents", "Measuring the agents"),
+    ("samt measure", "Measuring"),
+    ("samt agents", "Agents"),
+    ("samt next", "Next"),
+    ("samt seal", "Sealing"),
+    ("samt doctor", "Checking the model"),
+    ("samt check --deep", "Checking with the investigator"),
+    ("samt sync --write", "Syncing PROJECT_STATE.md"),
+    ("samt init --write --draft", "Drafting your goal"),
+    ("samt init --write", "Writing the files"),
+    ("samt hooks --install", "Installing the hooks"),
+    ("samt hooks --uninstall", "Removing the hooks"),
+    ("samt setup", "Setting up"),
+    ("samt pause", "Pausing"),
+    ("samt resume", "Resuming"),
+)
+"""The status row's first words for a command running in a pane, by the
+command as typed (the plan, item 5): its stage follows
+(`Talk.went`), then the clock."""
+
+
+def verb_of(command: str) -> str:
+    """The verb `VERBS` gives the command, the longest that starts it; the
+    command itself for one not listed."""
+    return next((verb for typed, verb in VERBS if command == typed or command.startswith(f"{typed} ")), command)
 
 
 NO_GOAL_CHECK = "no goal yet: Home starts one"
@@ -2843,42 +2878,92 @@ def check_notes(session: Session) -> list[str]:
     return [STALE_HERE if line == STALE else line for line in session.run.warnings]
 
 
-def status(session: Session) -> list[str]:
-    parts = []
+SAID_SECONDS = 4.0
+"""How long something just said (`Session.said`: `copied 64 characters`, a
+refused key) stays on the status row when no key comes first: it clears at
+the next key, or after this (the walkthrough of 2026-11-13: `copied 134
+characters` stayed on the bar across several screens)."""
+
+NOT_CHECKED = "Not checked yet"
+
+
+def running_words(session: Session) -> str | None:
+    """What is running, in a sentence's first words (item 5's): the check,
+    the look, the chat's call, a command's stage; None when nothing runs."""
     if session.busy is Tier.CHECK:
-        parts.append(f"{session.telling}..." if session.telling else f"checking ({run_price(session)})...")
-    elif session.busy is Tier.LOOK:
-        parts.append("reading the files..." if session.run is None else "looking again...")
-    elif session.busy is Tier.CHAT:
-        parts.append(f"answering (model call {session.chat_call_now or 1})...")
-    elif session.busy is Tier.COMMAND:
-        waiting = session.waiting
-        if waiting is not None:
-            parts.append(f"{waiting.command}: waiting for your answer")
-        else:
-            parts.append(working_words(session))
+        return f"Checking · {session.telling}" if session.telling else f"Checking ({run_price(session)})"
+    if session.busy is Tier.LOOK:
+        return "Reading the files" if session.run is None else "Looking again · reading the files"
+    if session.busy is Tier.CHAT:
+        return f"Answering · model call {session.chat_call_now or 1} of up to {MAX_CALLS}"
+    if session.busy is Tier.COMMAND:
+        if session.waiting is not None:
+            return "Waiting for your answer"
+        return working_words(session)
+    return None
+
+
+def ask_price(session: Session) -> str:
+    """The chat's price, rule 5's facts in one line, while the ask field has
+    focus: the model and the base URL a question goes to, how many calls a
+    turn makes, what today has cost (the plan, item 4:
+    the frame's title said the model and the calls, never the base URL or
+    today's spend). On a tab no chat turn is handed, that too."""
+    today = "unknown" if session.today is None else money(session.today.spent)
+    words = f"Asks {session.asks}: 1 to {MAX_CALLS} calls; today {today}"
     if session.chat_pending is not None and session.busy is not Tier.CHAT:
-        parts.append("question queued")
-    parts.append("watching" if session.watching is None else session.watching)
-    if session.changed_at is not None:
-        plural = "" if session.changes == 1 else "s"
-        pending = f" ({session.changes} change{plural} pending)" if session.changes else ""
-        parts.append(f"last change {_clock(session.changed_at)}{pending}")
+        words += " · question queued"
+    return f"{words} · {WITHHELD_WORDS}" if session.screen in WITHHELD else words
+
+
+def idle_words(session: Session) -> str:
+    """When the project was last checked, and what since: a change, the
+    check's notes. On Home after the guide, until the first check, what the
+    guide recorded (`set_up_words`)."""
+    if session.screen == "home" and home_facts(session).fresh:
+        return set_up_words(session)
+    if session.run is None:
+        parts = [NOT_CHECKED]
+    else:
+        parts = [f"Checked {_minute(session.run_at)}"]
+        if session.changed_at is not None and (session.run_at is None or session.changed_at > session.run_at):
+            parts.append(f"last change {_minute(session.changed_at)}")
     noted = check_notes(session)
     if noted:
-        parts.append(f"{len(noted)} note{'' if len(noted) == 1 else 's'} from the check (Phases, Report)")
-    if session.run_tests:
-        if session.rerun_commands_on_save:
-            parts.append("--run-tests: a save, shift+l and shift+c run the goal's test commands")
-        else:
-            parts.append("--run-tests: shift+c and shift+l run the goal's test commands; a save does not")
-    if session.screen in WITHHELD:
-        parts.insert(0, WITHHELD_WORDS)
-    if session.screen == "home" and home_facts(session).fresh:
-        parts.insert(0, set_up_words(session))
+        parts.append(f"{len(noted)} note{'' if len(noted) == 1 else 's'} from the check: Phases, Report")
+    return " · ".join(parts)
+
+
+def _minute(at: datetime | None) -> str:
+    return "--:--" if at is None else at.strftime("%H:%M")
+
+
+def status(session: Session, *, asking: bool = False) -> list[str]:
+    """The status row: one plain sentence, the first of these that applies
+    (the plan, item 4) -- on the guide, the guide's own
+    (`guide_status`); a key just said at a question (a letter in another
+    script); the ask field focused, the chat's price (`ask_price`), before
+    anything running, so the price is on screen before Enter even while a
+    check runs and the question would wait for it; what is running
+    (`running_words`), and a question queued; something just said, until
+    the next key or `SAID_SECONDS`; a problem (the watcher that could not
+    start); else when the project was last checked (`idle_words`). Watching
+    is the normal state, and only its failure is said."""
+    if session.pane == "guide":
+        return [guide_status(session)]
+    if session.said and (session.gated or session.quitting):
+        return [session.said]
+    if asking:
+        return [ask_price(session)]
+    running = running_words(session)
+    if running is not None:
+        queued = " · question queued" if session.chat_pending is not None and session.busy is not Tier.CHAT else ""
+        return [running + queued]
     if session.said:
-        parts.insert(0, session.said)
-    return ["  ".join(parts)]
+        return [session.said]
+    if session.watching is not None:
+        return [f"not watching: {session.watching}"]
+    return [idle_words(session)]
 
 
 def set_up_words(session: Session) -> str:
@@ -2925,104 +3010,115 @@ def transcript_rows(rows: list[TalkRow], selected: int | None) -> Text:
 
 
 WITHHELD_WORDS = "this tab is not shown to the chat"
-"""First on the ask field's frame while a screen the chat is handed nothing
-of is open (`chat.WITHHELD`): a question typed there is about the project,
-never about what the tab shows."""
+"""Beside the chat's price on the status row while the ask field has focus
+on a screen the chat is handed nothing of (`chat.WITHHELD`): a question
+typed there is about the project, never about what the tab shows."""
 
 RETIRED = "shift+r is now shift+c: check"
 """What `shift+r` says outside the ask field: the check's key before it was
 named for `samt check`, retired so `check` means one thing in the window."""
 
 
-def keys(price: str = MODEL_CALL, goal: bool = True) -> str:
-    """The keys that work on every pane, in order of need (item 15 of
-    the plan): `shift+c` with what it costs -- a
-    capital, so a stray `c` never spends, and Enter on a check row does the
-    same --, the chat, then the quit and the look as `ctrl+` chords, which
-    arrive whatever the keyboard's layout (decided 2026-11-04: on an Arabic
-    layout `shift+q` arrived as `arabic_fatha`, `ctrl+q` as `ctrl+q`). The
-    pane letters are not among them: the sidebar shows each pane's. With no
-    goal file (`goal` false) neither the check nor the look, which have
-    nothing to check (item 13). Arrows, Enter, Escape and the `ctrl+` chords
-    carry the window; a letter is an extra."""
-    if not goal:
-        return "/ ask  ctrl+q quit"
-    return f"shift+c check ({price})  / ask  ctrl+q quit  ctrl+l look again"
+def check_key(price: str = MODEL_CALL) -> str:
+    """`shift+c` with what it costs -- a capital, so a stray `c` never
+    spends. Arrows, Enter, Escape and the `ctrl+` chords carry the window; a
+    letter is an extra (decided 2026-11-04: on an Arabic layout `shift+q`
+    arrived as `arabic_fatha`, `ctrl+q` as `ctrl+q`)."""
+    return f"shift+c check ({price})"
 
 
-HINTS = keys()
+MENU_KEY = "esc menu"
+"""How back to the sidebar from a pane: Escape, or ←."""
 
-MENU_HINTS = "↑↓ open a pane  → or enter go into it"
+MENU_HINTS = "↑↓ open a pane  enter go into it"
 """What the keys do while the sidebar has focus."""
 
-_SCREEN_HINTS = {
-    "home": "↑↓ move  enter open  ← menu",
-    "report": "↑↓ move  enter fold/unfold  ← menu",
-    "tree": "↑↓ move  enter open/close  shift+t report  ← menu",
-    "distance": "↑↓ scroll  shift+d report  ← menu",
-    "state": "↑↓ move  enter unfold/fold  shift+s report  ← menu",
-    "contradictions": "↑↓ move  shift+! report  ← menu",
-    "sealed": "↑↓ move  enter start  ← menu",
-    "agents": "↑↓ move  enter start  ← menu",
-    "next": "↑↓ move  enter start  ← menu",
-    "runs": "↑↓ move  enter open the run  ← menu",
-    "criterion": "type a number, enter shows it  esc menu",
-    "spend": "↑↓ scroll  ← menu",
-    "setup": "↑↓ move  enter start  ← menu",
-    "health": "↑↓ move  enter start  ← menu",
-    "measure": "↑↓ move  enter start  ← menu",
-    "hooks": "↑↓ move  enter start  ← menu",
+_SCREEN_ENTER = {
+    "home": "enter open",
+    "report": "enter fold",
+    "tree": "enter open",
+    "state": "enter unfold",
+    "runs": "enter open the run",
+    "criterion": "enter shows it",
 }
+"""What Enter does on each screen where focus is not on a row of its own
+(a row says its own, `Todo.does`)."""
 
-FRESH_HOME_HINTS = "↑↓ move  enter open  ctrl+c copy the message  shift+c check  ctrl+q quit"
-"""Home's keys once the guide set the folder up and before the first check."""
+_SCREEN_KEY = {
+    "tree": "shift+t report",
+    "distance": "shift+d report",
+    "state": "shift+s report",
+    "contradictions": "shift+! report",
+}
+"""Each derived view's one command key: the same key again, back to the
+Report tab."""
+
+CHECKED_SCREENS = ("home", "report")
+"""Where `shift+c` is the screen's command key: the screens with a check row."""
+
+FRESH_HOME_HINTS = "ctrl+c copy the message  shift+c check  ctrl+q quit"
+"""Home's keys once the guide set the folder up and before the first check
+(screen G5)."""
 
 GUIDE_QUIT = "ctrl+q quit"
 """The one key the guide's hints row always keeps."""
 
-CHOOSING_HINTS = "↑↓ move  space tick  enter go on  esc back, nothing written"
+CHOOSING_HINTS = "space tick  enter go on  esc back, nothing written"
 """While the Hooks tab's list of coding agents is open."""
 
-OPENED_RUN_HINTS = "↑↓ scroll  enter back to the runs  ← menu"
+OPENED_RUN_ENTER = "enter back to the runs"
 
-ANSWER_HINTS = "type the answer  enter answers  esc no answer (never a yes)  ctrl+q quit  pgup pgdn read back"
+ANSWER_HINTS = "enter answers  esc no answer (never a yes)  pgup pgdn read back"
 """While a command's answer field has focus: every key types in it but
 Enter, Escape -- end of input, which the command reads as it reads one at a
-terminal -- and PageUp and PageDown, which move what it printed: a draft
-is read before it is approved, and it is longer than the pane. And `ctrl+q`,
-the one way out from inside a field, where `shift+q` types a Q (found
-2026-11-04: nothing on screen said how to quit while a question waited) --
-before the read-back, so it is kept where one row has no room for them all
-(item 15). Tab does not leave the field: while a question waits it owns the
-keyboard (the plan, item 1)."""
+terminal, never a yes -- and PageUp and PageDown, which move what it
+printed: a draft is read before it is approved, and it is longer than the
+pane. And `ctrl+q`, the one way out from inside a field, where `shift+q`
+types a Q (found 2026-11-04). Tab does not leave the field: while a question
+waits it owns the keyboard (the plan, item 1)."""
 
-CHOICE_HINTS = "{letters}  ↑↓ enter  ctrl+q quit  pgup pgdn read back"
+CHOICE_HINTS = "{letters}  ↑↓ enter"
 """While a choice whose rows have letters waits (screen W2): each letter
 answers at one press, ↑↓ and Enter on every keyboard layout."""
 
-WORKING_HINTS = "working  pgup pgdn read back  ctrl+q quit"
+PICK_HINTS = "↑↓ move  enter take it  esc no answer"
+"""While a choice whose rows have no letters waits."""
+
+WORKING_HINTS = "pgup pgdn read back"
 """While a conversation runs on the pane shown and no question waits -- a
 model call, a test command: focus is on its lines (`Transcript`), which are
 on screen, so ↑↓ and PgUp PgDn scroll them and a key typed meanwhile reaches
-nothing hidden (the plan, item 1)."""
+nothing hidden (the plan, item 1). The status row
+says what it is doing."""
+
+ASKING_HINTS = "enter asks  esc leaves the field"
+"""While the ask field has focus; the status row says the price."""
 
 QUIT_HINTS = "y  n  ctrl+q again quits"
 """At `QUIT_ASK`: `ctrl+q` pressed twice quits on any keyboard layout, where
 a `y` may arrive as another letter."""
 
 COPY_HINT = "ctrl+c copy the instruction"
-"""Beside the Next pane's keys once a `samt next` conversation there showed
+"""The Next pane's command key once a `samt next` conversation there showed
 an instruction to copy by hand (`copy_block`)."""
 
-
-COUNT_HINTS = "↑↓ count lines  enter open or close  pgup pgdn scroll  ← menu"
+COUNT_ENTER = "enter open or close"
 """In a conversation's lines once it ended with count lines (`Transcript`)."""
-
 
 QUIT_KEY = "ctrl+q quit"
 """The one part of a hints row `fitted` never drops (item 5c of
 the plan: at 80 columns `ctrl+q` fell off seven
 panes, the one way out from anywhere)."""
+
+MOVED_KEYS = (
+    ("ctrl+l", "look again: the verifier reads the disk once more (free)"),
+    ("pgup pgdn", "read back what a command printed, while it asks or runs"),
+    ("/", "ask about this project (the status row says the price first)"),
+    ("tab", "the next widget; under 60 columns, the menu"),
+)
+"""The keys the hints row no longer lists (the plan, item
+4: at most four keys a screen), in `samt watch --help` and the README's
+window section."""
 
 
 def fitted(parts: Sequence[str], width: int | None, keep: str = QUIT_KEY) -> str:
@@ -3049,17 +3145,24 @@ def hints(
     *,
     working: bool = False,
     quitting: bool = False,
+    asking: bool = False,
+    enter: str | None = None,
     width: int | None = None,
 ) -> str:
-    """What the keys do here -- at the quit question, in a command's answer
-    field, in the lines of a conversation still running, in the sidebar, in
-    a finished conversation's count lines, or in the pane that is open --
-    then the keys that work everywhere, in one row of `width` (`fitted`):
-    what does not fit is dropped from the end, so their order is the order
-    of need. While a question owns the keyboard, what was just said of a key
-    (`CHOICE_LAYOUT`) comes first: the status line steps aside with the ask
-    row there."""
-    said = [session.said] if session.said and (session.gated or quitting) else []
+    """The keys row: at most four keys, in one row of `width` (`fitted`)
+    -- what Enter does here (`enter`, the highlighted row's own words, else
+    the screen's), this screen's one command key (`shift+c` with its price
+    where a check applies, the derived view's own key back), how back (`esc
+    menu`), and `ctrl+q quit`, which is never dropped
+    (the plan, item 4). At the quit question, in a
+    command's answer field, in the lines of a conversation still running,
+    in the ask field, in the sidebar and in a finished conversation's count
+    lines, the keys of that place. The keys that left the row are
+    `MOVED_KEYS`, in `samt watch --help`."""
+    # A key just said at a question (a letter in another script) is the
+    # status row's -- but where that row has stepped aside for a command on
+    # the pane shown, it comes first here.
+    said = [session.said] if session.said and session.asked_here and session.screen != "guide" else []
     if quitting:
         return fitted([*said, *QUIT_HINTS.split("  ")], width)
     if session.screen == "guide":
@@ -3073,30 +3176,43 @@ def hints(
     if answering:
         waiting = session.waiting
         if waiting is not None and waiting.letters:
-            return fitted([*said, *CHOICE_HINTS.format(letters="  ".join(waiting.letters)).split("  ")], width)
-        return fitted([*said, *ANSWER_HINTS.split("  ")], width)
+            here = CHOICE_HINTS.format(letters="  ".join(waiting.letters))
+        elif waiting is not None and waiting.choices:
+            here = PICK_HINTS
+        else:
+            here = ANSWER_HINTS
+        return fitted([*said, *here.split("  "), QUIT_KEY], width)
     if working:
-        return fitted(WORKING_HINTS.split("  "), width)
-    if session.screen == "home" and not menu and not counting and home_facts(session).fresh:
-        # Home after the guide: the copy key in place of `← menu` and the
-        # price, which Home's third step says (the plan).
+        return fitted([WORKING_HINTS, QUIT_KEY], width)
+    if asking:
+        return fitted([*ASKING_HINTS.split("  "), QUIT_KEY], width)
+    if menu:
+        return fitted([*MENU_HINTS.split("  "), QUIT_KEY], width)
+    if session.screen == "home" and not counting and home_facts(session).fresh:
+        # Home after the guide: the copy key in place of `esc menu`, and the
+        # check, which Home's third step prices (screen G5).
         return fitted(FRESH_HOME_HINTS.split("  "), width)
+    goal = FINAL_RESULT not in session.missing
+    screen = session.screen
     if counting:
-        here = COUNT_HINTS
-    elif menu:
-        here = MENU_HINTS
-    elif session.screen == "runs" and session.opened_run is not None:
-        here = OPENED_RUN_HINTS
-    elif session.screen == "hooks" and session.choosing is not None:
-        here = CHOOSING_HINTS
+        first: str | None = COUNT_ENTER
+    elif screen == "hooks" and session.choosing is not None:
+        return fitted([*CHOOSING_HINTS.split("  "), QUIT_KEY], width)
+    elif screen == "runs" and session.opened_run is not None:
+        first = OPENED_RUN_ENTER
     else:
-        here = _SCREEN_HINTS[session.screen]
-    if session.screen == "next" and not menu:
+        first = enter or _SCREEN_ENTER.get(screen)
+    command: str | None = None
+    if screen in CHECKED_SCREENS and goal:
+        command = check_key(run_price(session))
+    elif screen in _SCREEN_KEY:
+        command = _SCREEN_KEY[screen]
+    elif screen == "next":
         talked = talk_shown(session, "next")
         if talked is not None and talked.code is not None and copy_block(talked) is not None:
-            here = f"{here}  {COPY_HINT}"
-    goal = FINAL_RESULT not in session.missing
-    return fitted([*here.split("  "), *keys(run_price(session), goal).split("  ")], width)
+            command = COPY_HINT
+    parts = [part for part in (first, command, MENU_KEY, QUIT_KEY) if part]
+    return fitted(parts, width)
 
 
 def copy_block(talked: "Talked") -> str | None:
@@ -3175,12 +3291,10 @@ def pane_title(pane: str, narrow: bool) -> Text:
     return title
 
 
-ASK_PLACEHOLDER = "ask about the project or this screen"
-"""Inside the field; the price is on its frame."""
-
-ASK_WITHHELD_PLACEHOLDER = "ask about the project"
-"""Inside the field on a screen no chat turn is handed (`chat.WITHHELD`),
-whose frame says so (`WITHHELD_WORDS`)."""
+ASK_PLACEHOLDER = "/ to ask about this project"
+"""Inside the ask row's field, which has no frame (the plan,
+item 4): it says the key that reaches it; the price is on the status row
+while it has focus (`ask_price`)."""
 
 
 TALK_ROWS = 20
@@ -3240,10 +3354,11 @@ def answers_said(before: tuple[bool, float], now: tuple[bool, float]) -> str | N
     return ANSWERS_SAID.format(what="; ".join(parts)) if parts else None
 
 
-def ask_title(model: str) -> str:
-    """The field's frame: the model the question goes to and its price,
-    stated where they are read before they are paid."""
-    return f"ask · {model} · 1 model call, up to {MAX_CALLS} with lookups"
+def asks_words(model: str, base_url: str | None) -> str:
+    """The model a question goes to and the base URL it is sent to, for the
+    status row's price while the ask field has focus (`ask_price`)."""
+    base = (base_url or "").removeprefix("https://").removeprefix("http://").rstrip("/")
+    return f"{model} ({base})" if base else model
 
 
 # --- trimming: the widget's geometry, never the text's ---------------------------------
@@ -3698,6 +3813,7 @@ class Bridge:
             mark=self.mark,
             status=self.status,
             field=self.field,
+            note=self.flash,
         )
 
     def pick(self, prompt: str, rows: tuple[str, ...], default: int, letters: tuple[str, ...] = ()) -> str:
@@ -3733,6 +3849,10 @@ class Bridge:
     def field(self, placeholder: str, value: str) -> None:
         """The next question's field (`Talk.field`)."""
         self._app.call_from_thread(self._app._fielded, placeholder, value)
+
+    def flash(self, words: str) -> None:
+        """Something just said, for the status row (`Talk.note`)."""
+        self._app.call_from_thread(self._app._flashed, words)
 
     def say(self, *objects: object, sep: str | None = " ", end: str | None = "\n", file: object = None, flush: bool = False) -> None:
         """`print`'s signature: both streams reach the pane, in order."""
@@ -4384,9 +4504,11 @@ class WatchApp(App[None]):
     #bottom { height: auto; }
     #chat { display: none; height: auto; max-height: 40vh; padding: 0 1; }
     #chat.-shown { display: block; }
-    #askrow { height: 3; border: round #8B7B63; padding: 0 1;
-              border-title-color: #8B7B63; border-subtitle-color: #8B7B63; }
-    #askrow:focus-within { border: round #FBFAF7; border-title-color: #E3D9C9; }
+    /* The bar (the plan, item 4): a rule, the status row,
+       the ask row with no frame, the keys -- three rows under the rule. */
+    #status { height: 1; padding: 0 1; text-wrap: nowrap; text-overflow: ellipsis; }
+    #status.-off { display: none; }
+    #askrow { height: 1; padding: 0 1; }
     #askrow.-off { display: none; }
     #prompt { width: 2; height: 1; color: #FBFAF7; }
     #ask { width: 1fr; border: none; height: 1; padding: 0; }
@@ -4399,10 +4521,6 @@ class WatchApp(App[None]):
        `hints` keeps its parts in order of need and drops from the end what
        does not fit the width. */
     #hints { height: 1; padding: 0 1; color: #8B7B63; text-wrap: nowrap; text-overflow: ellipsis; }
-    /* The guide's status row (the plan, item 2): the ask
-       frame that carries the status elsewhere is hidden on the guide. */
-    #guide-status { display: none; height: 1; padding: 0 1; text-wrap: nowrap; text-overflow: ellipsis; }
-    Screen.-guide #guide-status { display: block; }
     Screen.-narrow #hints { display: none; }
     /* A short window: the body is the product, so what repeats yields —
        the banner to its headline (the outline carries the claim, `!` the
@@ -4670,12 +4788,13 @@ class WatchApp(App[None]):
                     yield Rule(id="rule-bottom")
                     with VerticalScroll(id="chat"):
                         yield Static(id="transcript")
-                    # The field: a frame whose title names the model and the price
-                    # and whose subtitle is the status line; a prompt glyph inside,
-                    # always visible, and the Input's own cursor blinking beside it
-                    # while the field has focus — the one thing on the screen that
-                    # blinks, so the chat being live can be seen. Textual runs the
-                    # blink only between focus and blur.
+                    # The status row: one sentence (`status`) -- the guide's too.
+                    yield Static(id="status", markup=False)
+                    # The field, one row and no frame: a prompt glyph, always
+                    # visible, and the Input's own cursor blinking beside it --
+                    # the one thing on the screen that blinks, so the chat being
+                    # live can be seen. Its price is the status row's while it
+                    # has focus.
                     with Horizontal(id="askrow"):
                         yield Static("❯ ", id="prompt", markup=False)
                         yield AskField(id="ask", placeholder=ASK_PLACEHOLDER)
@@ -4683,7 +4802,6 @@ class WatchApp(App[None]):
                     with Horizontal(id="quitrow"):
                         yield Static("\n".join(quit_rows(1)), id="quit-ask", markup=False)
                         yield QuitField(id="quit")
-                    yield Static(id="guide-status", markup=False)
                     yield Static(id="hints", markup=False)
 
     def on_mount(self) -> None:
@@ -4691,12 +4809,15 @@ class WatchApp(App[None]):
         self.theme = SAMT_THEME.name
         for tree in self.query(Outline):
             tree.show_root = False
-        self.query_one("#askrow").border_title = ask_title(self.model)
+        self.session.asks = asks_words(self.model, selected(self.session.root).base_url)
+        self.session.today = ledger.today(self.session.root)
         # Said out loud, though it is Textual's default: the field's cursor
         # blinks — from the first frame, focused or not (`AskField`) — and
         # nothing else on screen does.
         self.query_one("#ask", Input).cursor_blink = True
         self.session.watching = self._watcher.start()
+        self._said_seen: tuple[str | None, float] = (None, time.monotonic())
+        self.set_interval(1.0, self._tick)
         self._render()
         # The window opens on Home with the sidebar focused: ↑↓ and Enter
         # reach a pane, its key from anywhere.
@@ -4754,12 +4875,33 @@ class WatchApp(App[None]):
 
     async def on_event(self, event: Event) -> None:
         """A choice's letter answers it at one press, wherever focus is --
-        read here, before any binding and before the focused widget."""
-        if isinstance(event, Key) and not event.is_forwarded and self._choice_key(event):
-            event.prevent_default()
-            event.stop()
-            return
+        read here, before any binding and before the focused widget. Any key
+        first clears what was just said (`Session.said`): it answered the key
+        before (the walkthrough of 2026-11-13)."""
+        if isinstance(event, Key) and not event.is_forwarded:
+            if self.session.said is not None:
+                self.session.said = None
+                self._draw_status()
+            if self._choice_key(event):
+                event.prevent_default()
+                event.stop()
+                return
         await super().on_event(event)
+
+    def _tick(self) -> None:
+        """Once a second: what was just said goes after `SAID_SECONDS` with no
+        key; the status row is drawn again while something runs (its clock)."""
+        said = self.session.said
+        now = time.monotonic()
+        if said != self._said_seen[0]:
+            self._said_seen = (said, now)
+        elif said is not None and now - self._said_seen[1] >= SAID_SECONDS:
+            self.session.said = None
+            self._said_seen = (None, now)
+            self._render()
+            return
+        if self.session.busy is not None:
+            self._draw_status()
 
     def _choice_key(self, event: Key) -> bool:
         """Was `event` a choice's key -- the quit question's or a waiting
@@ -5209,7 +5351,32 @@ class WatchApp(App[None]):
             return
         self._draw_hints()
 
+    def _asking(self) -> bool:
+        return isinstance(self.focused, AskField)
+
+    def _enter_words(self) -> str | None:
+        """What Enter does on the highlighted row of the list with focus, in
+        the keys row's words (`enter run them`); None off a row."""
+        focused = self.focused
+        if not isinstance(focused, ListView) or isinstance(focused, Sidebar):
+            return None
+        item = focused.highlighted_child
+        if isinstance(item, TodoItem) and item.todo.does:
+            return f"enter {item.todo.does}"
+        return None
+
+    def _draw_status(self) -> None:
+        """The status row: one sentence (`status`), the chat's price while
+        the ask field has focus."""
+        if not self.is_running:
+            return
+        drawn = status(self.session, asking=self._asking())[0]
+        widget = self.query_one("#status", Static)
+        if str(widget.content) != drawn:
+            widget.update(drawn)
+
     def _draw_hints(self) -> None:
+        self._draw_status()
         drawn = hints(
             self.session,
             self._menu_focused(),
@@ -5217,6 +5384,8 @@ class WatchApp(App[None]):
             self._counting(),
             working=self._working(),
             quitting=isinstance(self.focused, QuitField),
+            asking=self._asking(),
+            enter=self._enter_words(),
             width=pane_width(self.size.width),
         )
         widget = self.query_one("#hints", Static)
@@ -5481,8 +5650,7 @@ class WatchApp(App[None]):
         all it changes."""
         self.session.on_went(words)
         if self.is_running:
-            self.query_one("#askrow").border_subtitle = status(self.session)[0]
-            self.query_one("#guide-status", Static).update(guide_status(self.session))
+            self._draw_status()
             self._render_talks()
 
     def _paged(self) -> None:
@@ -5513,6 +5681,12 @@ class WatchApp(App[None]):
         talked = self.session.talked
         if talked is not None:
             talked.status = words
+        self._render()
+
+    def _flashed(self, words: str) -> None:
+        """On the loop: something just said, on the status row until the
+        next key or `SAID_SECONDS`."""
+        self.session.said = words
         self._render()
 
     def _fielded(self, placeholder: str, value: str) -> None:
@@ -5634,6 +5808,8 @@ class WatchApp(App[None]):
         for child in event.list_view.children:
             if isinstance(child, TodoItem):
                 child.show(child is item)
+        if event.list_view.has_focus:
+            self._draw_hints()
         if (
             isinstance(item, SideItem)
             and event.list_view.has_focus
@@ -6001,7 +6177,7 @@ class WatchApp(App[None]):
         model = resolve_model(root=self.session.root)
         if model != self.model:
             self.model = model
-            self.query_one("#askrow").border_title = ask_title(model)
+        self.session.asks = asks_words(model, selected(self.session.root).base_url)
         return said
 
     def _read_done(self, event: Worker.StateChanged) -> None:
@@ -6083,20 +6259,24 @@ class WatchApp(App[None]):
         self.query_one("#transcript", Static).update(transcript_text(session))
         chat.scroll_end(animate=False)
         askrow = self.query_one("#askrow")
-        if askrow.has_class("-off") != asked_here:
+        # While a command runs on the pane shown, the status row steps aside
+        # with the ask row (the question's row says what it is doing), so a
+        # paid question's four items stay on screen at 80 by 24; never on
+        # the guide, whose status row is its own.
+        status_off = asked_here and session.pane != "guide"
+        if askrow.has_class("-off") != asked_here or self.query_one("#status").has_class("-off") != status_off:
             askrow.set_class(asked_here, "-off")
+            self.query_one("#status").set_class(status_off, "-off")
             # The pane grows or shrinks by the ask row once the layout has
             # moved: the conversation's rows are counted again then.
             self.call_after_refresh(self._render_talks)
-        askrow.border_subtitle = status(session)[0]
-        self.query_one("#ask", Input).placeholder = ASK_WITHHELD_PLACEHOLDER if screen in WITHHELD else ASK_PLACEHOLDER
+        self._draw_status()
         self._draw_hints()
         self._render_talks()
         self._render_setup_rows()
         self._render_measure_rows()
         self._render_hooks()
         self.query_one("#quitrow").set_class(session.quitting, "-shown")
-        self.query_one("#guide-status", Static).update(guide_status(session))
         if session.quitting:
             self.query_one("#quit-ask", Static).update("\n".join(quit_rows(session.quit_chosen)))
         waiting_in =pane_of(session.talking) if session.waiting is not None and session.talking else None

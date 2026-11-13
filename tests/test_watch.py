@@ -101,14 +101,12 @@ from samt.watch import (
     ASK_PLACEHOLDER,
     BRIGHT,
     FILE_EVENTS,
-    HINTS,
     MARK,
     PALETTE,
     RETIRED,
     PRIMARY,
     SAMT_THEME,
     SECONDARY,
-    ask_title,
     Looked,
     EchoGuard,
     Session,
@@ -670,15 +668,17 @@ def test_status_names_the_watcher_the_busy_tier_and_the_run_tests_price(planted:
     s = session(run_tests=True)
     s.watching = "not watching (x); shift+l looks again by hand"
     s.on_started(Tier.CHECK)
-    line = status(s)[0]
-    assert "checking (1 model call)" in line and "not watching" in line and "--run-tests" in line
-    assert "--run-tests: shift+c and shift+l run the goal's test commands; a save does not" in line
+    # Running comes first; the watcher's failure is said once nothing runs.
+    assert status(s)[0] == "Checking (1 model call)"
+    s.after(Tier.CHECK)
+    s.busy = None
+    assert "not watching" in status(s)[0]
     # The free tier says what it does, never "check": the files read before
     # a check exists, the verifier looking again after.
     s.on_started(Tier.LOOK)
-    assert status(s)[0].startswith("reading the files...")
+    assert status(s)[0] == "Reading the files"
     s.run = judged(planted)
-    assert status(s)[0].startswith("looking again...")
+    assert status(s)[0] == "Looking again · reading the files"
 
 
 # --- the app, headless -------------------------------------------------------------
@@ -879,8 +879,18 @@ async def _wait(app, pilot, until, *, quiet_too: bool, timeout: float) -> None:
 
 
 def drawn_hints(app, **flags) -> str:
-    """The hints as the window draws them: one row, fitted to its pane's
-    width (item 15 of the plan)."""
+    """The keys as the window draws them: one row, fitted to its pane's
+    width (item 15 of the plan); without `flags`,
+    those of where focus is, the highlighted row's words among them."""
+    if not flags:
+        flags = dict(
+            menu=app._menu_focused(),
+            answering=app._answering(),
+            counting=app._counting(),
+            working=app._working(),
+            asking=app._asking(),
+            enter=app._enter_words(),
+        )
     return hints(app.session, width=samt.watch.pane_width(app.size.width), **flags)
 
 
@@ -1145,7 +1155,7 @@ async def test_a_watcher_that_cannot_start_leaves_shift_l_and_shift_c_working(pl
     )
     async with app.run_test(size=(60, 16)) as pilot:
         await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
-        assert "not watching" in str(app.query_one("#askrow").border_subtitle)
+        assert "not watching" in shown(app, "#status")
         await pilot.press("L")
         await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 2)
         await pilot.press("C")
@@ -1303,7 +1313,7 @@ def test_the_header_and_status_price_the_chat(planted: Path):
     assert "2 chat model calls" in "\n".join(header_right(s))
     s.on_started(Tier.CHAT)
     s.chat_call_now = 3
-    assert "answering (model call 3)..." in status(s)[0]
+    assert status(s)[0] == f"Answering · model call 3 of up to {MAX_CALLS}"
     queued = session()
     queued.on_started(Tier.LOOK)
     queued.on_ask("q?")
@@ -1315,42 +1325,50 @@ def test_the_status_line_says_the_probes_cost_while_the_run_is_in_flight(planted
     # before the wait and gone when the run is.
     s = session(root=planted)
     s.on_started(Tier.CHECK)
-    assert "checking (1 model call)..." in status(s)[0]
+    assert status(s)[0] == "Checking (1 model call)"
     s.telling = "probing 2 symbols on a copy of the project: up to 5 more runs of your tests, each up to 120s"
-    assert status(s)[0].startswith("probing 2 symbols on a copy of the project")
-    assert "checking (" not in status(s)[0]
+    assert status(s)[0].startswith("Checking · probing 2 symbols on a copy of the project")
+    assert "Checking (" not in status(s)[0]
     s.after(Tier.CHECK)
     assert s.telling is None
 
 
-def test_the_price_is_stated_before_it_is_paid():
-    # On the field's frame, with the model that will be paid for.
-    title = ask_title("some/model")
-    assert "1 model call" in title and str(MAX_CALLS) in title and "some/model" in title
-    assert "screen" in ASK_PLACEHOLDER
-    assert "/ ask" in HINTS
+def test_the_price_is_stated_before_it_is_paid(planted: Path):
+    """the plan, item 4: the chat's price is the status
+    row's while the ask field has focus -- the model, its base URL, the
+    calls and today's spend, rule 5's facts -- and it comes before what is
+    running, so a question typed during a check is priced too."""
+    s = session(root=planted, asks=samt.watch.asks_words("some/model", "https://openrouter.ai/api/v1/"))
+    s.today = samt.watch.ledger.Day(day="2026-11-13", calls=1, commands=0, tokens_in=0, tokens_out=0, spent=0.0123, unknown=0)
+    price = status(s, asking=True)[0]
+    assert price == f"Asks some/model (openrouter.ai/api/v1): 1 to {MAX_CALLS} calls; today $0.01"
+    s.on_started(Tier.CHECK)
+    assert status(s, asking=True)[0] == price and status(s)[0].startswith("Checking")
+    assert ASK_PLACEHOLDER == "/ to ask about this project"
 
 
 @pytest.mark.anyio
-async def test_the_field_is_framed_on_every_screen_with_the_model_and_the_status(planted: Path, monkeypatch):
+async def test_the_bar_is_three_rows_with_no_frame_on_every_screen(planted: Path, monkeypatch):
+    """the plan, item 4: under the rule, the status row,
+    the ask row and the keys row; no frame, no title, `watching` never said."""
     monkeypatch.setenv("SAMT_MODEL", "vendor/some-model")
     app, _, _ = make_app(planted)
     async with app.run_test(size=(80, 30)) as pilot:
         await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
         frame = app.query_one("#askrow")
-        assert str(frame.border_title) == ask_title("vendor/some-model")
-        assert "watching" in str(frame.border_subtitle)
-        assert frame.styles.border_top[0] == "round"
+        assert not frame.border_title and not frame.border_subtitle
+        assert frame.styles.border_top[0] in ("", "none") and frame.region.height == 1
+        assert shown(app, "#status") == samt.watch.NOT_CHECKED and "watching" not in shown(app, "#status")
         assert shown(app, "#prompt").startswith("❯")
         for key in ("T", "D", "S", "exclamation_mark", *(key for _, _, key in PANES)):
             await pilot.press(key)
             await pilot.pause()
-            assert frame.display and frame.region.height == 3, key
+            assert frame.display and frame.region.height == 1, key
             await pilot.press("escape")
             await pilot.pause()
         await pilot.press("slash")
         await pilot.pause()
-        assert app.query_one("#ask", Input).has_focus and frame.has_pseudo_class("focus-within")
+        assert app.query_one("#ask", Input).has_focus and shown(app, "#status").startswith("Asks vendor/some-model (")
 
 
 @pytest.mark.anyio
@@ -1621,7 +1639,7 @@ async def test_a_question_during_a_run_waits_and_answers_against_the_fresh_repor
         await pilot.press("slash")
         await pilot.press("h", "enter")
         await reached(app, pilot, lambda: app.session.chat_pending == "h")
-        assert asked == [] and "question queued" in str(app.query_one("#askrow").border_subtitle)
+        assert asked == [] and "question queued" in shown(app, "#status")
         gate.set()
         await settle(app, pilot, lambda: finished(app, Tier.CHAT) == 1)
         assert len(asked) == 1 and asked[0][2].run is not None
@@ -2722,16 +2740,19 @@ def test_every_command_is_a_priority_capital_the_field_declines_and_no_lowercase
     # The retired `R` types its letter in the field; `L` and `C` are commands.
     assert field.check_consume_key("R", "R")
     assert not field.check_consume_key("L", "L") and not field.check_consume_key("C", "C")
-    # The hints write each command as the chord that types it, in lowercase,
-    # and no hint shows a bare capital or a lowercase letter as a key.
+    # The keys write each command as the chord that types it, in lowercase,
+    # and no key shows a bare capital or a lowercase letter as a key.
     # The pane letters are the sidebar's to show (item 15): not here.
-    for key in ("shift+c check", "ctrl+l look again", "/ ask", "ctrl+q quit"):
-        assert key in HINTS
-    assert "letter pane" not in HINTS
-    assert not re.search(r"(^| )[A-Za-z] ", HINTS)
     s = session()
+    home = hints(showing(s, "home"))
+    for key in ("shift+c check", "esc menu", "ctrl+q quit"):
+        assert key in home
+    assert not re.search(r"(^| )[A-Za-z] ", home)
+    # The keys that left the row are said in `samt watch --help`.
+    for key, _ in samt.watch.MOVED_KEYS:
+        assert key in samt.cli.watch.__doc__
     for screen in ("tree", "distance", "state", "contradictions"):
-        assert re.search(r"shift\+[a-z!] report  ← menu", hints(showing(s, screen))), screen
+        assert re.search(r"shift\+[a-z!] report  esc menu  ctrl\+q quit$", hints(showing(s, screen))), screen
 
 
 def test_hints_say_what_the_keys_do_on_each_screen():
@@ -2741,13 +2762,15 @@ def test_hints_say_what_the_keys_do_on_each_screen():
         if screen in ("phases", "files", "history", "settings"):
             continue
         line = hints(showing(s, screen))
-        # ← returns to the sidebar wherever it does nothing else (item 15);
-        # in the Criterion tab's field it moves the cursor, so Escape there.
-        assert line.endswith(HINTS) and ("← menu" in line or (screen == "criterion" and "esc menu" in line)), screen
+        # At most four keys, how back to the sidebar and quit last
+        # (the plan, item 4).
+        assert line.endswith("esc menu  ctrl+q quit") and len(line.split("  ")) <= 4, screen
     # With the sidebar focused, its own keys, on every pane.
-    assert hints(s, menu=True) == f"{MENU_HINTS}  {HINTS}"
-    assert hints(showing(s, "report")).startswith("↑↓ move  enter fold/unfold")
-    assert "enter unfold/fold" in hints(showing(s, "state"))
+    assert hints(s, menu=True) == f"{MENU_HINTS}  ctrl+q quit"
+    assert hints(showing(s, "report")).startswith("enter fold  shift+c check")
+    assert hints(showing(s, "state")).startswith("enter unfold  shift+s report")
+    # On a row, the row's own words.
+    assert hints(showing(s, "agents"), enter="enter run them") == "enter run them  esc menu  ctrl+q quit"
 
 
 @pytest.mark.anyio
@@ -3067,10 +3090,10 @@ def test_on_a_goal_code_checks_end_to_end_every_price_of_shift_c_says_no_model_c
     assert "check the project against the goal (no model call)" in "\n".join(home_lines(s))
     assert "shift+c check (no model call)" in hints(s)
     s.on_started(Tier.CHECK)
-    assert status(s)[0].startswith("checking (no model call)...")
+    assert status(s)[0].startswith("Checking (no model call)")
     assert not any("1 model call" in line for line in priced(s))
     # The ask field's price does not move: a question always calls the model.
-    assert ask_title("some/model").startswith("ask · some/model · 1 model call")
+    assert status(replace(s, asks="some/model"), asking=True)[0].startswith(f"Asks some/model: 1 to {MAX_CALLS} calls")
 
 
 def test_on_a_goal_left_open_to_a_model_every_price_of_shift_c_says_one_call():
@@ -3085,7 +3108,7 @@ def test_until_the_rule_has_an_answer_the_window_states_the_call():
     # Never a lower price than the run may pay.
     s = session()
     assert s.model_needed is None
-    assert "shift+c check (1 model call)" in hints(s) and hints(s).endswith(HINTS)
+    assert "shift+c check (1 model call)" in hints(s) and hints(s).endswith("ctrl+q quit")
 
 
 def test_after_a_run_the_header_counts_the_calls_it_made_and_prices_the_next(planted: Path):
@@ -3144,7 +3167,7 @@ def free_lines(planted: Path) -> list[str]:
     write(planted, PROJECT_STATE, done)
     header_lines, _ = state(run.report, run.inputs, load(planted))
     lines += [line for line in text(header_lines) if "changed since these verdicts" in line]
-    lines.append(next(part for part in HINTS.split("  ") if part.startswith("ctrl+l")))
+    lines.append("ctrl+l look again")
     return lines
 
 
@@ -3170,7 +3193,7 @@ def test_no_window_line_uses_check_for_the_free_tier(planted: Path):
     assert len(free) == 10 and all(free)
     for line in free:
         assert not CHECK_WORD.search(line), line
-    assert free[:3] == ["reading the files...", "files read --:--:--", "looking again..."]
+    assert free[:3] == ["Reading the files", "files read --:--:--", "Looking again · reading the files"]
     assert free[-1] == "ctrl+l look again"
     # Every key the window names is said beside its own word: `shift+l` never
     # beside "check", `shift+c` never beside "look", and no line says "re-check".
@@ -3181,7 +3204,7 @@ def test_no_window_line_uses_check_for_the_free_tier(planted: Path):
     # The paid tier is the check, as `samt check` is.
     s = session(root=planted)
     s.on_started(Tier.CHECK)
-    assert status(s)[0].startswith("checking (1 model call)...")
+    assert status(s)[0].startswith("Checking (1 model call)")
     s.after(Tier.CHECK)
     s.on_check_done(judged(planted), datetime(2026, 10, 29, 9, 30))
     assert header_right(s)[1:] == ["1 check this session (0 model calls)", "checked 09:30:00"]
@@ -3196,8 +3219,7 @@ def test_shift_c_on_the_hints_is_priced_by_run_price_on_a_golden(tmp_path: Path,
     s = session(root=root)
     s.on_look_done(look(View(None, None, None), root, run_tests=False, timeout=5, recheck=never))
     assert run_price(s) == price
-    for line in (hints(s), hints(s, menu=True)):
-        assert f"shift+c check ({run_price(s)})" in line
+    assert f"shift+c check ({run_price(s)})" in hints(s)
     assert f"check the project against the goal ({run_price(s)})" in "\n".join(home_lines(s))
 
 
@@ -3227,7 +3249,7 @@ async def test_shift_r_starts_nothing_and_spends_nothing(planted: Path):
         for pane in ("H", "P", "F", "A"):
             await pilot.press(pane, "R")
             await settle(app, pilot, lambda: app.session.said == RETIRED)
-            assert RETIRED in str(app.query_one("#askrow").border_subtitle)
+            assert RETIRED in shown(app, "#status")
         assert calls == [] and app.session.runs == 0 and app.finished == [Tier.LOOK]
         assert tree(planted) == project and tree(config_dir()) == config  # no ledger line, no history
         # The check is `shift+c`, and starting it clears the word.
@@ -3419,7 +3441,7 @@ async def test_every_row_of_the_key_map_lands_where_the_plan_says(planted: Path)
         assert calls == [planted, planted]
         await pilot.press("R")
         await settle(app, pilot, lambda: app.session.said == RETIRED)
-        assert RETIRED in str(app.query_one("#askrow").border_subtitle) and app.session.runs == 2
+        assert RETIRED in shown(app, "#status") and app.session.runs == 2
         assert calls == [planted, planted] and finished(app, Tier.LOOK) == 2
         # shift+t: the Files pane. shift+d, shift+s, !: Phases on that tab.
         for key, pane, screen in (
@@ -3541,7 +3563,7 @@ async def test_the_sidebar_arrows_open_the_pane_and_right_or_enter_moves_into_it
         assert shown(app, "#hints").startswith(MENU_HINTS)
         await pilot.press("P")
         await pilot.pause()
-        assert shown(app, "#hints").startswith("↑↓ move  enter fold/unfold")
+        assert shown(app, "#hints").startswith("enter fold")
     assert calls == []
 
 
@@ -3777,7 +3799,7 @@ async def test_home_rows_open_where_they_say_and_start_nothing(planted: Path):
         await pilot.press("enter")
         await pilot.pause()
         todo = app.query_one("#todo", ListView)
-        assert app.focused is todo and hints(app.session).startswith("↑↓ move  enter open  ← menu")
+        assert app.focused is todo and shown(app, "#hints").startswith("enter set it up  shift+c check")
         items = list(todo.children)
         assert isinstance(items[0], samt.watch.TitleItem) and items[0].disabled
         assert todo.highlighted_child is items[1]
@@ -3867,10 +3889,10 @@ def test_a_run_opened_shows_its_report_and_its_own_keys(planted: Path):
     history.write(planted, judged(planted).report, source="cli", run_tests=False, model=None)
     s = showing(session(root=planted), "runs")
     s.on_read("runs", samt.cli.history_runs(planted))
-    assert hints(s).startswith("↑↓ move  enter open the run")
+    assert hints(s).startswith("enter open the run")
     s.on_open_run(0)
     assert samt.watch.tab_lines(s, "runs") == samt.views.recorded_lines(s.history.rows[0])
-    assert hints(s).startswith(samt.watch.OPENED_RUN_HINTS)
+    assert hints(s).startswith(samt.watch.OPENED_RUN_ENTER)
     # A later read with no run left closes the one opened.
     s.on_read("runs", None)
     assert s.opened_run is None
@@ -4096,10 +4118,10 @@ def test_a_conversation_is_one_at_a_time_and_keeps_its_lines_in_order():
     s.on_asked("Send it? [y/N] ", secret=False)
     assert talked.shown() == ["samt sync --write", "samt: one", "samt: two", "A title Send it? [y/N] "]
     assert s.waiting is talked
-    assert status(s)[0].startswith("samt sync --write: waiting for your answer")
+    assert status(s)[0] == "Waiting for your answer"
     s.on_answered("y")
     assert talked.lines[-1] == "A title Send it? [y/N] y" and s.waiting is None
-    assert status(s)[0].startswith("samt sync --write...")
+    assert status(s)[0].startswith("Syncing PROJECT_STATE.md")
     # A hidden answer is handed on and kept nowhere: the line is the prompt.
     s.on_asked("Key: ", secret=True)
     assert talked.secret
@@ -4160,7 +4182,7 @@ def test_a_question_waiting_in_another_pane_comes_in_front_and_no_line_says_it_w
 
 
 def test_the_answer_field_hints_say_escape_is_never_a_yes():
-    assert hints(session(), answering=True) == samt.watch.ANSWER_HINTS
+    assert hints(session(), answering=True) == f"{samt.watch.ANSWER_HINTS}  ctrl+q quit"
     assert "esc no answer (never a yes)" in samt.watch.ANSWER_HINTS
 
 
@@ -4243,7 +4265,7 @@ async def test_pause_and_resume_from_settings_write_the_flag_through_the_command
         rows = app.query_one("#setup-rows", ListView)
         assert app.focused is rows and rows.display
         assert [item.todo.runs for item in rows.children] == ["setup", "pause", "pause-all"]
-        assert hints(app.session).startswith("↑↓ move  enter start  ← menu")
+        assert shown(app, "#hints").startswith("enter answer them  esc menu")
         assert app.screen_text().splitlines()[-3:] == list(SETUP_ROWS)
         rows.index = 1
         await pilot.press("enter")
@@ -4778,11 +4800,9 @@ async def test_after_setup_in_the_window_its_answers_hold_and_the_status_line_sa
             assert app.session.run_tests and app._timeout == 300
             said = samt.watch.ANSWERS_SAID.format(what="tests run; 300s per test command")
             assert status(app.session)[0].startswith(said)
-            assert said in str(app.query_one("#askrow").border_subtitle)
-            # The status line's standing words follow too, as if typed at launch.
-            assert "--run-tests: shift+c and shift+l run the goal's test commands; a save does not" in status(app.session)[0]
+            assert said in shown(app, "#status")
             assert app.model == "openai/gpt-4.1" != before
-            assert app.query_one("#askrow").border_title == samt.watch.ask_title("openai/gpt-4.1")
+            assert app.session.asks.startswith("openai/gpt-4.1")
             # Said once: the next pane clears it, the answers stay.
             await pilot.press("H")
             await pilot.pause()
@@ -6248,7 +6268,7 @@ async def test_the_agents_pane_says_what_the_agents_are_and_the_line_that_runs_t
         assert pane_lines(app.session, "agents") == [AGENTS_ABOUT, "", NEVER_RUN]
         assert " ".join(shown(app, "#agents").split()) == " ".join(" ".join(pane_lines(app.session, "agents")).split())
         assert [item.todo.words for item in app.query_one("#agents-rows").children] == [AGENTS_RUN_WORDS]
-        assert hints(app.session).startswith("↑↓ move  enter start  ← menu")
+        assert shown(app, "#hints").startswith("enter run them  esc menu")
         assert app.query_one("#title-agents").display and not app.query_one("#talk-agents").has_class("-shown")
         assert "in a terminal" not in app.screen_text()
     assert calls == []
@@ -6468,7 +6488,7 @@ def test_the_agents_pane_s_words_keep_to_the_screen_rules():
         samt.views.AGENTS_RUN_WORDS,
         samt.views.AGENTS_AGAIN_WORDS,
         samt.views.AGENTS_START_WORDS,
-        samt.watch._SCREEN_HINTS["agents"],
+        samt.watch.MENU_KEY,
     ):
         assert not banned(words), words
 
@@ -6621,12 +6641,12 @@ def test_the_ask_row_steps_aside_only_for_a_conversation_on_the_screen_shown():
     s.on_asked("Send this to OpenRouter? [y/N] ", False)
     assert s.asked_here
     s.on_open("home")
-    assert not s.asked_here and "samt agents: waiting for your answer" in status(s)[0]
+    assert not s.asked_here and status(s)[0] == "Waiting for your answer"
     s.on_open("agents")
     s.on_answered("n")
     assert s.asked_here  # answered, the command still running
     s.on_went("the judge, model call 2")
-    assert samt.watch.working_words(s) == "samt agents: the judge, model call 2..."
+    assert samt.watch.working_words(s) == "Agents · the judge, model call 2"
     s.on_talk_done(0)
     assert not s.asked_here
 
@@ -6691,7 +6711,7 @@ async def test_the_next_pane_says_what_samt_next_does_what_it_could_name_and_the
         assert pane_lines(app.session, "next") == [NEXT_ABOUT, "", NEXT_UNCHECKED, NEXT_NONE_STORED]
         assert " ".join(shown(app, "#next").split()) == " ".join(" ".join(pane_lines(app.session, "next")).split())
         assert [item.todo.words for item in app.query_one("#next-rows").children] == [NEXT_RUN_WORDS]
-        assert hints(app.session).startswith("↑↓ move  enter start  ← menu")
+        assert shown(app, "#hints").startswith("enter start it  esc menu")
         assert app.query_one("#title-next").display and not app.query_one("#talk-next").has_class("-shown")
         assert "in a terminal" not in app.screen_text()
         # After a check: what samt next could write, each as its title names it.
@@ -6915,7 +6935,7 @@ def test_the_next_run_is_samt_next_with_the_flags_the_window_was_started_with_an
 def test_the_next_pane_s_words_keep_to_the_screen_rules():
     from samt.screen import banned
 
-    for words in (samt.watch._SCREEN_HINTS["next"], samt.chat.SCREEN_NOTES["next"]):
+    for words in (samt.watch.MENU_KEY, samt.chat.SCREEN_NOTES["next"]):
         assert not banned(words), words
 
 
@@ -7213,7 +7233,6 @@ async def test_the_health_tab_ends_on_the_probe_and_its_run_is_the_command_s_aft
         await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
         await probe_line(app, pilot)
         assert [item.todo.words for item in app.query_one("#health-rows").children] == [samt.views.PROBE_WORDS]
-        assert hints(app.session).startswith("↑↓ move  enter start  ← menu")
         await reached(app, pilot, lambda: app.session.waiting is not None)
         talked = app.session.talks["health"]
         assert talked.command == "samt doctor" and talked.asking == ASK_FIRST
@@ -7294,7 +7313,7 @@ def test_the_words_of_step_10_keep_to_the_screen_rules():
     from samt.screen import banned
 
     for words in (
-        samt.watch._SCREEN_HINTS["health"],
+        samt.watch.MENU_KEY,
         samt.chat.SCREEN_NOTES["report"],
         samt.chat.SCREEN_NOTES["health"],
         samt.views.INVESTIGATOR_WORDS,
@@ -7442,7 +7461,7 @@ def test_a_chat_turn_is_handed_nothing_of_the_sealed_tab():
     assert view.screen == "sealed" and view.screen_text == ""
     s.on_tab("report")
     assert s.chat_view(5, "the outline").screen_text == "the outline"
-    assert status(showing(session(), "sealed"))[0].startswith(samt.watch.WITHHELD_WORDS)
+    assert status(showing(session(), "sealed"), asking=True)[0].endswith(samt.watch.WITHHELD_WORDS)
     assert not status(showing(session(), "report"))[0].startswith(samt.watch.WITHHELD_WORDS)
 
 
@@ -7476,11 +7495,11 @@ async def test_with_the_sealed_tab_open_no_request_carries_what_it_shows(tmp_pat
         assert "    class SealedPricing(unittest.TestCase):" in talked.lines
         assert "class SealedPricing(unittest.TestCase):" in shown(app, "#talk-report .transcript")
         assert "Two items priced 5 and 7 come to 12." in shown(app, "#sealed-text")
-        # The frame says so, the field asks about the project, and the window hands nothing.
-        assert samt.watch.WITHHELD_WORDS in app.query_one("#askrow").border_subtitle
-        assert app.query_one("#ask", Input).placeholder == samt.watch.ASK_WITHHELD_PLACEHOLDER
+        # The status row says so while the field has focus, and the window hands nothing.
         assert app.screen_text() == ""
         await pilot.press("slash")
+        await pilot.pause()
+        assert shown(app, "#status").endswith(samt.watch.WITHHELD_WORDS)
         app.query_one("#ask", Input).value = "what does this test check?"
         await pilot.press("enter")
         await settle(app, pilot, lambda: app.session.chat_calls == 1)
@@ -7520,7 +7539,7 @@ async def test_show_run_and_remove_from_the_sealed_tab_are_the_command_s_lines(t
     async with app.run_test(size=(100, 30)) as pilot:
         await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
         await sealed_tab_opened(app, pilot)
-        assert hints(app.session).startswith(samt.watch._SCREEN_HINTS["sealed"])
+        assert shown(app, "#hints").endswith("esc menu  ctrl+q quit")
         await sealed_row(app, pilot, "seal 1.1 --show")
         await settle(app, pilot, lambda: app.session.talks["sealed"].code is not None)
         talked = app.session.talks["sealed"]
@@ -7661,9 +7680,9 @@ def test_the_words_of_step_11_keep_to_the_screen_rules():
     from samt.screen import banned
 
     for words in (
-        samt.watch._SCREEN_HINTS["sealed"],
+        samt.watch.MENU_KEY,
         samt.watch.WITHHELD_WORDS,
-        samt.watch.ASK_WITHHELD_PLACEHOLDER,
+        samt.watch.ASK_PLACEHOLDER,
         samt.chat.SCREEN_NOTES["sealed"],
         samt.views.SEALED_ABOUT,
         samt.views.SEAL_SHOW_WORDS,
@@ -7744,13 +7763,13 @@ def test_the_words_of_step_12_keep_to_the_screen_rules_and_each_row_is_one_line_
     for words in (
         samt.views.MEASURE_WORDS,
         samt.views.MEASURE_AGENTS_WORDS,
-        samt.watch._SCREEN_HINTS["measure"],
+        samt.watch.MENU_KEY,
         samt.chat.SCREEN_NOTES["measure"],
     ):
         assert not banned(words), words
     for row in samt.views.measure_rows():
         assert len(row.lines()) == 1 and len(row.lines()[0]) + 3 <= pane_width(80), row
-    assert samt.watch._SCREEN_HINTS["measure"] == "↑↓ move  enter start  ← menu"
+    assert samt.watch.hints(showing(session(), "measure"), enter="enter start it") == "enter start it  esc menu  ctrl+q quit"
 
 
 def test_while_samt_measure_runs_a_change_and_shift_c_wait_and_the_status_line_names_the_project():
@@ -7758,15 +7777,15 @@ def test_while_samt_measure_runs_a_change_and_shift_c_wait_and_the_status_line_n
     s.on_pane_tab("settings", "measure")
     assert s.on_talk("measure", "samt measure") is Tier.COMMAND
     s.on_started(Tier.COMMAND)
-    assert status(s)[0].startswith("samt measure...")
+    assert status(s)[0].startswith("Measuring")
     s.on_went("the checks, run 1, complete (1 of 18)")
-    assert status(s)[0].startswith("samt measure: the checks, run 1, complete (1 of 18)...")
+    assert status(s)[0].startswith("Measuring · the checks, run 1, complete (1 of 18)")
     # The window's checks wait: a save is counted, shift+c says what runs.
     assert s.on_change() is None and s.dirty
     assert s.on_check_requested() is None and "samt measure" in (s.note or "")
     # A question says it waits, in place of where the command is.
     s.on_asked("Run it? [y/N] ", False)
-    assert status(s)[0].startswith("samt measure: waiting for your answer")
+    assert status(s)[0] == "Waiting for your answer"
     s.on_answered("y")
     s.on_talk_done(0)
     assert s.after(Tier.COMMAND) is Tier.LOOK
@@ -7874,9 +7893,9 @@ async def test_a_yes_measures_in_the_pane_names_each_project_on_the_status_line_
         assert client.script == []  # every recorded reply was asked for: the run was complete
         # Each call was made with the status line naming its project.
         first = len(names)
-        assert seen[0].startswith(f"samt measure: {progress_words('plain', 'run1', 1, first, names[0])}...")
-        assert seen[first - 1].startswith(f"samt measure: {progress_words('plain', 'run1', first, first, names[-1])}...")
-        assert seen[first].startswith(f"samt measure: {progress_words('observe', 'run1', 1, first, names[0])}...")
+        assert seen[0].startswith(f"Measuring · {progress_words('plain', 'run1', 1, first, names[0])}")
+        assert seen[first - 1].startswith(f"Measuring · {progress_words('plain', 'run1', first, first, names[-1])}")
+        assert seen[first].startswith(f"Measuring · {progress_words('observe', 'run1', 1, first, names[0])}")
         # The command's lines: the question answered, `Running` with one line a
         # project, then the result.
         lines = list(talked.lines)
@@ -8308,7 +8327,7 @@ async def test_the_ask_row_stays_aside_for_the_whole_conversation_and_its_status
         assert app.session.asked_here and app.query_one("#askrow").has_class("-off")
         assert not app.query_one("#askrow").display and not app.query_one("#chat").display
         assert talk.query_one(".question").display
-        assert shown(app, f"#{talk.id} .prompt") == "samt pausing: model call 2..."
+        assert shown(app, f"#{talk.id} .prompt") == "samt pausing · model call 2"
         assert not talk.query_one(".answer").display and not talk.query_one(".hidden").display
         assert talk.parent.size.height == room
         gate.set()
@@ -8413,7 +8432,7 @@ async def test_the_agents_next_and_health_rows_are_a_list_with_the_highlight_foc
         assert item.todo.words == words and item.todo.press().startswith("Press Enter to ") and item.has_class("-highlight")
         # The text above holds no line Enter starts.
         assert words not in shown(app, {"agents": "#agents", "next": "#next", "health": "#settings"}[pane])
-        assert hints(app.session).startswith("↑↓ move  enter start")
+        assert shown(app, "#hints").startswith(f"enter {item.todo.does}")
         drawn = frame(app)[0].splitlines()
         assert any(item.todo.press() in row for row in drawn)
         assert not any(row.rstrip(" │").endswith("enter") for row in drawn)
@@ -8523,7 +8542,7 @@ async def test_the_check_s_notes_have_a_block_on_the_report_tab_and_the_status_l
         noted = samt.watch.check_notes(app.session)
         assert noted[:2] == [dropped, samt.watch.STALE_HERE]  # then where the run was recorded
         assert samt.watch.STALE_HERE == "PROJECT_STATE.md behind the disk -- Home: sync"
-        assert f"{len(noted)} notes from the check (Phases, Report)" in status(app.session)[0]
+        assert f"{len(noted)} notes from the check: Phases, Report" in status(app.session)[0]
         assert "proposer warning" not in status(app.session)[0]
         open_screen(app, "report")
         await pilot.pause()
@@ -8543,28 +8562,28 @@ async def test_the_check_s_notes_have_a_block_on_the_report_tab_and_the_status_l
 
 HINTS_KEPT = {
     80: {
-        "home": "↑↓ move  enter open  ← menu  shift+c check (1 model call)  ctrl+q quit",
-        "report": "↑↓ move  enter fold/unfold  ← menu  ctrl+q quit",
-        "agents": "↑↓ move  enter start  ← menu  shift+c check (1 model call)  ctrl+q quit",
-        "answering": "type the answer  enter answers  esc no answer (never a yes)  ctrl+q quit",
+        "home": "enter open  shift+c check (1 model call)  esc menu  ctrl+q quit",
+        "report": "enter fold  shift+c check (1 model call)  esc menu  ctrl+q quit",
+        "agents": "esc menu  ctrl+q quit",
+        "answering": "enter answers  esc no answer (never a yes)  ctrl+q quit",
     },
     100: {
-        "home": "↑↓ move  enter open  ← menu  shift+c check (1 model call)  / ask  ctrl+q quit",
-        "report": "↑↓ move  enter fold/unfold  ← menu  shift+c check (1 model call)  ctrl+q quit",
-        "agents": "↑↓ move  enter start  ← menu  shift+c check (1 model call)  / ask  ctrl+q quit",
-        "answering": "type the answer  enter answers  esc no answer (never a yes)  ctrl+q quit",
+        "home": "enter open  shift+c check (1 model call)  esc menu  ctrl+q quit",
+        "report": "enter fold  shift+c check (1 model call)  esc menu  ctrl+q quit",
+        "agents": "esc menu  ctrl+q quit",
+        "answering": "enter answers  esc no answer (never a yes)  pgup pgdn read back  ctrl+q quit",
     },
     120: {
-        "home": "↑↓ move  enter open  ← menu  shift+c check (1 model call)  / ask  ctrl+q quit  ctrl+l look again",
-        "report": "↑↓ move  enter fold/unfold  ← menu  shift+c check (1 model call)  / ask  ctrl+q quit  ctrl+l look again",
-        "agents": "↑↓ move  enter start  ← menu  shift+c check (1 model call)  / ask  ctrl+q quit  ctrl+l look again",
-        "answering": "type the answer  enter answers  esc no answer (never a yes)  ctrl+q quit  pgup pgdn read back",
+        "home": "enter open  shift+c check (1 model call)  esc menu  ctrl+q quit",
+        "report": "enter fold  shift+c check (1 model call)  esc menu  ctrl+q quit",
+        "agents": "esc menu  ctrl+q quit",
+        "answering": "enter answers  esc no answer (never a yes)  pgup pgdn read back  ctrl+q quit",
     },
 }
-"""What the hints keep at 80, 100 and 120 columns (item 15): one row, the
-pane's own keys first, then the check, the chat, the quit and the look, the
-last that does not fit dropped first -- but the quit, which stays whatever
-the width (item 5c of the plan)."""
+"""What the keys row keeps at 80, 100 and 120 columns: at most four keys
+since the plan, item 4 -- what Enter does, the screen's
+command key, how back, the quit -- all of them at every width; the quit
+stays whatever the width (item 5c of the plan)."""
 
 
 @pytest.mark.parametrize("columns", [80, 100, 120])
@@ -8634,12 +8653,12 @@ async def test_with_no_goal_the_hints_offer_no_check_and_shift_c_starts_nothing(
         assert "FINAL_RESULT.md" in app.session.missing
         for flags in ({}, {"menu": True}):
             drawn = hints(app.session, **flags)
-            assert "shift+c" not in drawn and "ctrl+l" not in drawn and drawn.endswith("/ ask  ctrl+q quit")
+            assert "shift+c" not in drawn and "ctrl+l" not in drawn and drawn.endswith("ctrl+q quit")
         await pilot.press("C")
         await pilot.pause()
         assert app.session.busy is None and app.session.runs == 0
         assert app.session.said == samt.watch.NO_GOAL_CHECK == "no goal yet: Home starts one"
-        assert samt.watch.NO_GOAL_CHECK in str(app.query_one("#askrow").border_subtitle)
+        assert samt.watch.NO_GOAL_CHECK in shown(app, "#status")
     assert calls == []
 
 

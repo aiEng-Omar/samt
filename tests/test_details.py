@@ -52,7 +52,7 @@ from samt.report import MODEL_WROTE, render_text
 from samt.screen import Breaks
 from samt.setup import read_line
 from samt.views import DETAILS_NOT_KEPT, KEPT_RUNS, flat, outline, wrote_keys
-from samt.watch import FOLD_MARK, COUNT_HINTS, Talked, Tier, Transcript, conversation_rows, talk_lines
+from samt.watch import FOLD_MARK, COUNT_ENTER, Talked, Tier, Transcript, conversation_rows, talk_lines
 
 runner = CliRunner()
 
@@ -403,8 +403,8 @@ async def test_after_the_agents_run_focus_is_on_its_count_lines_and_enter_opens_
         assert counts and talked.selected == counts[-1]
         # Focus on the result's count lines, the last marked, the keys said.
         await reached(app, pilot, lambda: isinstance(app.focused, Transcript))
-        assert samt.watch.hints(app.session, counting=True).startswith(COUNT_HINTS)
-        await reached(app, pilot, lambda: COUNT_HINTS in frame(app)[0].replace("\n", " ") or COUNT_HINTS.split("  ")[0] in frame(app)[0])
+        assert samt.watch.hints(app.session, counting=True).startswith(COUNT_ENTER)
+        await reached(app, pilot, lambda: COUNT_ENTER in frame(app)[0].replace("\n", " ") or COUNT_ENTER.split("  ")[0] in frame(app)[0])
         colours = frame(app)[1]
         # ↑ walks back through the count lines; at the first it scrolls instead.
         for at in reversed(counts[:-1]):
