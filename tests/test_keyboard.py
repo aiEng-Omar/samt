@@ -86,7 +86,7 @@ async def test_the_users_run_y_at_the_review_with_focus_on_the_transcript_writes
         app.focused.value = "a todo app"
         await _settled()
         await pilot.press("enter")
-        await reached(app, pilot, _asking(app, "none yet"))
+        await reached(app, pilot, _asking(app, "Not sure"))
         await _settled()
         await pilot.press("enter")
         await reached(app, pilot, _asking(app, f"Write this to {FINAL_RESULT}?"))
@@ -297,7 +297,7 @@ async def test_on_the_guide_between_questions_no_pane_opens_and_escape_on_the_we
         app.focused.value = "a todo app"
         await _settled()
         await pilot.press("enter")
-        await reached(app, pilot, _asking(app, "none yet"))
+        await reached(app, pilot, _asking(app, "Not sure"))
         await _settled()
         await pilot.press("enter")
         # The draft's call is running: no question waits, the guide has the window.
@@ -388,3 +388,86 @@ def test_at_a_terminal_a_yes_or_no_reads_y_n_and_enter_as_today():
         scripted = Scripted([typed])
         assert samt.setup._ask_yes_no(scripted.ask, scripted.say, "Start a repository here?", default) is expected
         assert scripted.asked[0].endswith("[Y/n] " if default else "[y/N] ")
+
+
+# --- the action rows, and a choice without a line under it (step 3) ---------------
+
+
+async def test_the_line_under_the_highlighted_row_moves_with_it_and_enter_on_the_check_row_checks(tmp_path: Path):
+    """the plan, item 3: what Enter does is said under the
+    highlighted row alone, and moves with the highlight; on the check's row
+    it says shift+c or Enter, and Enter checks, as the line says."""
+    from test_proposer import sample_project
+
+    root, _, _ = sample_project(tmp_path)
+    app, calls, _ = make_app(root)
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await pilot.press("h")
+        todo = app.query_one("#todo")
+        await reached(app, pilot, lambda: app.focused is todo)
+        await settle(app, pilot, lambda: True)
+
+        def drawn(item) -> str:
+            return item.query_one(Static).content.renderable.columns[-1]._cells[0].plain
+
+        def lines() -> dict[str, str]:
+            items = [item for item in todo.children if isinstance(item, samt.watch.TodoItem)]
+            return {item.todo.words: drawn(item) for item in items}
+
+        seen = []
+        for _ in range(len(todo.children)):
+            here = todo.highlighted_child
+            assert isinstance(here, samt.watch.TodoItem)
+
+            def lit(here=here) -> bool:
+                return [words for words, text in lines().items() if "Press " in text] == [here.todo.words]
+
+            await reached(app, pilot, lit)
+            pressed = {words: text for words, text in lines().items() if "Press " in text}
+            # The highlighted row alone has its line, and it ends the row.
+            assert list(pressed) == [here.todo.words] and pressed[here.todo.words].endswith(here.todo.press())
+            seen.append(here.todo)
+            if here.todo.runs == samt.views.CHECK_RUNS:
+                assert here.todo.press() == "Press shift+c or Enter to check."
+                break
+            await pilot.press("down")
+            await pilot.pause()
+        assert len(seen) > 1 and seen[-1].runs == samt.views.CHECK_RUNS
+        await pilot.press("enter")
+        await settle(app, pilot, lambda: finished(app, Tier.CHECK) == 1)
+    assert len(calls) == 1
+
+
+async def test_a_choice_has_no_line_under_its_rows_and_its_field_draws_no_cursor(tmp_path: Path):
+    """The walkthrough of 2026-11-13: under a list of rows the window said
+    `Enter chooses the one marked` and a cursor blinked on the field's row.
+    The last row is drawn on the field's row now, and the field draws blank."""
+    seen: dict[str, Any] = {}
+    LONG = "Not sure, and a row long enough that a field beside it would break it"
+
+    def body(root: Path, talk: samt.cli.Talk) -> None:
+        seen["at"] = talk.choose(samt.cli.GUIDE_CHOICE, ("Python", "Go", LONG))
+
+    app, _, _ = make_app(tmp_path)
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        app._command("samt test", body)
+        await reached(app, pilot, _asking(app, "Not sure", screen="home"))
+        talked = app.session.waiting
+        assert talked.shown()[-3:] == ["▸ Python", "  Go", f"  {LONG}"]
+        # The last row, on the field's row, keeps the pane's width: nothing is typed beside it.
+        from test_watch import frame
+
+        assert sum(f"  {LONG}" in row for row in frame(app)[0].splitlines()) == 1
+        assert samt.cli.PICK_ENTER not in "\n".join(talked.shown())
+        field = app.focused
+        assert isinstance(field, AnswerField)
+        assert field.render_line(0).text.strip() == ""
+        await _settled()
+        await pilot.press("a")  # types nothing at a choice
+        assert field.value == ""
+        await pilot.press("down", "enter")
+        await settle(app, pilot, lambda: app.session.talking is None)
+    assert seen["at"] == 1
+    assert talked.lines[-3:] == ("  Python", "▸ Go", f"  {LONG}")

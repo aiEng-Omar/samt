@@ -18,20 +18,28 @@ becoming a second judge or a quiet spender:
   other: it judges nothing, and it spends only on the description's typed
   yes, priced before the call. Each screen replaces the last (`Talk.page`),
   says its own keys (`Talk.hint`, `ctrl+q quit` always kept), and a choice
-  is rows with a mark that ↑↓ move (`Talk.pick`), its question line saying
-  what Enter does (`cli.PICK_ENTER`), never a question that reads as if
-  something must be typed (the walkthrough of 2026-11-10); Escape goes back
-  one screen. Since 2026-11-12 (the plan, item 2) each
+  is rows with a mark that ↑↓ move (`Talk.pick`), never a question that
+  reads as if something must be typed (the walkthrough of 2026-11-10);
+  since 2026-11-13 nothing is drawn under its rows -- its last row stands on
+  the field's own row, the field draws no cursor and types nothing, and the
+  hints row says what Enter does (the walkthrough of 2026-11-13: `Enter
+  chooses the one marked` and a blinking cursor stood under every list);
+  Escape goes back one screen. Since 2026-11-12 (the plan, item 2) each
   screen is one question, its title, with at most one plain line under it
   (`cli.guide_screen`); its step stands on the header's right
   (`Talk.mark`, `step 2 of 3`), and what the screen would have said in
   prose sits on a status row of the guide's own above its keys
   (`Talk.status`, `watch.guide_status`) -- the ask frame that carries the
   status elsewhere is hidden there. A field's example is its placeholder
-  (`Talk.example`), gone at the first key. Where no test command is found, it is chosen on a screen of
-  its own after the description, which says what a test command is for and
-  marks the one a language the description names; the description's price
-  covers the largest first call any of them makes. *Not now* opens Home with *Set up this folder* as its first row,
+  (`Talk.example`), gone at the first key. Where no test command is found,
+  the screen after the description asks `Which language?` (Python,
+  JavaScript or TypeScript, Rust, Go, Not sure) and picks the command from
+  the answer (`cli.LANGUAGES`; since 2026-11-13, the walkthrough: a person
+  knows the language, not the test command); where the description names
+  the language that screen is not shown and its command is taken
+  (`cli.named_runner`). The command is handed to the draft as a detected one
+  is, so its model has the language; `Not sure` hands it none. The
+  description's price covers the largest first call any of them makes. *Not now* opens Home with *Set up this folder* as its first row,
   which opens the guide again. Once the guide sets the folder up, Home says
   what to do next until the first check: the coding agent to start, the
   first message to send it (`notes.FIRST_MESSAGE`), the check; `ctrl+c`
@@ -334,9 +342,13 @@ becoming a second judge or a quiet spender:
   (item 7): the Agents pane's, the Next pane's and the Health tab's rows
   are lists of their own under their text, focused when the pane opens,
   and ↑ on the first goes up into the text. Every row has one form (item
-  14): its words on the left, and on the right what Enter does there --
-  `enter` where it starts something, `enter: <pane>` where it opens a pane,
-  `shift+c` on the check's -- bright on the highlighted row. Once a run of
+  14): its words, and under the highlighted row alone one line in the
+  bright tone saying what Enter does there, in a sentence (`Todo.press`:
+  `Press Enter to run them.`, `Press Enter to open Agents.`), which moves
+  with the highlight; nothing on the right (the plan,
+  item 3, 2026-11-13: at 80 columns the key on the far right was not seen).
+  A row the check's key starts says `Press shift+c or Enter to check.`, and
+  Enter on it checks (`views.CHECK_RUNS`). Once a run of
   `samt agents` in this window ended and the newest stored result is that
   run's (`ran_shown`, by the instant the body hands back), the run keeps
   the pane and the stored section is not drawn above it; when the stored

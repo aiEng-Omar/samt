@@ -859,10 +859,10 @@ def test_a_folder_with_no_goal_says_so_and_offers_the_first_steps():
     assert rows[2].words == "choose where model calls go and store the key (free)"
     # The first two start their commands here; setup's opens Settings on its
     # tab. What Enter does is on the right, in one form (item 14).
-    assert [(row.where, row.opens, row.runs) for row in rows] == [
-        ("enter", None, "init"),
-        ("enter", None, "draft"),
-        ("enter: Settings", "setup", None),
+    assert [(row.does, row.opens, row.runs) for row in rows] == [
+        ("create them", None, "init"),
+        ("start it", None, "draft"),
+        ("open Settings", "setup", None),
     ]
     assert rows[1].more == ("creates the two files first (free; nothing that exists is changed)",)
     one = home_views.Facts(None, None, missing=("PROJECT_STATE.md",))
@@ -882,11 +882,11 @@ def test_first_open_shows_the_goal_its_principles_and_starts_with_the_check(plan
     assert dict(status)["State file"] == ("PROJECT_STATE.md in step with the disk",)
     assert dict(status)["Mode"] == ("manual: nothing on save",)
     rows = home_views.start_here(facts)
-    assert [(row.number, row.where, row.words) for row in rows] == [
-        ("1", "shift+c", f"check the project against the goal ({NO_MODEL_CALL_PRICE})"),
-        ("2", "enter: Agents", "the agents read the code against the goal (paid; asks first)"),
+    assert [(row.number, row.press(), row.words) for row in rows] == [
+        ("1", "Press shift+c or Enter to check.", f"check the project against the goal ({NO_MODEL_CALL_PRICE})"),
+        ("2", "Press Enter to open Agents.", "the agents read the code against the goal (paid; asks first)"),
     ]
-    # The check row is the key's own row: Enter on it opens nothing. The
+    # The check row is the key's own row: Enter on it checks, opening nothing. The
     # agents' row opens their pane, whose own line runs them (step 8), and
     # starts nothing; it no longer names a command to type in a terminal.
     assert rows[0].opens is None and rows[1].opens == "agents" and rows[1].runs is None
@@ -905,7 +905,7 @@ def test_first_open_shows_the_goal_its_principles_and_starts_with_the_check(plan
     assert titled[2] == "  1  Start Claude Code here: claude"
     # Not set up: the guide's row first, which opens the guide again.
     rows = home_views.start_here(replace(facts, set_up=False))
-    assert [row.where for row in rows] == ["enter", "shift+c", "enter: Agents"]
+    assert [row.does for row in rows] == ["set it up", "check", "open Agents"]
     assert rows[0].words == home_views.SET_UP_FOLDER_WORDS and rows[0].runs == "guide"
     assert home_views.needs_you(facts) == []
     # No principles: said, never a blank.
@@ -934,7 +934,7 @@ def test_before_the_first_check_a_run_on_record_is_labelled_as_issued_then(plant
         "3 commits since the last full run (a1b2c3d)",
     )
     # Start here stays beneath: the recorded run is display, never this session's.
-    assert home_views.start_here(facts)[0].where == "shift+c"
+    assert home_views.start_here(facts)[0].runs == home_views.CHECK_RUNS
 
 
 @pytest.mark.parametrize("name", GOLDEN_NAMES)
@@ -988,16 +988,16 @@ def test_after_runs_the_groups_come_in_order_and_yours_names_what_to_type(plante
     yours = dict(home_views.needs_you(facts))["Yours to do"]
     # The state file's row starts `samt sync --write` in the window; the
     # instructions' row opens Next.
-    assert [(row.words, row.where, row.opens, row.runs) for row in yours] == [
+    assert [(row.words, row.does, row.opens, row.runs) for row in yours] == [
         (
             "PROJECT_STATE.md is behind the disk: sync rewrites the part samt keeps (free)",
-            "enter",
+            "sync it",
             None,
             "sync",
         ),
         (
             "samt can write 2 instructions for your coding agent: 2 next steps in phase 2, the current phase",
-            "enter: Next",
+            "open Next",
             "next",
             None,
         ),
@@ -1005,7 +1005,7 @@ def test_after_runs_the_groups_come_in_order_and_yours_names_what_to_type(plante
     lines = home_views.home_text(facts)
     at = lines.index("Needs you")
     assert lines[at - 1] == "" and lines[at + 1] == "  From the checks"
-    assert lines[at + 2] == "2.1  a Done line the disk disproves  enter: contradictions"
+    assert lines[at + 2] == "2.1  a Done line the disk disproves"
     assert lines[at + 3].startswith("    > src/app/report.py")
 
 
@@ -1025,7 +1025,7 @@ def test_the_next_pane_before_anything_is_stored_names_what_samt_next_could_writ
     assert next_pane(NextStore(), one, True) == [
         NEXT_ABOUT, "", "samt can name 1 instruction now: a Done line the disk disproves, 2.1", NEXT_NONE_STORED
     ]
-    assert [(row.words, row.where, row.runs) for row in next_rows()] == [(NEXT_RUN_WORDS, "enter", home_views.NEXT_RUNS)]
+    assert [(row.words, row.does, row.runs) for row in next_rows()] == [(NEXT_RUN_WORDS, "start it", home_views.NEXT_RUNS)]
     # More than one: what they are by kind (item 11), then each.
     two = (*one, home_views.Named("next-step", 2, "next step, 2.2"))
     assert next_pane(NextStore(), two, True)[2:5] == [
@@ -1123,7 +1123,7 @@ def test_a_draft_row_without_a_key_says_why_on_its_own_line_and_goes_to_what_it_
     ):
         [row] = [row for row in home_views.start_here(facts) if row.words == home_views.DRAFT_WORDS]
         assert row.more == (home_views.NEEDS_KEY,) == ("needs a key: choose where model calls go first",)
-        assert (row.runs, row.opens, row.where) == (None, "setup", "enter: Settings")
+        assert (row.runs, row.opens, row.does) == (None, "setup", "open Settings")
         assert home_views.NEEDS_KEY in home_views.home_text(facts)[-5:] or any(home_views.NEEDS_KEY in line for line in home_views.home_text(facts))
 
 
@@ -1140,7 +1140,7 @@ def test_the_note_is_a_row_of_yours_to_do_once_both_files_are_here(planted: Path
     none = home_views.yours_to_do(home_views.Facts(inputs, None))
     assert none == []  # nothing wanted
     [any_file] = home_views.yours_to_do(home_views.Facts(inputs, None, no_note=()))
-    assert (any_file.words, any_file.runs, any_file.where) == (home_views.NOTE_ANY_WORDS, "note", "enter")
+    assert (any_file.words, any_file.runs, any_file.does) == (home_views.NOTE_ANY_WORDS, "note", "add it")
     [two] = home_views.yours_to_do(home_views.Facts(inputs, None, no_note=("CLAUDE.md", "AGENTS.md")))
     assert two.words == "CLAUDE.md, AGENTS.md have no note for your coding agent: samt adds one (free; asks first)"
     # A folder with no goal: Home's first steps, and the note is inside init's flow.
@@ -1149,9 +1149,9 @@ def test_the_note_is_a_row_of_yours_to_do_once_both_files_are_here(planted: Path
 
 def test_the_hooks_tab_s_rows_start_the_install_and_the_removal():
     rows = home_views.hooks_rows()
-    assert [(row.where, row.words, row.runs) for row in rows] == [
-        ("enter", home_views.HOOKS_INSTALL_WORDS, "hooks-install"),
-        ("enter", home_views.HOOKS_REMOVE_WORDS, "hooks-remove"),
+    assert [(row.does, row.words, row.runs) for row in rows] == [
+        ("choose the coding agents", home_views.HOOKS_INSTALL_WORDS, "hooks-install"),
+        ("start it", home_views.HOOKS_REMOVE_WORDS, "hooks-remove"),
     ]
     # Each says it is free and that it asks before it writes.
     assert all("free" in row.words and "then asks" in row.words for row in rows)
@@ -1172,9 +1172,11 @@ def test_the_report_tab_s_rows_are_the_check_priced_and_the_investigator_which_e
     first. On a goal code checks end to end `--deep` changes nothing, and
     the row says so with the check's price."""
     check, deep = home_views.report_rows("1 model call", None)
-    assert (check.where, check.words, check.runs, check.opens) == ("shift+c", "check (1 model call)", None, None)
-    assert (deep.where, deep.words, deep.runs) == ("enter", home_views.INVESTIGATOR_WORDS, "investigate")
-    assert "paid" in deep.words and "asks first" in deep.words and len(f"{deep.words}  enter") <= 61
+    assert (check.press(), check.words, check.runs, check.opens) == (
+        "Press shift+c or Enter to check.", "check (1 model call)", home_views.CHECK_RUNS, None
+    )
+    assert (deep.press(), deep.words, deep.runs) == ("Press Enter to start it.", home_views.INVESTIGATOR_WORDS, "investigate")
+    assert "paid" in deep.words and "asks first" in deep.words and len(deep.words) <= 61
     _, free = home_views.report_rows("no model call", False)
     assert free.runs == "investigate" and free.words.endswith("(no model call here)") and "paid" not in free.words
     assert home_views.report_rows("1 model call", True)[1].words == home_views.INVESTIGATOR_WORDS
@@ -1217,13 +1219,16 @@ def test_every_row_says_what_enter_does_on_its_right_and_none_on_its_left(plante
     ]
     assert not any(hasattr(row, "key") for row in every)
     for row in every:
-        if row.runs is not None:
-            assert row.where == "enter", row
+        # What Enter does is a sentence under the highlighted row, never on
+        # either side of it (the plan, item 3).
+        if row.runs == home_views.CHECK_RUNS:
+            assert row.press() == "Press shift+c or Enter to check.", row
         elif row.opens is not None:
-            assert row.where.startswith("enter: "), row
+            assert row.press().startswith("Press Enter to open "), row
         else:
-            assert row.where == "shift+c", row
-        assert row.lines()[0].endswith(f"  {row.where}") and not row.lines()[0].startswith(("enter", "shift+c"))
+            assert row.runs is not None and row.press().startswith("Press Enter to "), row
+        assert row.press().endswith(".")
+        assert not row.lines()[0].endswith(("enter", "shift+c", row.does)) and not row.lines()[0].startswith(("enter", "shift+c"))
     assert {row.runs for row in every} >= {
         home_views.AGENTS_RUNS, home_views.NEXT_RUNS, home_views.PROBE_RUNS, KEPT_RUNS, "investigate", "sync", "note"
     }

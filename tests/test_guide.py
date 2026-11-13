@@ -309,38 +309,48 @@ def test_with_no_model_the_description_screen_offers_to_write_the_goal_yourself(
 
 
 @pytest.mark.parametrize(
-    ("description", "marked"),
-    [("a Python CLI that keeps notes", "uv run pytest"), ("a small Rust tool", "cargo test"), ("a todo app", "uv run pytest")],
+    ("description", "answers", "command"),
+    [
+        ("a Python CLI that keeps notes", [], "uv run pytest"),
+        ("a small Rust tool", [], "cargo test"),
+        ("a todo app", [""], "uv run pytest"),
+        ("a todo app", ["5"], None),
+    ],
 )
-def test_the_test_command_is_asked_after_the_description_with_the_row_its_language_marks(
-    tmp_path: Path, monkeypatch, keyed, no_git, description, marked
+def test_the_language_is_asked_after_the_description_unless_it_names_one(
+    tmp_path: Path, monkeypatch, keyed, no_git, description, answers, command
 ):
-    """The walkthrough of 2026-11-10: the test command was asked before the
-    description, and a new user may not know what `uv run pytest` is. The
-    description comes first; the tests screen after it is one question, each
-    row says what it is for, the one marked is the language the description
-    names, and the command chosen is the one the draft is told."""
+    """The walkthrough of 2026-11-13: a new user knows the language, not the
+    test command. Asked after the description, one question -- `Which
+    language?` -- whose rows are languages, and the command picked from the
+    one taken; not asked at all when the description names it. The command
+    is the one the draft is told, so its model has the language; `Not sure`
+    tells it none."""
     from test_draft import drafted
 
     client = ScriptedClient(drafted())
     use_client(monkeypatch, client)
-    # Set up; the description; Enter takes the row marked; the review's no; then the end.
-    scripted = run(tmp_path, ["", description, "", "n"], window=True, home=True)
+    # Set up; the description; the language, when asked; the review's no; then the end.
+    scripted = run(tmp_path, ["", description, *answers, "n"], window=True, home=True)
     screens = scripted.screens()
     goal_at = next(at for at, shown in enumerate(screens) if shown[0] == samt.cli.DESCRIBE_QUESTION)
-    tests_at = next(at for at, shown in enumerate(screens) if shown[0] == samt.cli.TESTS_QUESTION)
-    assert goal_at < tests_at
-    assert not any(line.startswith(("▸ ", "  uv run pytest")) for line in screens[goal_at])
-    assert samt.cli.NO_TEST_NEXT in scripted.statuses and samt.cli.TESTS_STATUS in scripted.statuses
-    tests = screens[tests_at]
-    _one_question(tests)
-    assert tests[2] == f"  {samt.cli.TESTS_PLAIN}"
-    rows = [line[2:] for line in tests if line[:2] in ("▸ ", "  ") and line[2:].split("  ")[0].strip() in {samt.cli.runner_words(argv) for argv in CHOSEN}]
-    assert [row.split("  ")[0].strip() for row in rows] == [samt.cli.runner_words(argv) for argv in CHOSEN]
-    assert "Python, with uv" in rows[0] and "Rust" in rows[3]
-    assert [line for line in tests if line.startswith("▸ ")][0][2:].startswith(marked)
+    asked = [at for at, shown in enumerate(screens) if shown[0] == samt.cli.TESTS_QUESTION]
+    assert len(asked) == (1 if answers else 0)
+    if answers:
+        tests = screens[asked[0]]
+        assert goal_at < asked[0]
+        _one_question(tests)
+        assert tests[2] == f"  {samt.cli.TESTS_PLAIN}"
+        rows = [line[2:] for line in tests if line[:2] in ("▸ ", "  ") and line[2:] in {words for words, _ in samt.cli.LANGUAGES}]
+        assert rows == ["Python", "JavaScript or TypeScript", "Rust", "Go", "Not sure"]
+        assert [line for line in tests if line.startswith("▸ ")] == ["▸ Python"]
+        assert samt.cli.TESTS_STATUS in scripted.statuses
     [call] = client.calls
-    assert f"This project's test command is {marked} " in call["messages"][0]["content"] or marked in str(call)
+    system = call["messages"][0]["content"]
+    if command is None:
+        assert "This project's test command is" not in system
+    else:
+        assert f"This project's test command is {command} " in system
 
 
 def test_a_choice_in_the_window_says_what_enter_does_and_at_a_terminal_prints_its_letters(tmp_path: Path, keyed):

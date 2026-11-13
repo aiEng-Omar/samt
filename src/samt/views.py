@@ -1392,31 +1392,41 @@ class Facts:
         return self.guided and self.set_up and not self.missing and self.report is None
 
 
-ENTER = "enter"
-"""On the right of a row Enter starts something on (`Todo.where`)."""
+CHECK_RUNS = "check"
+"""`Todo.runs` of a row the check's key starts: Enter starts it too, as
+`shift+c` does (the plan, item 3)."""
 
 
 @dataclass(frozen=True)
 class Todo:
     """One row of a list Enter acts on -- Start here, "Needs you", a pane's
     or a tab's rows: a number or a kind, its words, the lines beneath them,
-    and on the right what Enter does there (`where`): `enter` on a row that
-    starts something, `enter: <pane>` on one that opens a pane, `shift+c` on
-    the check's, which the key starts (one form for every row, item 14 of
-    the plan). `opens` is the pane or tab Enter
-    opens; `runs`, the command Enter starts in the pane, by its name in the
-    window's table (`watch.COMMANDS`); neither, and Enter does nothing."""
+    and what Enter does there (`does`, the action's words: `run them`, `open
+    Agents`), said under the row while it is highlighted (`press`) and never
+    on its right (the plan, item 3; one form for every
+    row, item 14 of the plan). `opens` is the pane
+    or tab Enter opens; `runs`, the command Enter starts in the pane, by its
+    name in the window's table (`watch.COMMANDS`), or `CHECK_RUNS`, the
+    check `shift+c` starts too; neither, and Enter does nothing."""
 
     number: str
     words: str
     more: tuple[str, ...] = ()
-    where: str = ""
+    does: str = ""
     opens: str | None = None
     runs: str | None = None
 
     def lines(self) -> list[str]:
-        head = "  ".join(part for part in (self.number, self.words, self.where) if part)
+        head = "  ".join(part for part in (self.number, self.words) if part)
         return [head, *(f"    {line}" for line in self.more)]
+
+    def press(self) -> str:
+        """The line under the row while it is highlighted, in a sentence:
+        `Press Enter to run them.`; on a row the check's key starts, `Press
+        shift+c or Enter to check.` Empty where Enter does nothing."""
+        if self.runs == CHECK_RUNS:
+            return "Press shift+c or Enter to check."
+        return f"Press Enter to {self.does}." if self.does else ""
 
 
 @dataclass(frozen=True)
@@ -1493,8 +1503,11 @@ def setup_rows(paused: bool, set_up: bool = True) -> list[Todo]:
         rows += [(RESUME_WORDS, "resume"), (RESUME_ALL_WORDS, "resume-all")]
     elif set_up:
         rows += [(PAUSE_WORDS, "pause"), (PAUSE_ALL_WORDS, "pause-all")]
-    return [Todo(number="", words=words, where=ENTER, runs=runs) for words, runs in rows]
+    return [Todo(number="", words=words, does=SETUP_DOES[runs], runs=runs) for words, runs in rows]
 
+
+SETUP_DOES = {"setup": "answer them", "resume": "resume", "resume-all": "resume", "pause": "pause", "pause-all": "pause"}
+"""What Enter does on each of the Setup tab's rows."""
 
 AGENTS_START_WORDS = "the agents read the code against the goal (paid; asks first)"
 """Start here's row before the agents ever ran here: it opens the Agents
@@ -1546,7 +1559,7 @@ def agents_rows(stored: bool) -> list[Todo]:
     """The Agents pane's row, a list of its own under its text (item 7 of
     the plan): `samt agents`, again once a result is
     stored. Its screen says what it sends and costs, then asks."""
-    return [Todo(number="", words=AGENTS_AGAIN_WORDS if stored else AGENTS_RUN_WORDS, where=ENTER, runs=AGENTS_RUNS)]
+    return [Todo(number="", words=AGENTS_AGAIN_WORDS if stored else AGENTS_RUN_WORDS, does="run them", runs=AGENTS_RUNS)]
 
 
 @dataclass(frozen=True)
@@ -1699,7 +1712,7 @@ def next_rows() -> list[Todo]:
     """The Next pane's row, a list of its own under its text (item 7 of
     the plan): `samt next`, whose screen says what it
     sends and costs, then asks."""
-    return [Todo(number="", words=NEXT_RUN_WORDS, where=ENTER, runs=NEXT_RUNS)]
+    return [Todo(number="", words=NEXT_RUN_WORDS, does="start it", runs=NEXT_RUNS)]
 
 
 HOOKS_INSTALL_WORDS = "install the hooks (free; says what it writes, then asks)"
@@ -1712,8 +1725,8 @@ def hooks_rows() -> list[Todo]:
     and `samt hooks --uninstall`. Each lists what it would change and asks
     before anything is written, where the command line, whose flag is its
     consent, asks nothing."""
-    rows = [(HOOKS_INSTALL_WORDS, "hooks-install"), (HOOKS_REMOVE_WORDS, "hooks-remove")]
-    return [Todo(number="", words=words, where=ENTER, runs=runs) for words, runs in rows]
+    rows = [(HOOKS_INSTALL_WORDS, "hooks-install", "choose the coding agents"), (HOOKS_REMOVE_WORDS, "hooks-remove", "start it")]
+    return [Todo(number="", words=words, does=does, runs=runs) for words, runs, does in rows]
 
 
 MEASURE_WORDS = "measure the checks and the observations (paid; asks first)"
@@ -1726,7 +1739,7 @@ def measure_rows() -> list[Todo]:
     observations, and `samt measure --layer agents`. Each is the command's
     body: its four items and `Run it? [y/N]` before anything is spent."""
     rows = [(MEASURE_WORDS, "measure"), (MEASURE_AGENTS_WORDS, "measure-agents")]
-    return [Todo(number="", words=words, where=ENTER, runs=runs) for words, runs in rows]
+    return [Todo(number="", words=words, does="start it", runs=runs) for words, runs in rows]
 
 
 INVESTIGATOR_WORDS = "check with the investigator (paid; asks first)"
@@ -1740,13 +1753,13 @@ costs are its screen's four items, said before its question."""
 def report_rows(price: str, model_needed: bool | None) -> list[Todo]:
     """The Report tab's two run rows, under the outline (step 10 of
     the plan): `shift+c`, the check, priced as every place
-    in the window prices it, which Enter does not start -- the key does, as
-    on Home -- and the investigator's, which Enter starts as the pane's
-    conversation, asking before anything is spent."""
+    in the window prices it, which Enter starts too, as on Home
+    (the plan, item 3) -- and the investigator's, which
+    Enter starts as the pane's conversation, asking before anything is spent."""
     deep = INVESTIGATOR_FREE_WORDS.format(price=price) if model_needed is False else INVESTIGATOR_WORDS
     return [
-        Todo(number="", words=f"check ({price})", where="shift+c"),
-        Todo(number="", words=deep, where=ENTER, runs="investigate"),
+        Todo(number="", words=f"check ({price})", does="check", runs=CHECK_RUNS),
+        Todo(number="", words=deep, does="start it", runs="investigate"),
     ]
 
 
@@ -1766,7 +1779,7 @@ def kept_row(lines: Sequence[str], open: bool) -> Todo:
     the lines beneath it open; Enter on it starts nothing."""
     mark = FOLD_GLYPH[open]
     words = f"{mark} " + KEPT_WORDS.format(count=f"{len(lines)} line{'s' if len(lines) != 1 else ''}")
-    return Todo(number="", words=words, more=tuple(lines) if open else (), where=ENTER, runs=KEPT_RUNS)
+    return Todo(number="", words=words, more=tuple(lines) if open else (), does="close it" if open else "open it", runs=KEPT_RUNS)
 
 
 SEALED_ABOUT = (
@@ -1809,21 +1822,25 @@ def sealed_rows(rows: Iterable[Sealable]) -> list[Todo]:
     for row in rows:
         if row.orphan:
             todos += [
-                Todo(number="-", words=SEAL_ORPHAN_SHOW_WORDS.format(id=row.label), where=ENTER, runs=f"seal {row.label} --show"),
-                Todo(number="-", words=SEAL_ORPHAN_REMOVE_WORDS.format(id=row.label), where=ENTER, runs=f"seal {row.label} --remove"),
+                Todo(number="-", words=SEAL_ORPHAN_SHOW_WORDS.format(id=row.label), does="show it", runs=f"seal {row.label} --show"),
+                Todo(number="-", words=SEAL_ORPHAN_REMOVE_WORDS.format(id=row.label), does="remove it", runs=f"seal {row.label} --remove"),
             ]
         elif row.sealed:
             runnable = True
             todos += [
-                Todo(number=row.label, words=words, where=ENTER, runs=f"seal {row.label}{flag}")
-                for words, flag in ((SEAL_SHOW_WORDS, " --show"), (SEAL_RUN_WORDS, " --run"), (SEAL_REMOVE_WORDS, " --remove"))
+                Todo(number=row.label, words=words, does=does, runs=f"seal {row.label}{flag}")
+                for words, flag, does in (
+                    (SEAL_SHOW_WORDS, " --show", "show it"),
+                    (SEAL_RUN_WORDS, " --run", "run it"),
+                    (SEAL_REMOVE_WORDS, " --remove", "remove it"),
+                )
             ]
         elif row.why is not None:
             todos.append(Todo(number=row.label, words=SEAL_CANNOT_WORDS.format(why=row.why)))
         else:
-            todos.append(Todo(number=row.label, words=SEAL_DRAFT_WORDS, where=ENTER, runs=f"seal {row.label}"))
+            todos.append(Todo(number=row.label, words=SEAL_DRAFT_WORDS, does="start it", runs=f"seal {row.label}"))
     if runnable:
-        todos.append(Todo(number="", words=SEAL_RUN_ALL_WORDS, where=ENTER, runs="seal --run"))
+        todos.append(Todo(number="", words=SEAL_RUN_ALL_WORDS, does="run them", runs="seal --run"))
     return todos
 
 
@@ -1837,7 +1854,7 @@ def health_rows() -> list[Todo]:
     """The Health tab's row, a list of its own under the doctor's checks
     (item 7 of the plan): the probe, which asks
     `Run it? [y/N]` before its call."""
-    return [Todo(number="", words=PROBE_WORDS, where=ENTER, runs=PROBE_RUNS)]
+    return [Todo(number="", words=PROBE_WORDS, does="start it", runs=PROBE_RUNS)]
 
 
 AGENTS_ASK = (
@@ -1945,9 +1962,9 @@ def draft_row(facts: Facts) -> Todo | None:
     if "FINAL_RESULT.md" not in facts.missing and not facts.scaffold:
         return None
     if not facts.keyed:
-        return Todo(number="", words=DRAFT_WORDS, more=(NEEDS_KEY,), where="enter: Settings", opens="setup")
+        return Todo(number="", words=DRAFT_WORDS, more=(NEEDS_KEY,), does="open Settings", opens="setup")
     more = (f"creates {_files(facts.missing)} first ({UNCHANGED})",) if facts.missing else ()
-    return Todo(number="", words=DRAFT_WORDS, more=more, where=ENTER, runs="draft")
+    return Todo(number="", words=DRAFT_WORDS, more=more, does="start it", runs="draft")
 
 
 def _files(missing: tuple[str, ...]) -> str:
@@ -1961,9 +1978,9 @@ def start_here(facts: Facts) -> list[Todo]:
     still the scaffold, checked or not -- the check, and the agents when they
     never ran here. After a check, nothing else: "Needs you" says what is next."""
     setup = (
-        Todo(number="", words=SET_UP_FOLDER_WORDS, where=ENTER, runs="guide")
+        Todo(number="", words=SET_UP_FOLDER_WORDS, does="set it up", runs="guide")
         if not facts.set_up
-        else Todo(number="", words=SETUP_FIRST_WORDS, where="enter: Settings", opens="setup")
+        else Todo(number="", words=SETUP_FIRST_WORDS, does="open Settings", opens="setup")
     )
     draft = draft_row(facts)
     rows: list[Todo] = []
@@ -1973,7 +1990,7 @@ def start_here(facts: Facts) -> list[Todo]:
     if not facts.set_up:
         rows.append(setup)
     if facts.missing:
-        rows.append(Todo(number="", words=f"create {_files(facts.missing)} ({UNCHANGED})", where=ENTER, runs="init"))
+        rows.append(Todo(number="", words=f"create {_files(facts.missing)} ({UNCHANGED})", does="create them" if len(facts.missing) == 2 else "create it", runs="init"))
         if draft is not None:
             rows.append(draft)
         if facts.set_up:
@@ -1982,9 +1999,9 @@ def start_here(facts: Facts) -> list[Todo]:
         if draft is not None:
             rows.append(draft)
         if facts.report is None:
-            rows.append(Todo(number="", words=f"check the project against the goal ({facts.price})", where="shift+c"))
+            rows.append(Todo(number="", words=f"check the project against the goal ({facts.price})", does="check", runs=CHECK_RUNS))
             if facts.agents is None:
-                rows.append(Todo(number="", words=AGENTS_START_WORDS, where="enter: Agents", opens="agents"))
+                rows.append(Todo(number="", words=AGENTS_START_WORDS, does="open Agents", opens="agents"))
     return [replace(row, number=str(number)) for number, row in enumerate(rows, start=1)]
 
 
@@ -2006,7 +2023,7 @@ def from_the_checks(report: Report | None) -> list[Todo]:
                 number=", ".join(keys),
                 words=CONTRADICTED_WORDS,
                 more=(f"> {item}",),
-                where="enter: contradictions",
+                does="open Contradictions",
                 opens="contradictions",
             )
         )
@@ -2018,7 +2035,7 @@ def from_the_checks(report: Report | None) -> list[Todo]:
                         number=f"{phase.number}.{criterion.number}",
                         words=BROKEN_WORDS,
                         more=(criterion.text,),
-                        where="enter: Phases",
+                        does="open Phases",
                         opens="report",
                     )
                 )
@@ -2037,7 +2054,7 @@ def from_the_agents(agents: Agents | None) -> list[Todo]:
             number=opinion.kind,
             words=f"on {opinion.where}: {opinion.concern}",
             more=(f"({opinion.note})",) if opinion.note else (),
-            where="enter: Agents",
+            does="open Agents",
             opens="agents",
         )
         for opinion in agents.opinions
@@ -2050,7 +2067,7 @@ def yours_to_do(facts: Facts) -> list[Todo]:
     it is wanted (`needs_you` leaves all of it out until both files are here)."""
     rows: list[Todo] = []
     if facts.behind:
-        rows.append(Todo(number="", words=SYNC_WORDS, where=ENTER, runs="sync"))
+        rows.append(Todo(number="", words=SYNC_WORDS, does="sync it", runs="sync"))
     if facts.named:
         count = len(facts.named)
         plural = "" if count == 1 else "s"
@@ -2058,7 +2075,7 @@ def yours_to_do(facts: Facts) -> list[Todo]:
             Todo(
                 number="",
                 words=f"samt can write {count} instruction{plural} for your coding agent: {named_words(facts.named)}",
-                where="enter: Next",
+                does="open Next",
                 opens="next",
             )
         )
@@ -2069,7 +2086,7 @@ def yours_to_do(facts: Facts) -> list[Todo]:
             if names
             else NOTE_ANY_WORDS
         )
-        rows.append(Todo(number="", words=words, where=ENTER, runs="note"))
+        rows.append(Todo(number="", words=words, does="add it", runs="note"))
     return rows
 
 

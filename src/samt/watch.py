@@ -342,6 +342,7 @@ from samt.views import (
     next_rows,
     health_rows,
     AGENTS_RUNS,
+    CHECK_RUNS,
     NEXT_RUNS,
     PROBE_RUNS,
     KEPT_RUNS,
@@ -871,13 +872,14 @@ class Talked:
     @property
     def pinned(self) -> str | None:
         """The line drawn beside the answer field: the question -- or, at a
-        choice whose rows have letters, its last row: its letters and its
-        mark say what answers it, and the field's row is not spent on
-        nothing (at 80 by 24 a paid question's four items must stay on
-        screen above it, the agent layer's rule 5)."""
+        choice, its last row: its mark (and its letters) say what answers
+        it, and the field's row is not spent on nothing (at 80 by 24 a paid
+        question's four items must stay on screen above it, the agent
+        layer's rule 5). No line under a list says what Enter does there
+        (`PICK_ENTER`, the walkthrough of 2026-11-13): the hints row does."""
         if self.asking is None:
             return None
-        return self.choice_block()[-1] if self.letters else self.asking
+        return self.choice_block()[-1] if self.choices else self.asking
 
     def choice_block(self) -> list[str]:
         """A choice as drawn, whole: at a question drawn above its rows
@@ -894,10 +896,10 @@ class Talked:
         return rows
 
     def choice_rows(self) -> list[str]:
-        """What is drawn of the choice above the field's row: all of it, but
-        the last row of one with letters, which is drawn beside the field."""
+        """What is drawn of the choice above the field's row: all of it but
+        its last row, which is drawn beside the field."""
         block = self.choice_block()
-        return block[:-1] if self.letters else block
+        return block[:-1] if self.choices else block
 
     def answered(self, answer: str | None) -> None:
         """The line a terminal leaves: the prompt and what was typed after it
@@ -913,10 +915,10 @@ class Talked:
             self.chosen = self.letters.index(typed)
         elif typed.isdigit() and 1 <= int(typed) <= len(self.choices):
             self.chosen = int(typed) - 1
-        if self.letters:
+        if self.choices:
             self.lines += tuple(self.choice_block())
         else:
-            self.lines += (*self.choice_rows(), self.asking + shown)
+            self.lines += (self.asking + shown,)
         self.asking, self.secret, self.choices, self.letters = None, False, (), ()
         self.answered_at = len(self.lines) - 1
 
@@ -3815,9 +3817,10 @@ class AnswerField(Input):
             event.prevent_default()
             event.stop()
             return
-        if self._lettered() and event.is_printable:
-            # At a choice with letters nothing is typed: its letters answer
-            # it (`WatchApp.on_event`), and any other key types nothing.
+        if self._choosing() and event.is_printable:
+            # At a choice nothing is typed: its letters answer it
+            # (`WatchApp.on_event`), ↑↓ and Enter take a row, and any other
+            # key types nothing.
             event.prevent_default()
             event.stop()
             return
@@ -3827,11 +3830,22 @@ class AnswerField(Input):
         waiting = getattr(self.app, "session", None) and self.app.session.waiting  # type: ignore[attr-defined]
         return bool(waiting and waiting.letters)
 
+    def _choosing(self) -> bool:
+        waiting = getattr(self.app, "session", None) and self.app.session.waiting  # type: ignore[attr-defined]
+        return bool(waiting and waiting.choices)
+
+    def render_line(self, y: int) -> Strip:
+        """At a choice the field holds focus and nothing else: it draws no
+        cursor under the list (the walkthrough of 2026-11-13), only blank."""
+        if self._choosing():
+            return Strip.blank(self.size.width, self.rich_style)
+        return super().render_line(y)
+
     def check_consume_key(self, key: str, character: str | None) -> bool:
         """At a choice with letters the field types nothing, so the command
         keys reach the window -- which refuses them while the question
         waits, but for `shift+q`, which asks first, as `ctrl+q` does."""
-        if key in COMMAND_KEYS and self._lettered():
+        if key in COMMAND_KEYS and self._choosing():
             return False
         return super().check_consume_key(key, character)
 
@@ -4094,19 +4108,21 @@ class TitleItem(ListItem):
 
 class TodoItem(ListItem):
     """One row a list's Enter acts on (`views.Todo`): Home's, and every pane's
-    and tab's rows, in one form (item 14 of the plan)
-    -- its number in a column as wide as its group's widest, so the words
-    line up, and on the right what Enter does there, bright on the
-    highlighted row and in the secondary tone on the others. Enter opens the
-    pane or tab the row names, or starts the command it names, when it names
-    one. An agent's finding is in the secondary tone, as on the Agents pane:
-    an opinion, never a verdict."""
+    and tab's rows, in one form -- its number in a column as wide as its
+    group's widest, so the words line up, and, under the highlighted row
+    alone, one line in the bright tone saying what Enter does there
+    (`Todo.press`: `Press Enter to run them.`), where the eye is; nothing on
+    the right (the plan, item 3: at 80 columns the key on
+    the far right was not seen). Enter opens the pane or tab the row names,
+    or starts the command it names, when it names one. An agent's finding is
+    in the secondary tone, as on the Agents pane: an opinion, never a verdict."""
 
     def __init__(self, todo: Todo, indent: int, number_width: int, opinion: bool) -> None:
         self.todo = todo
         self.full = None
         self._shape = (indent, number_width, opinion)
-        super().__init__(Static(self._drawn(False)))
+        self._words = Static(self._drawn(False))
+        super().__init__(self._words)
 
     def _drawn(self, bright: bool) -> Padding:
         todo = self.todo
@@ -4118,17 +4134,24 @@ class TodoItem(ListItem):
             cells.append(Text(todo.number, style=f"bold {BRIGHT}" if not opinion else PRIMARY))
         table.add_column(ratio=1)
         tone = SECONDARY if opinion else PRIMARY
-        cells.append(Text("\n").join([Text(todo.words, style=tone), *(Text(line, style=tone) for line in todo.more)]))
-        if todo.where:
-            table.add_column(no_wrap=True, justify="right", vertical="bottom")
-            cells.append(Text(todo.where, style=BRIGHT if bright else SECONDARY))
+        lines = [Text(todo.words, style=tone), *(Text(line, style=tone) for line in todo.more)]
+        press = todo.press()
+        if bright and press:
+            lines.append(Text(press, style=BRIGHT))
+        cells.append(Text("\n").join(lines))
         table.add_row(*cells)
         return Padding(table, (0, 0, 0, indent))
 
-    def watch_highlighted(self, value: bool) -> None:
-        super().watch_highlighted(value)
-        if self.todo.where and self.is_mounted:
-            self.query_one(Static).update(self._drawn(value))
+    def show(self, highlighted: bool) -> None:
+        """Drawn again with its line under it, or without: on the list's
+        `Highlighted` message (`WatchApp.on_list_view_highlighted`), which a
+        list built with its index set posts too -- the item's own reactive
+        does not reach a row highlighted before it was mounted."""
+        if self.todo.press() and highlighted != self._lit:
+            self._lit = highlighted
+            self._words.update(self._drawn(highlighted))
+
+    _lit = False
 
 
 class AgentItem(ListItem):
@@ -5608,6 +5631,9 @@ class WatchApp(App[None]):
 
     def on_list_view_highlighted(self, event: ListView.Highlighted) -> None:
         item = event.item
+        for child in event.list_view.children:
+            if isinstance(child, TodoItem):
+                child.show(child is item)
         if (
             isinstance(item, SideItem)
             and event.list_view.has_focus
@@ -5643,6 +5669,10 @@ class WatchApp(App[None]):
             self._render()
             self.query_one("#hooks-agents", AgentList).index = 0
             self.call_after_refresh(self._focus_screen)
+            return
+        if isinstance(item, TodoItem) and item.todo.runs == CHECK_RUNS:
+            # A row the check's key starts: Enter starts it too, as its line says.
+            self.action_check()
             return
         if isinstance(item, TodoItem) and item.todo.runs == "investigate":
             # The Report tab's row: `samt check --deep`, which asks first.
@@ -6113,6 +6143,7 @@ class WatchApp(App[None]):
             return
         widget.extend(TodoItem(row, 2, 0, opinion=False) for row in rows)
         widget.index = min(index or 0, len(rows) - 1)
+        self._relit(widget)
 
     def _render_sealed(self, width: int | None = None) -> None:
         """The Sealed tab: its lines (`sealed_lines`) broken at the pane's
@@ -6134,6 +6165,7 @@ class WatchApp(App[None]):
         number = max(len(row.number) for row in rows)
         widget.extend(TodoItem(row, 2, number, opinion=False) for row in rows)
         widget.index = min(index or 0, len(rows) - 1)
+        self._relit(widget)
 
     def _render_pane_rows(self) -> None:
         """The Agents pane's, the Next pane's and the Health tab's rows (item 7
@@ -6154,6 +6186,7 @@ class WatchApp(App[None]):
             widget.clear()
             widget.extend(TodoItem(row, 0, 0, opinion=False) for row in rows)
             widget.index = 0
+            self._relit(widget)
 
     def _render_next(self, width: int | None = None) -> None:
         """Next: `samt next`'s store and what it could name (`next_lines`),
@@ -6267,7 +6300,9 @@ class WatchApp(App[None]):
             # Broken at the pane's width under each line's own column (`reflowed`).
             fits = self._text_width() - 2
             if asking is not None:
-                *above, asking = prompt_lines(asking, fits)
+                # A question leaves room beside it for what is typed; a
+                # choice's last row types nothing there, and keeps the width.
+                *above, asking = prompt_lines(asking, fits) if not talked.choices else [asking]
                 shown = [*shown[:-1], *above]
             said = widget.query_one(".said", VerticalScroll)
             whole_here = (
@@ -6362,6 +6397,7 @@ class WatchApp(App[None]):
         widget.clear()
         widget.extend(TodoItem(row, 2, 0, opinion=False) for row in rows)
         widget.index = min(index or 0, len(rows) - 1)
+        self._relit(widget)
 
     def _render_measure_rows(self) -> None:
         """The Measure tab's rows that start `samt measure` (`views.measure_rows`),
@@ -6422,6 +6458,26 @@ class WatchApp(App[None]):
         widget.extend(built)
         enabled = [at for at, item in enumerate(built) if not item.disabled]
         widget.index = (index if index in enabled else enabled[0]) if enabled else None
+        self._relit(widget)
+
+    def _relit(self, widget: ListView) -> None:
+        """Once a list rebuilt with `clear` and `extend` is laid out: its
+        highlight on the row its index names, and that row's line under it
+        (`TodoItem.show`). The index was set while the rows `clear` removes
+        were still among the list's nodes, so it highlighted one of them and
+        the new row at that index stayed unlit, its line undrawn."""
+
+        def again() -> None:
+            if not self.is_running:
+                return
+            current = widget.highlighted_child
+            for child in widget.children:
+                if isinstance(child, ListItem):
+                    child.highlighted = child is current
+                if isinstance(child, TodoItem):
+                    child.show(child is current)
+
+        self.call_after_refresh(again)
 
     # -- the overview and the derived views --
     #

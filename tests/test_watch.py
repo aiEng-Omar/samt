@@ -3064,7 +3064,7 @@ def test_shift_c_is_priced_by_the_rule_full_run_follows(planted: Path):
 def test_on_a_goal_code_checks_end_to_end_every_price_of_shift_c_says_no_model_call():
     s = session()
     s.on_look_done(Looked(datetime.now(), None, None, None, False, None, False, model_needed=False))
-    assert "check the project against the goal (no model call)  shift+c" in "\n".join(home_lines(s))
+    assert "check the project against the goal (no model call)" in "\n".join(home_lines(s))
     assert "shift+c check (no model call)" in hints(s)
     s.on_started(Tier.CHECK)
     assert status(s)[0].startswith("checking (no model call)...")
@@ -3076,7 +3076,7 @@ def test_on_a_goal_code_checks_end_to_end_every_price_of_shift_c_says_no_model_c
 def test_on_a_goal_left_open_to_a_model_every_price_of_shift_c_says_one_call():
     s = session()
     s.on_look_done(Looked(datetime.now(), None, None, None, False, None, False, model_needed=True))
-    assert "check the project against the goal (1 model call)  shift+c" in "\n".join(home_lines(s))
+    assert "check the project against the goal (1 model call)" in "\n".join(home_lines(s))
     assert "shift+c check (1 model call)" in hints(s)
     assert not any("no model call" in line for line in priced(s))
 
@@ -3470,7 +3470,7 @@ async def test_every_row_of_the_key_map_lands_where_the_plan_says(planted: Path)
             "",
             samt.views.DETAILS_NOT_KEPT,
             "",
-            f"{samt.views.AGENTS_AGAIN_WORDS}  enter",
+            samt.views.AGENTS_AGAIN_WORDS,
         ]
         assert set(samt.chat.SCREEN_NOTES) >= {"report", "tree", *DERIVED_SCREENS} | (
             set(PANE_IDS) - {"phases", "files", "history", "settings"}
@@ -3638,8 +3638,8 @@ def test_a_look_names_the_missing_files_and_home_says_there_is_no_goal(planted: 
     lines = home_lines(s)
     assert lines[0].startswith("This folder has no goal yet.")
     # Not set up: the guide's row first (the plan), then the file.
-    assert "1  " + samt.views.SET_UP_FOLDER_WORDS + "  enter" in lines
-    assert "2  create FINAL_RESULT.md (free; nothing that exists is changed)  enter" in lines
+    assert "1  " + samt.views.SET_UP_FOLDER_WORDS in lines
+    assert "2  create FINAL_RESULT.md (free; nothing that exists is changed)" in lines
     # A goal that reads is not a folder with no goal.
     write(planted, "FINAL_RESULT.md", "# goal\n\n## Phase 1 -- Models\n- `src/app/models.py` exists\n")
     s.on_look_done(look(View(None, None, None), planted, run_tests=False, timeout=5, recheck=never))
@@ -3659,7 +3659,7 @@ def test_a_look_says_when_the_goal_is_still_the_scaffold_and_home_offers_the_dra
     s.on_look_done(looked)
     rows = samt.views.start_here(home_facts(s))
     assert rows[0].words.startswith("describe what you are building; samt drafts the goal")
-    assert rows[1].where == "shift+c"
+    assert rows[1].runs == samt.views.CHECK_RUNS
 
 
 def test_a_look_relays_the_record_and_the_agents_through_the_cli(planted: Path):
@@ -3675,7 +3675,7 @@ def test_a_look_relays_the_record_and_the_agents_through_the_cli(planted: Path):
     assert checks == ("on record, 2026-10-27 18:31 (issued then, against the disk as it was then)", record[1])
     lines = home_lines(s)
     assert "Agents      2026-10-27 18:40: complete; 1 kept (the agents' opinions)" in lines
-    assert "drift  on app/telemetry.py: sends the report to a server  enter: Agents" in lines
+    assert "drift  on app/telemetry.py: sends the report to a server" in lines
     # Before the session's first check the record is display; after it, the
     # session's own report is what Home summarises.
     s.on_check_done(judged(planted), datetime(2026, 10, 29, 14, 2))
@@ -3783,24 +3783,28 @@ async def test_home_rows_open_where_they_say_and_start_nothing(planted: Path):
         assert todo.highlighted_child is items[1]
         # The first row is the guide, for the setup this folder never answered
         # (the plan); the check's row is the key's own,
-        # and Enter on it starts nothing. The last is the note this folder's
+        # and Enter on it checks too. The last is the note this folder's
         # coding agent has not been given, under "Needs you".
         rows = [item.todo for item in items if isinstance(item, samt.watch.TodoItem)]
-        assert [row.where for row in rows] == ["enter", "shift+c", "enter: Agents", "enter"]
+        assert [row.does for row in rows] == ["set it up", "check", "open Agents", "add it"]
         assert rows[0].runs == "guide" and rows[-1].runs == "note"
-        await pilot.press("down", "enter")
-        await settle(app, pilot, only_quiet)
-        assert calls == [] and app.session.runs == 0 and app.session.screen == "home"
         # The agents' row opens their pane, and runs nothing there. Waited for
         # the pane itself: opening it starts nothing, so "quiet" held before
         # Enter's message reached the window -- failed so once under load.
-        await pilot.press("down", "enter")
+        await pilot.press("down", "down", "enter")
         await settle(app, pilot, lambda: app.session.screen == "agents")
         assert calls == []
+        # The check's row: Enter checks, as its line says (the plan, item 3).
+        await pilot.press("h")
+        await reached(app, pilot, lambda: app.focused is todo)
+        check_row = next(item for item in todo.children if isinstance(item, samt.watch.TodoItem) and item.todo.runs == samt.views.CHECK_RUNS)
+        todo.index = list(todo.children).index(check_row)
+        await pilot.pause()
+        await pilot.press("enter")
+        await settle(app, pilot, lambda: app.session.runs == 1)
+        assert calls == [planted] and app.session.screen == "home"
         # After a check: "Needs you", the contradiction first; Enter opens
         # Phases on its Contradictions tab.
-        await pilot.press("C")
-        await settle(app, pilot, lambda: app.session.runs == 1)
         await pilot.press("H")
         await pilot.pause()
         assert app.focused is todo
@@ -3956,10 +3960,10 @@ async def test_settings_shows_each_command_s_lines_and_the_command_to_type(plant
             assert shown(app, "#settings").splitlines() == samt.watch.reflowed(lines, app._text_width()), tab
             # The rows that start a command are on the screen the chat is shown.
             rows = {
-                "setup": [f"{each}  enter" for each in SETUP_ROWS],
-                "health": ["", f"{samt.views.PROBE_WORDS}  enter"],
-                "measure": [f"{each}  enter" for each in MEASURE_ROWS],
-                "hooks": [f"{each}  enter" for each in HOOKS_ROWS],
+                "setup": list(SETUP_ROWS),
+                "health": ["", samt.views.PROBE_WORDS],
+                "measure": list(MEASURE_ROWS),
+                "hooks": list(HOOKS_ROWS),
             }
             rows = rows.get(tab, [])
             assert app.screen_text().splitlines() == [*lines, *rows]
@@ -4212,7 +4216,7 @@ async def test_sync_from_home_runs_the_command_s_body_and_shows_its_lines(plante
         todo = app.query_one("#todo", ListView)
         rows = [item for item in todo.children if isinstance(item, samt.watch.TodoItem)]
         sync = [item for item in rows if item.todo.runs == "sync"]
-        assert [item.todo.where for item in sync] == ["enter"]
+        assert [item.todo.does for item in sync] == ["sync it"]
         todo.index = list(todo.children).index(sync[0])
         await pilot.press("enter")
         await settle(app, pilot, lambda: app.session.talks["home"].code is not None and finished(app, Tier.LOOK) == 2)
@@ -4240,7 +4244,7 @@ async def test_pause_and_resume_from_settings_write_the_flag_through_the_command
         assert app.focused is rows and rows.display
         assert [item.todo.runs for item in rows.children] == ["setup", "pause", "pause-all"]
         assert hints(app.session).startswith("↑↓ move  enter start  ← menu")
-        assert app.screen_text().splitlines()[-3:] == [f"{each}  enter" for each in SETUP_ROWS]
+        assert app.screen_text().splitlines()[-3:] == list(SETUP_ROWS)
         rows.index = 1
         await pilot.press("enter")
         await settle(app, pilot, lambda: app.session.consent.paused and app.session.talks["setup"].code == 0)
@@ -4821,7 +4825,7 @@ async def test_a_folder_never_set_up_offers_setup_s_questions_alone(planted: Pat
         assert rows.children[0].todo.runs == "setup"
         lines = app.screen_text().splitlines()
         assert lines[:2] == [f"{planted.resolve()}: never set up", "  manual until setup's questions are answered (Settings, Setup tab)"]
-        assert lines[-1] == f"{samt.views.FIRST_SETUP_WORDS}  enter"
+        assert lines[-1] == samt.views.FIRST_SETUP_WORDS
         # No line says to go to a terminal for it any more.
         assert not any("in a terminal" in line for line in lines)
 
@@ -6258,7 +6262,7 @@ async def test_home_s_agents_row_opens_the_pane_on_its_line_and_starts_nothing(p
         rows = app.query_one("#todo", ListView)
         [at] = [at for at, item in enumerate(rows.children) if getattr(getattr(item, "todo", None), "opens", None) == "agents"]
         assert rows.children[at].todo.words == samt.views.AGENTS_START_WORDS
-        assert rows.children[at].todo.where == "enter: Agents"
+        assert rows.children[at].todo.does == "open Agents"
         rows.index = at
         rows.focus()
         await pilot.press("enter")
@@ -6999,7 +7003,7 @@ async def test_the_report_tab_ends_on_its_two_run_rows_and_down_from_the_outline
         ]
         drawn = frame(app)[0]
         assert "check (1 model call)" in drawn and "check with the investigator" in drawn
-        assert any(row.rstrip(" │").endswith("shift+c") for row in drawn.splitlines())
+        assert not any(row.rstrip(" │").endswith(("shift+c", "enter")) for row in drawn.splitlines())
         # After the outline's last line, ↓ comes down to the rows, ↑ goes back.
         outline = app.query_one("#lines", Tree)
         outline.cursor_line = outline.last_line
@@ -7009,18 +7013,19 @@ async def test_the_report_tab_ends_on_its_two_run_rows_and_down_from_the_outline
         assert rows.index == 1
         await pilot.press("up", "up")
         assert app.focused is outline
-        # The chat is shown the rows too; Enter on the check's row starts nothing.
-        assert f"{INVESTIGATOR_WORDS}  enter" in app.screen_text()
+        # The chat is shown the rows too; Enter on the check's row checks,
+        # as its line says, and starts no conversation.
+        assert INVESTIGATOR_WORDS in app.screen_text()
         rows.index = 0
         rows.focus()
         await pilot.press("enter")
-        await pilot.pause()
-        assert app.session.busy is None and "report" not in app.session.talks
+        await settle(app, pilot, lambda: app.session.runs == 1)
+        assert "report" not in app.session.talks
         # Elsewhere in Phases, none of it.
         await pilot.press("D")
         await pilot.pause()
         assert not rows.has_class("-shown") and not app.query_one("#observations").has_class("-shown")
-    assert calls == []
+    assert calls == [planted]
 
 
 @pytest.mark.anyio
@@ -7105,7 +7110,7 @@ async def test_the_investigator_from_its_row_is_the_command_s_screen_and_records
         # For the chat too: apart, under their own title, after the outline and before the rows.
         text = app.screen_text().splitlines()
         assert text[text.index(observed[0]) - 1] == ""
-        assert text.index(observed[-1]) < text.index(f"{samt.views.INVESTIGATOR_WORDS}  enter")
+        assert text.index(observed[-1]) < text.index(samt.views.INVESTIGATOR_WORDS)
         assert ASK_FIRST.strip() not in app.screen_text()
         colours |= frame(app)[1]
         # ↓ from the outline's last line: the observations, then the rows; ↑ back.
@@ -7371,15 +7376,15 @@ def test_the_sealed_tab_is_phases_fifth_and_its_rows_are_samt_seal_as_typed(tmp_
             SealRow("abcdef0123456789", sealed=True, orphan=True),
         ]
     )
-    assert [(row.number, row.where, row.words, row.runs) for row in rows] == [
-        ("1.1", "enter", SEAL_SHOW_WORDS, "seal 1.1 --show"),
-        ("1.1", "enter", SEAL_RUN_WORDS, "seal 1.1 --run"),
-        ("1.1", "enter", SEAL_REMOVE_WORDS, "seal 1.1 --remove"),
+    assert [(row.number, row.does, row.words, row.runs) for row in rows] == [
+        ("1.1", "show it", SEAL_SHOW_WORDS, "seal 1.1 --show"),
+        ("1.1", "run it", SEAL_RUN_WORDS, "seal 1.1 --run"),
+        ("1.1", "remove it", SEAL_REMOVE_WORDS, "seal 1.1 --remove"),
         ("1.2", "", SEAL_CANNOT_WORDS.format(why="it names no file"), None),
-        ("2.1", "enter", SEAL_DRAFT_WORDS, "seal 2.1"),
-        ("-", "enter", SEAL_ORPHAN_SHOW_WORDS.format(id="abcdef0123456789"), "seal abcdef0123456789 --show"),
-        ("-", "enter", SEAL_ORPHAN_REMOVE_WORDS.format(id="abcdef0123456789"), "seal abcdef0123456789 --remove"),
-        ("", "enter", SEAL_RUN_ALL_WORDS, "seal --run"),
+        ("2.1", "start it", SEAL_DRAFT_WORDS, "seal 2.1"),
+        ("-", "show it", SEAL_ORPHAN_SHOW_WORDS.format(id="abcdef0123456789"), "seal abcdef0123456789 --show"),
+        ("-", "remove it", SEAL_ORPHAN_REMOVE_WORDS.format(id="abcdef0123456789"), "seal abcdef0123456789 --remove"),
+        ("", "run them", SEAL_RUN_ALL_WORDS, "seal --run"),
     ]
     # Run every one only while one is sealed for the goal.
     assert [row.runs for row in sealed_rows([SealRow("1.1")])] == ["seal 1.1"]
@@ -8392,8 +8397,9 @@ async def test_the_agents_next_and_health_rows_are_a_list_with_the_highlight_foc
 ):
     """Item 7: the line Enter starts is a row of a list of its own under the
     text, with the highlight bar, focused when the pane opens; ↑ on it goes
-    up into the text, ↓ at the text's end comes back down. Item 14: `enter`
-    on its right, bright while highlighted."""
+    up into the text, ↓ at the text's end comes back down. What Enter does
+    is said under the highlighted row, nothing on its right
+    (the plan, item 3)."""
     app, calls, _ = make_app(planted, typed_timeout=5)
     async with app.run_test(size=(100, 30)) as pilot:
         await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
@@ -8404,11 +8410,13 @@ async def test_the_agents_next_and_health_rows_are_a_list_with_the_highlight_foc
         await reached(app, pilot, lambda: app.focused is app.query_one(rows))
         listed = app.query_one(rows, ListView)
         [item] = list(listed.children)
-        assert item.todo.words == words and item.todo.where == "enter" and item.has_class("-highlight")
+        assert item.todo.words == words and item.todo.press().startswith("Press Enter to ") and item.has_class("-highlight")
         # The text above holds no line Enter starts.
         assert words not in shown(app, {"agents": "#agents", "next": "#next", "health": "#settings"}[pane])
         assert hints(app.session).startswith("↑↓ move  enter start")
-        assert any(row.rstrip(" │").endswith("enter") for row in frame(app)[0].splitlines())
+        drawn = frame(app)[0].splitlines()
+        assert any(item.todo.press() in row for row in drawn)
+        assert not any(row.rstrip(" │").endswith("enter") for row in drawn)
         await pilot.press("up")
         await reached(app, pilot, lambda: app.focused is app.query_one(above))
         app.query_one(above).scroll_end(animate=False)
@@ -8419,18 +8427,24 @@ async def test_the_agents_next_and_health_rows_are_a_list_with_the_highlight_foc
     assert calls == []
 
 
-def test_a_row_s_right_column_is_bright_on_the_highlighted_row_and_secondary_on_the_others():
-    """Item 14: what Enter does on the right, bright on the highlighted row."""
-    from samt.watch import BRIGHT, SECONDARY, TodoItem
+def test_what_enter_does_is_a_bright_line_under_the_highlighted_row_and_nothing_on_its_right():
+    """the plan, item 3: the key on the far right was not
+    seen at 80 columns. Under the highlighted row alone, one line in the
+    bright tone says what Enter does there; the row has one column of words."""
+    from samt.watch import BRIGHT, TodoItem
 
-    item = TodoItem(samt.views.Todo(number="", words="run it", where="enter", runs="x"), 0, 0, opinion=False)
+    item = TodoItem(samt.views.Todo(number="", words="run the agents", does="run them", runs="x"), 0, 0, opinion=False)
 
-    def right(bright: bool) -> str:
+    def cell(bright: bool):
         table = item._drawn(bright).renderable
-        cell = table.columns[-1]._cells[0]
-        return str(cell.style)
+        assert len(table.columns) == 1
+        return table.columns[0]._cells[0]
 
-    assert right(True) == BRIGHT and right(False) == SECONDARY
+    assert cell(False).plain == "run the agents"
+    assert cell(True).plain == "run the agents\nPress Enter to run them."
+    assert any(span.style == BRIGHT for span in cell(True).spans)
+    check = TodoItem(samt.views.Todo(number="", words="check", does="check", runs=samt.views.CHECK_RUNS), 0, 0, opinion=False)
+    assert check._drawn(True).renderable.columns[0]._cells[0].plain == "check\nPress shift+c or Enter to check."
 
 
 @pytest.mark.anyio

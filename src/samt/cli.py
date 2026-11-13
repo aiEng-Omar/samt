@@ -2429,9 +2429,11 @@ def _tell(line: str, *, say: Callable[..., None] = print) -> None:
 
 
 PICK_ENTER = "Enter chooses the one marked ▸"
-"""A choice's question line in the window, whatever the question at a
-terminal is: the rows move with ↑↓, and "Your choice?" under them read as if
-something had to be typed (the walkthrough of 2026-11-10)."""
+"""A choice's question in the window, whatever the question at a terminal
+is: the rows move with ↑↓, and "Your choice?" under them read as if
+something had to be typed (the walkthrough of 2026-11-10). Never drawn since
+2026-11-13 (the walkthrough: a line under every list): the last row stands
+on the field's row, and the hints row says what Enter does."""
 
 
 @dataclass(frozen=True)
@@ -3792,22 +3794,25 @@ YOURSELF_QUESTION = "Write the goal yourself?"
 YOURSELF_ROWS = (f"Write {FINAL_RESULT} for me to fill in", "Not now")
 """The description's screen where no draft can be made: no model resolves,
 or no key for its provider."""
-TESTS_QUESTION = "Which test command will this project use?"
-TESTS_PLAIN = "Your coding agent sets it up. Not sure? Take the one marked."
-TESTS_STATUS = "Drafting starts after this · the price above covers every choice"
-"""The tests screen (G3t), after the description, where no runner is found."""
+TESTS_QUESTION = "Which language?"
+TESTS_PLAIN = "The goal's test command comes from it; your coding agent sets it up."
+TESTS_STATUS = "Drafting starts after this"
+"""The language screen (G3t), after the description, where no runner is
+found and the description names no language (the walkthrough of
+2026-11-13: a person knows the language, not the test command)."""
+LANGUAGES: tuple[tuple[str, tuple[str, ...] | None], ...] = (
+    ("Python", init_module.CHOSEN[0]),
+    ("JavaScript or TypeScript", init_module.NPM),
+    ("Rust", init_module.CARGO),
+    ("Go", init_module.GO),
+    ("Not sure", None),
+)
+"""The language screen's rows and the test command each picks from
+`init.CHOSEN`: Python takes the first row, `uv run pytest`; `Not sure`
+takes none, and the goal checks what the code declares."""
 SCAFFOLD_WRITTEN = f"{FINAL_RESULT} written for you to fill in: every TODO is yours to replace"
-NO_TEST_NEXT = "Tests: you choose a command next"
+NO_TEST_NEXT = "Tests: from the language, asked next unless you name it"
 TEST_QUESTION = "Which test command?"
-RUNNER_FOR: dict[tuple[str, ...] | None, str] = {
-    init_module.CHOSEN[0]: "Python, with uv",
-    init_module.PYTHON_PYTEST: "Python",
-    init_module.NPM: "JavaScript or TypeScript",
-    init_module.CARGO: "Rust",
-    init_module.GO: "Go",
-    None: "the goal checks what the code declares",
-}
-"""What each row of `init.CHOSEN` is for, in a new user's words."""
 RUNNER_NAMED: dict[str, tuple[str, ...] | None] = {
     "python": init_module.CHOSEN[0],
     "javascript": init_module.NPM,
@@ -3816,23 +3821,18 @@ RUNNER_NAMED: dict[str, tuple[str, ...] | None] = {
     "rust": init_module.CARGO,
     "golang": init_module.GO,
 }
-"""A language the description names, as a whole word, and the row marked
-for it: only the mark, never the choice (the person's Enter is)."""
+"""A language the description names, as a whole word, and the test command
+taken for it: the language screen is then not shown (the walkthrough of
+2026-11-13), as the person already said it."""
 
 
 def runner_words(argv: tuple[str, ...] | None) -> str:
     return "none yet" if argv is None else " ".join(argv)
 
 
-def runner_rows() -> list[str]:
-    """`init.CHOSEN` as the tests screen's rows: the command, then what it is for."""
-    width = max(len(runner_words(argv)) for argv in init_module.CHOSEN) + 2
-    return [f"{runner_words(argv):<{width}}{RUNNER_FOR[argv]}" for argv in init_module.CHOSEN]
-
-
 def named_runner(description: str) -> tuple[str, ...] | None | Literal[False]:
-    """The row a language named in the description marks, or False when it
-    names none (or two that disagree)."""
+    """The test command a language named in the description picks, or False
+    when it names none (or two that disagree)."""
     words = set(re.findall(r"[a-z]+", description.casefold()))
     found = {RUNNER_NAMED[word] for word in words if word in RUNNER_NAMED}
     return found.pop() if len(found) == 1 else False
@@ -4173,18 +4173,25 @@ NOT_WRITTEN = "Not written; the scaffold stays"
 
 
 def _guide_tests(talk: Talk, mark: str, guided: Guided, description: str) -> bool:
-    """Screen G3t, after the description, where no runner is found:
-    `init.CHOSEN`'s rows, the one a language named in the description marked
-    (or the one chosen before). False on Escape. The paid call waits for this
-    answer: the description was its yes, and the price said covers every row."""
-    guide_screen(talk, RUNNER_KEYS, mark, TESTS_QUESTION, TESTS_PLAIN, status=TESTS_STATUS)
+    """Screen G3t, after the description, where no runner is found: which
+    language, and the test command picked from it (`LANGUAGES`). Not shown
+    when the description names the language (`named_runner`): its command is
+    taken, and the draft is handed it as a detected one is, so its model has
+    the language and does not ask. False on Escape. The paid call waits for
+    this answer: the description was its yes, and the price said covers
+    every row."""
     named = named_runner(description)
-    default = guided.runner if guided.chosen or named is False else named
+    if named is not False:
+        guided.runner, guided.chosen = named, True
+        return True
+    guide_screen(talk, RUNNER_KEYS, mark, TESTS_QUESTION, TESTS_PLAIN, status=TESTS_STATUS)
+    runners = [runner for _, runner in LANGUAGES]
+    default = runners.index(guided.runner) if guided.chosen and guided.runner in runners else 0
     try:
-        at = talk.choose(TEST_QUESTION, runner_rows(), init_module.CHOSEN.index(default))
+        at = talk.choose(TEST_QUESTION, [words for words, _ in LANGUAGES], default)
     except EOFError as exc:
         return _back(exc)
-    guided.runner, guided.chosen = init_module.CHOSEN[at], True
+    guided.runner, guided.chosen = runners[at], True
     return True
 
 
