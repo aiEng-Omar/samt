@@ -343,10 +343,26 @@ becoming a second judge or a quiet spender:
   could not start; else when the project was last checked and what since
   (`idle_words`: `Not checked yet`, `Checked 14:02 · last change 14:05`, the
   check's notes and where), or on Home after the guide what it set up.
-  `watching` is never said: only its failure is. While a command's
+  `watching` is never said: only its failure is. What is running is said
+  by its stage and a clock, on every pane, until it ends (since 2026-11-13,
+  the plan, item 5): `Checking · running the tests, 3 of
+  10 · 0:42`. The check's stages come from `cli.full_run`'s `went` --
+  reading the files, the model's call, each test command as it starts out
+  of those the claims quote (`cli.CountingRunner`, `quoted_argvs`), each
+  probe (`bearing.probe`'s `went`), the report; a command run in a pane
+  says its verb (`watch.VERBS`) and the stage its body tells `Talk.went`
+  (the agents' role and round, the judge; each instruction `samt next`
+  writes; the seal's draft and its run on a copy; the probe after its yes;
+  the measure's project); the guide's draft says `Drafting your goal ·
+  reading the files`, then each call, at once after the Enter that started
+  it. The clock is the time since the work began (`Session.started_at`;
+  on the guide, since its stage began, `Talked.went_at`), shown from the
+  first second and moved once a second (`WatchApp._tick`): a clock, not a
+  blink. Display only: no stage's words reach a verdict, a history entry
+  or the ledger, and nothing a model is sent changes. While a command's
   conversation runs on the pane shown, the status row steps aside with the
-  ask row (below), the question's row saying what it does, and a key just
-  said at its question comes first on the keys row. The ask field's cursor
+  ask row (below), the question's row saying what it does, with the clock,
+  and a key just said at its question comes first on the keys row. The ask field's cursor
   blinks — the bright tone, bold and
   underlined, never the block, which is CONTRADICTED's — from the first
   frame, focused or not (`AskField` draws it without focus and keeps the

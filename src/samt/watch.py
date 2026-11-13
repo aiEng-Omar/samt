@@ -781,6 +781,11 @@ class Talked:
     """The next question's field: its example and the value it holds to edit
     (`Talk.field`), used once, by the question that follows."""
 
+    went_at: float | None = None
+    """When the screen shown first said where it is (`Talk.went`), for the
+    guide's clock: the guide runs from its welcome, and its clock counts
+    from the stage that is running (the draft's calls, the setting up)."""
+
     def said(self, text: str) -> None:
         *done, self.partial = (self.partial + text).split("\n")
         self.lines += tuple(done)
@@ -931,6 +936,7 @@ class Talked:
             self.partial = ""
         self.page_at = len(self.lines)
         self.progress = None
+        self.went_at = None
 
     def ended(self, code: int | None) -> None:
         if self.partial:
@@ -1168,6 +1174,10 @@ class Session:
     asks: str = ""
     """The model a question goes to and its base URL (`asks_words`), for the
     chat's price on the status row while the ask field has focus."""
+
+    started_at: float | None = None
+    """When the work in flight began (`time.monotonic`), for the status row's
+    clock (the plan, item 5); None when nothing runs."""
 
     telling: str | None = None
     """What the run in flight said it is about to do -- the probes' extra runs
@@ -1479,6 +1489,8 @@ class Session:
         """Where the command running says it is now, for the status line."""
         talked = self.talked
         if talked is not None:
+            if talked.progress is None:
+                talked.went_at = time.monotonic()
             talked.progress = words
 
     def on_answered(self, answer: str | None) -> None:
@@ -1599,6 +1611,7 @@ class Session:
     def on_started(self, tier: Tier) -> None:
         self.busy = tier
         self.said = None
+        self.started_at = time.monotonic()
 
     def on_look_done(self, looked: Looked) -> None:
         self.looked_at = looked.at
@@ -2678,6 +2691,8 @@ def guide_status(session: "Session") -> str:
         return session.said
     if talked is None:
         return ""
+    if talked.progress and talked.asking is None:
+        return clocked(talked.progress, talked.went_at)
     return talked.progress or talked.status
 
 
@@ -2887,9 +2902,36 @@ characters` stayed on the bar across several screens)."""
 NOT_CHECKED = "Not checked yet"
 
 
-def running_words(session: Session) -> str | None:
-    """What is running, in a sentence's first words (item 5's): the check,
-    the look, the chat's call, a command's stage; None when nothing runs."""
+def clock_words(seconds: float) -> str:
+    """The time something has run, as a clock: `0:42`, `12:05`, `1:02:03`."""
+    whole = int(seconds)
+    hours, rest = divmod(whole, 3600)
+    minutes, secs = divmod(rest, 60)
+    return f"{hours}:{minutes:02}:{secs:02}" if hours else f"{minutes}:{secs:02}"
+
+
+def clocked(words: str, since: float | None, now: float | None = None) -> str:
+    """`words` and the time since `since`, once a second has passed: a clock
+    that moves once a second, never a blink (the plan,
+    item 5; the ask field's cursor stays the one thing that blinks)."""
+    if since is None:
+        return words
+    seconds = (time.monotonic() if now is None else now) - since
+    return words if seconds < 1 else f"{words} · {clock_words(seconds)}"
+
+
+def running_words(session: Session, now: float | None = None) -> str | None:
+    """What is running, by its stage and its clock: `Checking · running the
+    tests, 3 of 10 · 0:42` (the plan, item 5) -- the
+    check, the look, the chat's call, a command's stage; None when nothing
+    runs. A question waiting has no clock: nothing runs while it waits."""
+    if session.busy is Tier.COMMAND and session.waiting is not None:
+        return "Waiting for your answer"
+    words = _running(session)
+    return None if words is None else clocked(words, session.started_at, now)
+
+
+def _running(session: Session) -> str | None:
     if session.busy is Tier.CHECK:
         return f"Checking · {session.telling}" if session.telling else f"Checking ({run_price(session)})"
     if session.busy is Tier.LOOK:
@@ -2897,8 +2939,6 @@ def running_words(session: Session) -> str | None:
     if session.busy is Tier.CHAT:
         return f"Answering · model call {session.chat_call_now or 1} of up to {MAX_CALLS}"
     if session.busy is Tier.COMMAND:
-        if session.waiting is not None:
-            return "Waiting for your answer"
         return working_words(session)
     return None
 
@@ -4902,6 +4942,8 @@ class WatchApp(App[None]):
             return
         if self.session.busy is not None:
             self._draw_status()
+            if self.session.asked_here:
+                self._render_talks()
 
     def _choice_key(self, event: Key) -> bool:
         """Was `event` a choice's key -- the quit question's or a waiting
@@ -5959,6 +6001,7 @@ class WatchApp(App[None]):
                 timeout=self._timeout,
                 warn=lambda line: None,
                 tell=self._told_from_thread,
+                went=self._told_from_thread,
             )
         # No `exclusive`: cancelling a thread worker is cooperative, so it would
         # orphan a model call or a running test command, not stop it. `busy`
@@ -6548,7 +6591,7 @@ class WatchApp(App[None]):
             if working:
                 said_first = f"{session.said}  " if session.said else ""
                 # On the guide its status row says what it is doing (`guide_status`).
-                words = "" if screen == "guide" else said_first + working_words(session)
+                words = "" if screen == "guide" else said_first + (running_words(session) or working_words(session))
                 widget.query_one(".prompt", Static).update(Text(words, style=SECONDARY))
             else:
                 widget.query_one(".prompt", Static).update(Text(asking or ""))

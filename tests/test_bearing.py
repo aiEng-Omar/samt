@@ -792,3 +792,14 @@ def test_only_the_modules_that_work_on_a_copy_import_the_probe_modules():
 def test_every_neutralized_shape_still_parses():
     for source in SHAPES.values():
         ast.parse(neutralize(source, "core.py", "def add").removeprefix(b"\xef\xbb\xbf"))
+
+
+def test_went_is_told_before_each_symbol_and_the_outcomes_are_the_same(project: Path):
+    """the plan, item 5: the probes say where they are, `2
+    of 2`, for the window's status row; display only."""
+    run = Staged(lambda state: 0 if state == "untouched" else 1)
+    told: list[tuple[int, int]] = []
+    with_it = probe(project, [ADD, SUB], run=run, went=lambda number, total: told.append((number, total)))
+    without = probe(project, [ADD, SUB], run=Staged(lambda state: 0 if state == "untouched" else 1))
+    assert told == [(1, 2), (2, 2)]
+    assert with_it.outcomes == without.outcomes

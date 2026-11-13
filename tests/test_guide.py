@@ -66,6 +66,7 @@ class Scripted:
         self.statuses: list[str] = []
         self.examples: list[tuple[str, str]] = []
         self.flashed: list[str] = []
+        self.went: list[str] = []
 
     def say(self, *objects: object, sep: str | None = " ", end: str | None = "\n", file=None, flush: bool = False) -> None:
         text = (" " if sep is None else sep).join(str(each) for each in objects) + ("\n" if end is None else end)
@@ -107,6 +108,7 @@ class Scripted:
             status=self.statuses.append if self.window else None,
             field=(lambda words, value: self.examples.append((words, value))) if self.window else None,
             note=self.flashed.append if self.window else None,
+            progress=self.went.append if self.window else None,
         )
 
     def screens(self) -> list[list[str]]:
@@ -845,3 +847,19 @@ async def test_at_the_review_the_mark_moved_to_write_it_and_enter_writes(tmp_pat
         await pilot.press("enter")
         await reached(app, pilot, waits(samt.cli.READY_QUESTION))
     assert (tmp_path / FINAL_RESULT).exists()
+
+
+def test_after_the_description_the_drafts_progress_is_said_at_once_and_each_call_counted(tmp_path: Path, monkeypatch, keyed, no_git):
+    """The walkthrough of 2026-11-13: after Enter on an answer nothing showed
+    that samt was working. The draft says where it is at once -- reading
+    the files, then call 1 of up to N before the first is sent -- and each
+    later call with its price, on the status row (`Talk.went`)."""
+    from test_draft import drafted, question
+
+    use_client(monkeypatch, ScriptedClient(question("Which currencies?"), drafted()))
+    # Set up; the description; Python; the model's question answered; the review's n; the end.
+    scripted = run(tmp_path, ["", "a todo app", "", "euros", "n", "n"], window=True, home=True)
+    most = samt.draft.MAX_CALLS
+    assert scripted.went[:2] == [f"{samt.cli.DRAFTING} · reading the files", f"{samt.cli.DRAFTING} · call 1 of up to {most}"]
+    second = scripted.went[2]
+    assert second.startswith(f"{samt.cli.DRAFTING} · calling openai/gpt-6-luna: call 2 of at most {most}; ")

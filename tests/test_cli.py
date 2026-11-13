@@ -1614,3 +1614,42 @@ def test_every_door_takes_the_recorded_timeout_and_a_typed_one_wins_for_one_run(
     seen.clear()
     runner.invoke(app, [str(other)])
     assert seen == [("run", COMMAND_TIMEOUT)] and COMMAND_TIMEOUT == 120
+
+
+# --- the stages a run says as it goes (the plan, item 5) ---------
+
+
+def test_full_run_says_each_stage_in_order_and_the_report_is_the_same_without_it(tmp_path: Path, monkeypatch):
+    """The window's status row says where a check is: reading the files, each
+    test command as it starts out of those the claims quote, each probe, the
+    report. Display only: the report is byte-equal with the callback or
+    without, and the runs are the runner's own."""
+    import shutil
+
+    import samt.verifier
+    from samt.report import render_text
+    from samt.verifier import Run as CommandRun
+
+    root = tmp_path / "hollow"
+    shutil.copytree(Path(samt.cli.__file__).parent / "goldens" / "hollow", root)
+    ran: list[tuple[str, ...]] = []
+
+    def passes(argv, cwd, timeout, extra_env=None):
+        ran.append(tuple(argv))
+        return CommandRun(tuple(argv), exit_code=0)
+
+    monkeypatch.setattr(samt.verifier, "run_with_retry", passes)
+    monkeypatch.setattr(samt.cli, "run_command", passes)
+    told: list[str] = []
+    with_it = samt.cli.full_run(root, run_tests=True, timeout=30, warn=lambda line: None, went=told.append)
+    first = list(ran)
+    ran.clear()
+    without = samt.cli.full_run(root, run_tests=True, timeout=30, warn=lambda line: None)
+    assert told[0] == "reading the files" and told[-1] == "writing the report"
+    tests = [each for each in told if each.startswith("running the tests")]
+    assert tests == ["running the tests, 1 of 3", "running the tests, 2 of 3", "running the tests, 3 of 3"]
+    probes = [each for each in told if each.startswith("making sure the tests are real")]
+    assert probes and probes[-1].endswith(f"{len(probes)} of {len(probes)}")
+    assert told.index(tests[-1]) < told.index(probes[0]) < told.index("writing the report")
+    assert render_text(with_it.report) == render_text(without.report) and first == ran
+    assert [run.argv for run in with_it.commands] == [run.argv for run in without.commands]

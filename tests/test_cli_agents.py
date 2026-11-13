@@ -783,3 +783,40 @@ def test_the_window_is_handed_the_checks_run_once_it_is_recorded(monkeypatch, pl
     from samt.report import summary_line
 
     assert " ".join(summary_line(run.report).split()) in " ".join(" ".join(said[-3:]).split())
+
+
+def test_samt_agents_says_where_it_is_the_checks_each_role_its_rounds_and_the_judge(monkeypatch, planted: Path):
+    """the plan, item 5: in the window the status row says
+    where `samt agents` is -- the checks, each specialist with its round,
+    the judge -- through `Talk.went`, in order. Display only: none of it is
+    a line the command prints."""
+    from samt.cli import Talk, agents_body, converse
+
+    def body(progress) -> list[str]:
+        said: list[str] = []
+        talk = Talk(
+            ask=lambda prompt: "y",
+            say=lambda *parts, **_: said.append(" ".join(map(str, parts))),
+            ask_secret=lambda prompt: "",
+            tty=True,
+            progress=progress,
+        )
+        use_client(monkeypatch, ScriptedClient(*script(CONFORMANCE, TESTS, SCOPE, JUDGE)))
+        code = converse(
+            lambda talk_: agents_body(
+                planted, run_tests=False, timeout=None, judge_model=None, judge_provider=None, no_git=False, details=False, talk=talk_
+            ),
+            talk,
+        )
+        assert code == EXIT_OK
+        return said
+
+    told: list[str] = []
+    with_it = body(told.append)
+    assert told[0] == "the checks, reading the files"
+    roles = [each for each in told if not each.startswith("the checks")]
+    firsts = [each for each in roles if ", round " not in each]
+    assert firsts == ["conformance, 1 of 3", "tests, 2 of 3", "scope, 3 of 3", "the judge"]
+    assert any(each.startswith("conformance, 1 of 3, round ") for each in roles)
+    # Nothing it is told is printed: the command's lines say none of it.
+    assert not any(each in line for each in told for line in with_it)

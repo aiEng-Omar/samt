@@ -759,7 +759,7 @@ def make_app(root: Path, full_run=None, **overrides):
     calls: list[Path] = []
     observer = FakeObserver()
 
-    def fake_run(root_, *, run_tests, timeout, warn, tell=None):
+    def fake_run(root_, *, run_tests, timeout, warn, tell=None, went=None):
         calls.append(root_)
         return judged(root_)
 
@@ -980,7 +980,7 @@ async def test_shift_c_while_a_check_is_in_flight_starts_no_second_check(planted
     gate = threading.Event()
     calls: list[Path] = []
 
-    def slow_run(root, *, run_tests, timeout, warn, tell=None):
+    def slow_run(root, *, run_tests, timeout, warn, tell=None, went=None):
         calls.append(root)
         gate.wait(5)
         return judged(root)
@@ -1027,7 +1027,7 @@ async def test_changes_during_a_check_collapse_into_one_look_after_it(planted: P
     monkeypatch.setattr(samt.watch, "look", lambda v, r, **k: (checks.append(v), real_look(v, r, **k))[1])
     gate = threading.Event()
 
-    def slow_run(root, *, run_tests, timeout, warn, tell=None):
+    def slow_run(root, *, run_tests, timeout, warn, tell=None, went=None):
         gate.wait(5)
         return judged(root)
 
@@ -1065,7 +1065,7 @@ async def test_a_change_after_a_run_makes_the_verifier_look_again(planted: Path,
 
 @pytest.mark.anyio
 async def test_a_provider_failure_is_a_note_and_the_window_keeps_working(planted: Path):
-    def failing(root, *, run_tests, timeout, warn, tell=None):
+    def failing(root, *, run_tests, timeout, warn, tell=None, went=None):
         raise ProposerError("no credentials: set OPENROUTER_API_KEY")
 
     app, _, _ = make_app(planted, full_run=failing)
@@ -1085,7 +1085,7 @@ async def test_a_provider_failure_is_a_note_and_the_window_keeps_working(planted
 @pytest.mark.anyio
 async def test_a_run_that_failed_records_nothing(planted: Path):
     # There is no report to record, and half a run is not a run.
-    def failing(root, *, run_tests, timeout, warn, tell=None):
+    def failing(root, *, run_tests, timeout, warn, tell=None, went=None):
         raise ProposerError("no credentials: set OPENROUTER_API_KEY")
 
     app, _, _ = make_app(planted, full_run=failing)
@@ -1132,7 +1132,7 @@ async def test_the_recorded_run_is_the_one_the_screen_is_showing(planted: Path):
 
 @pytest.mark.anyio
 async def test_a_bug_in_a_run_is_kept_for_stderr_and_does_not_end_the_session(planted: Path):
-    def buggy(root, *, run_tests, timeout, warn, tell=None):
+    def buggy(root, *, run_tests, timeout, warn, tell=None, went=None):
         raise RuntimeError("boom")
 
     app, _, _ = make_app(planted, full_run=buggy)
@@ -1626,7 +1626,7 @@ async def test_enter_asks_once_with_the_sessions_view(planted: Path):
 async def test_a_question_during_a_run_waits_and_answers_against_the_fresh_report(planted: Path):
     gate = threading.Event()
 
-    def slow_run(root, *, run_tests, timeout, warn, tell=None):
+    def slow_run(root, *, run_tests, timeout, warn, tell=None, went=None):
         gate.wait(5)
         return judged(root)
 
@@ -3005,7 +3005,7 @@ async def test_a_canary_found_by_a_full_run_reaches_the_window_and_moves_no_verd
     )
     (planted / "copied.txt").write_text(canary, encoding="utf-8")
 
-    def walked_run(root_, *, run_tests, timeout, warn, tell=None):
+    def walked_run(root_, *, run_tests, timeout, warn, tell=None, went=None):
         return replace(judged(root_), walked=("copied.txt",))
 
     app, _, _ = make_app(planted, full_run=walked_run)
@@ -8530,7 +8530,7 @@ async def test_the_check_s_notes_have_a_block_on_the_report_tab_and_the_status_l
 
     dropped = "dropped a claim for 9.9, which the goal does not have"
 
-    def noted(root_, *, run_tests, timeout, warn, tell=None):
+    def noted(root_, *, run_tests, timeout, warn, tell=None, went=None):
         return replace(judged(root_), warnings=(dropped, STALE))
 
     app, calls, _ = make_app(planted, full_run=noted)
@@ -8680,3 +8680,60 @@ def test_the_scrollbar_is_a_thin_line_in_the_secondary_tone_in_every_state():
     assert len(thumb) == 2 and all(segment.style.color == bar for segment in thumb)
     # Nothing to scroll: a blank track.
     assert {segment.text for segment in ThinBar.render_bar(size=5, virtual_size=5, window_size=5).segments} == {" "}
+
+
+# --- step 5 of the plan: say that something is running ---------------
+
+
+def test_the_clock_moves_once_a_second_and_says_how_long_a_stage_has_run():
+    from samt.watch import clock_words, clocked, running_words
+
+    assert [clock_words(seconds) for seconds in (0, 42.9, 725, 3723)] == ["0:00", "0:42", "12:05", "1:02:03"]
+    assert clocked("Checking", None) == "Checking"
+    assert clocked("Checking", 100.0, now=100.5) == "Checking"  # under a second: no clock yet
+    assert clocked("Checking", 100.0, now=142.0) == "Checking · 0:42"
+    s = session()
+    s.on_started(Tier.CHECK)
+    s.telling = "running the tests, 3 of 10"
+    assert running_words(s, now=s.started_at + 42) == "Checking · running the tests, 3 of 10 · 0:42"
+    s.after(Tier.CHECK)
+    s.busy = None
+    assert running_words(s) is None
+    # A command's verb, its stage, its clock; a question waiting has no clock.
+    s.on_talk("agents", "samt agents")
+    s.on_started(Tier.COMMAND)
+    s.on_went("conformance, 1 of 3, round 2")
+    assert running_words(s, now=s.started_at + 61) == "Agents · conformance, 1 of 3, round 2 · 1:01"
+    s.on_asked("Run it? [y/N] ", False)
+    assert running_words(s, now=s.started_at + 61) == "Waiting for your answer"
+
+
+@pytest.mark.anyio
+async def test_a_check_says_each_stage_on_the_status_row_from_any_pane_and_clears_when_it_ends(planted: Path):
+    """W3: `Checking · running the tests, 3 of 10 · 0:42`, on whichever pane
+    is open, until the check ends; then when it was checked."""
+    import threading
+
+    stages = [threading.Event() for _ in range(2)]
+
+    def staged(root_, *, run_tests, timeout, warn, tell=None, went=None):
+        went("reading the files")
+        stages[0].wait(10)
+        went("running the tests, 3 of 10")
+        stages[1].wait(10)
+        return judged(root_)
+
+    app, _, _ = make_app(planted, full_run=staged)
+    async with app.run_test(size=(80, 24)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await pilot.press("C")
+        await reached(app, pilot, lambda: shown(app, "#status").startswith("Checking · reading the files"))
+        await pilot.press("a")
+        stages[0].set()
+        await reached(app, pilot, lambda: shown(app, "#status").startswith("Checking · running the tests, 3 of 10"))
+        assert app.session.pane == "agents"
+        # The clock moves once a second, the stage staying.
+        await reached(app, pilot, lambda: shown(app, "#status").startswith("Checking · running the tests, 3 of 10 · 0:0"), timeout=10)
+        stages[1].set()
+        await settle(app, pilot, lambda: app.session.run is not None)
+        assert shown(app, "#status").startswith("Checked ") and "running the tests" not in shown(app, "#status")

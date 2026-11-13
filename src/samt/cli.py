@@ -1345,6 +1345,7 @@ def full_run(
     model: str | None = None,
     free: Callable[[Inputs, bool], None] | None = None,
     details: Callable[[str], None] | None = None,
+    went: Callable[[str], None] = lambda words: None,
 ) -> Run:
     """The whole run, in order, for every entry point.
 
@@ -1380,8 +1381,15 @@ def full_run(
     and asked about those criteria alone. It states its own price before its
     first call, so `announce` is not called. With nothing left for a model
     it is never called: a goal code checks end to end stays free.
+
+    `went` is told each stage as it begins, in a few words -- `reading the
+    files`, `asking <model> (1 call)`, `running the tests, 3 of 10`, `making
+    sure the tests are real, 2 of 6`, `writing the report` -- for the
+    window's status row (the plan, item 5). Display only:
+    nothing it is told reaches a verdict, a history entry or the ledger.
     """
     warnings: list[str] = []
+    went("reading the files")
 
     def note(line: str) -> None:
         warnings.append(line)
@@ -1426,11 +1434,13 @@ def full_run(
         # The model and the key are settled here, before its price is said;
         # the investigator builds its own client, as the measure's does.
         _resolved(model, root, client)
+        went("the investigator is reading")
         proposed = investigate(snapshot, inputs, opened)
         investigated = True
     else:
         found, client = _resolved(model, root, client)
         announce(Before(found.model, build_request(snapshot_text, inputs, found.model, run_tests=run_tests), inputs, run_tests))
+        went(f"asking {found.model} (1 call)")
         proposed = propose(snapshot_text, inputs, run_tests=run_tests, client=client, model=model)
     for line in warning_lines(proposed):
         note(line)
@@ -1455,7 +1465,7 @@ def full_run(
     for line in anchoring.notes:
         note(line)
     claims = [*proposed.claims, *anchoring.claims, *sealing.claims]
-    runner = CommandRunner(root, timeout) if run_tests else None
+    runner = CountingRunner(root, timeout, total=len(quoted_argvs(claims)), went=went) if run_tests else None
     sealed_runner = (
         vault.Runner(
             root,
@@ -1488,6 +1498,7 @@ def full_run(
                 paired,
                 run=lambda argv, cwd, env: run_command(argv, cwd, timeout, extra_env=env),
                 timeout=timeout,
+                went=lambda number, total: went(f"making sure the tests are real, {number} of {total}"),
             )
             for line in probing.notes:
                 note(line)
@@ -1499,6 +1510,7 @@ def full_run(
             results = discount(results, probing.outcomes, inputs.state, root)
     sealed_ran = sealed_runner.ran if sealed_runner is not None else ()
     commands = runner.ran if runner is not None else ()
+    went("writing the report")
     report = build(
         results,
         inputs,
@@ -1526,6 +1538,35 @@ def full_run(
         walk_truncated=snapshot.truncated,
         investigated=investigated,
     )
+
+
+def quoted_argvs(claims: Sequence[Claim]) -> list[tuple[str, ...]]:
+    """The distinct commands the claims quote, in order: what a run that may
+    run commands will run, counted before the first starts."""
+    found: list[tuple[str, ...]] = []
+    for claim in claims:
+        for evidence in claim.evidence:
+            if isinstance(evidence, TestPassesEvidence) and tuple(evidence.argv) not in found:
+                found.append(tuple(evidence.argv))
+    return found
+
+
+class CountingRunner(CommandRunner):
+    """`verifier.CommandRunner`, telling `went` before each distinct command
+    starts -- `running the tests, 3 of 10` -- for the window's status row
+    (the plan, item 5). The runs are the runner's own:
+    what runs, how, and what is recorded do not change."""
+
+    def __init__(self, root: Path, timeout: float, *, total: int, went: Callable[[str], None]) -> None:
+        super().__init__(root, timeout)
+        self._total = total
+        self._went = went
+
+    def run(self, argv: tuple[str, ...]) -> CommandRun:
+        if argv not in self._runs:
+            started = len(self._runs) + 1
+            self._went(f"running the tests, {started} of {max(started, self._total)}")
+        return super().run(argv)
 
 
 def _lapsed(results: list[ClaimResult], proposed: Proposed, inputs: Inputs, root: Path) -> list[ClaimResult]:
@@ -4239,6 +4280,9 @@ def _write_scaffold(root: Path, talk: Talk) -> str:
     return SCAFFOLD_WRITTEN
 
 
+DRAFTING = "Drafting your goal"
+"""The guide's status row while the draft works (`Talk.went`)."""
+
 DRAFT_SCREEN_KEYS = {"question": DRAFT_KEYS, "review": REVIEW_KEYS, "change": CHANGE_KEYS, "refused": REVIEW_KEYS}
 """The keys of each of the draft's screens (`draft.run`'s `begin`)."""
 
@@ -4265,7 +4309,11 @@ def _guide_draft(
             talk.tell(session_call(root, consent, model, request, calls, draft_module.MAX_CALLS))
         elif calls > 1:
             line = session_call(root, consent, model, request, calls, draft_module.MAX_CALLS)
-            talk.status(f"Drafting your goal · {line}")
+            talk.went(f"{DRAFTING} · {line}")
+        else:
+            # The first call, on the description's screen: how many calls,
+            # before it is sent (the plan, item 5).
+            talk.went(f"{DRAFTING} · call 1 of up to {draft_module.MAX_CALLS}")
 
     def record(usage: dict[str, int] | None, cost: float | None, retries: int) -> None:
         if retries:
@@ -4278,6 +4326,9 @@ def _guide_draft(
     def begin(kind: str, status: str) -> None:
         talk.new_screen(DRAFT_SCREEN_KEYS.get(kind, DRAFT_KEYS), mark=mark, status=status)
 
+    # At once, after the Enter that started it (the walkthrough of
+    # 2026-11-13: nothing showed that samt was working).
+    talk.went(f"{DRAFTING} · reading the files")
     try:
         approved = draft_module.run(
             root,
@@ -5000,7 +5051,7 @@ def offer_probe(root: Path, consent: Consent, talk: Talk) -> None:
     if why == refused_key(selection) or (listing is not None and not listing.shows(model)):
         return
     question = probe_question(root, consent, selection, model)
-    if not setup_module.ask_probe(talk.ask, question):
+    if not setup_module.ask_probe(probing(talk, "checking the model, 1 call"), question):
         return
     try:
         permit_call(root, consent)
@@ -6952,6 +7003,11 @@ def _seal_draft(root: Path, label: str, text: str, timeout: float, talk: Talk, *
             if answer not in ("y", "yes"):
                 talk.say(f"samt: {screen.said('not_run')}", file=sys.stderr)
                 return
+        def execute(argv: tuple[str, ...], cwd: Path, env: Mapping[str, str] | None) -> CommandRun:
+            talk.went("running it on a copy")
+            return run_command(argv, cwd, timeout, extra_env=env)
+
+        talk.went("drafting the test")
         sealed = seal_module.run(
             root,
             label,
@@ -6960,7 +7016,7 @@ def _seal_draft(root: Path, label: str, text: str, timeout: float, talk: Talk, *
             say=talk.say,
             announce=announce,
             record=record,
-            execute=lambda argv, cwd, env: run_command(argv, cwd, timeout, extra_env=env),
+            execute=execute,
             ran=ran,
             model=model,
         )
@@ -7046,6 +7102,19 @@ DOCTOR_PROBE_TITLE = "samt doctor: one short call checks the key and the model"
 and its calling line is the one line before the call."""
 
 
+def probing(talk: Talk, words: str = "1 call") -> Callable[[str], str]:
+    """`talk.ask` for the probe's question: after a yes, the window's status
+    row says the call is running (the plan, item 5)."""
+
+    def ask(question: str) -> str:
+        answer = talk.ask(question)
+        if answer.strip().lower() in ("y", "yes"):
+            talk.went(words)
+        return answer
+
+    return ask
+
+
 def doctor_body(
     root: Path,
     *,
@@ -7076,7 +7145,7 @@ def doctor_body(
         applied, env_problem = list(dict.fromkeys((*env[0], *applied))), env_problem or env[1]
     try:
         checks = doctor_checks(
-            root, offline=offline, applied=applied, env_problem=env_problem, say=talk.say, ask=talk.ask if ask_first else None
+            root, offline=offline, applied=applied, env_problem=env_problem, say=talk.say, ask=probing(talk) if ask_first else None
         )
     except NotRun:
         talk.say(f"samt: {screen.said('not_run')}", file=sys.stderr)
@@ -7822,7 +7891,9 @@ def agents_body(
     checks_why: str | None = None
     more: Callable[[str], None] = talk.more(details).tell
     try:
-        completed = full_run(root, run_tests=run_tests, timeout=timeout, warn=talk.warn, tell=more)
+        completed = full_run(
+            root, run_tests=run_tests, timeout=timeout, warn=talk.warn, tell=more, went=lambda words: talk.went(f"the checks, {words}")
+        )
     except Held as exc:
         checks_why = str(exc)
     except (LoaderError, SnapshotError, ProposerError) as exc:
@@ -7924,6 +7995,7 @@ def agents_body(
         warn=talk.warn,
         timed_out=timed_out,
         finished=finished,
+        went=talk.went,
     )
     outcomes, judgement, kept, ids = agented.outcomes, agented.judgement, agented.kept, agented.ids
     failed = agented.failed
@@ -8228,6 +8300,7 @@ def run_agents(
     warn: Callable[[str], None],
     timed_out: Callable[[TimedOut, str | None], None],
     finished: Callable[[agents_module.Outcome], None] | None = None,
+    went: Callable[[str], None] = lambda words: None,
 ) -> AgentsOutcome:
     """The three specialists one after another, the gate, the judge and code's
     drops -- the one body `samt agents` and `samt measure --layer agents`
@@ -8239,7 +8312,8 @@ def run_agents(
     first call no attempt answered, with the judge's model when it was its.
     `finished` is handed each specialist's outcome as it ends, for `samt
     agents`' line per role; without it (`samt measure`) `tell` is given the
-    lines it always was."""
+    lines it always was. `went` is told where the run is -- `conformance, 1
+    of 3, round 2`, `the judge` -- for the window's status row; display only."""
     runs, note = baseline.record(root)
     if note:
         warn(note)
@@ -8254,7 +8328,19 @@ def run_agents(
 
     # The three specialists, one after another; none sees another's conversation.
     outcomes: list[agents_module.Outcome] = []
-    for role in roles:
+    for number, role in enumerate(roles, start=1):
+        where = f"{role}, {number} of {len(roles)}"
+        went(where)
+        paid = paid_for(role, None)
+        calls = 0
+
+        def counted(*args: Any, paid: Any = paid, where: str = where, **kwargs: Any) -> Any:
+            # After each of the role's calls, the round that follows.
+            nonlocal calls
+            calls += 1
+            went(f"{where}, round {calls + 1}")
+            return paid(*args, **kwargs)
+
         try:
             outcome = agents_module.specialist(
                 role,
@@ -8265,7 +8351,7 @@ def run_agents(
                 model=model,
                 client=client,
                 permit=permit,
-                paid=paid_for(role, None),
+                paid=counted,
                 looked=looked,
                 tell=tell,
             )
@@ -8284,6 +8370,7 @@ def run_agents(
     # The judge, then code's drops.
     gated = [finding for outcome in outcomes for finding in outcome.findings]
     ids = agents_module.numbered(gated)
+    went("the judge")
     try:
         judgement = agents_module.judge(
             root,
@@ -8936,7 +9023,9 @@ def next_body(
     walked: Sequence[str] = listed
     more: Callable[[str], None] = talk.more(details).tell
     try:
-        completed = full_run(root, run_tests=run_tests, timeout=timeout, warn=talk.warn, tell=more)
+        completed = full_run(
+            root, run_tests=run_tests, timeout=timeout, warn=talk.warn, tell=more, went=lambda words: talk.went(f"the checks, {words}")
+        )
     except Held as exc:
         checks_why = str(exc)
     except (LoaderError, SnapshotError, ProposerError) as exc:
@@ -9078,6 +9167,7 @@ def next_body(
         talk.lines([title])
         if candidate.fact.warning:
             talk.body(NEXT_FROM_BELOW.format(standing=NEXT_STANDING[standing]))
+        talk.went(f"writing instruction {number} of {len(kept)}")
         body_text, is_template, why = write_instruction(
             root, consent, model, candidate, picture_text, listed, inputs, casefold=casefold, template=template, paid=paid, number=number, most=len(kept), talk=talk
         )

@@ -332,6 +332,7 @@ def probe(
     remove: Callable[[Path], str | None] = replica.remove,
     timeout: float | None = None,
     clock: Callable[[], float] = time.monotonic,
+    went: Callable[[int, int], None] | None = None,
 ) -> Probing:
     """Probe every pair on one copy of the project and say what each found.
 
@@ -346,6 +347,10 @@ def probe(
     whole timeout, it would still end inside it, measured on `clock` from
     the moment the copy is ready. None is no budget. The caller runs the
     command with the same limit; this module only counts.
+
+    `went(number, total)` is told before each symbol is probed, for a screen
+    that says where the probes are (the plan, item 5);
+    display only, and the outcomes are the same with it or without.
     """
     base = Path(root)
     outcomes: dict[int, Probed] = {}
@@ -372,7 +377,7 @@ def probe(
                 outcomes[index] = _not_probed(pair, f"no copy of the project could be made ({exc})")
         else:
             try:
-                _probe_copy(base, copy, ready, run, outcomes, runs, _Budget(timeout, clock))
+                _probe_copy(base, copy, ready, run, outcomes, runs, _Budget(timeout, clock), went)
             finally:
                 note = remove(copy)
                 if note:
@@ -420,8 +425,10 @@ def _probe_copy(
     outcomes: dict[int, Probed],
     runs: list[tuple[str, Any]],
     held: _Budget,
+    went: Callable[[int, int], None] | None = None,
 ) -> None:
     commands: list[tuple[str, ...]] = []
+    number = 0
     for _, pair, *_ in ready:
         if pair.argv not in commands:
             commands.append(pair.argv)
@@ -448,6 +455,9 @@ def _probe_copy(
             if not held.room():
                 outcomes[index] = _not_probed(pair, held.out_of_time())
                 continue
+            number += 1
+            if went is not None:
+                went(number, len(ready))
             target = copy / pair.path
             try:
                 outcomes[index] = _probe_one(

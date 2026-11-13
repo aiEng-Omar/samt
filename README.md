@@ -194,7 +194,8 @@ started from the window runs the same body the command line runs, with the
 same questions, and writes only what that command writes. No verdict is the
 window's: each is the verifier's, shown as issued.
 
-Under every pane, three rows: a status line (what is running, the
+Under every pane, three rows: a status line (what is running, its stage
+and for how long -- `Checking · running the tests, 3 of 10 · 0:42` -- the
 chat's price while you type a question, something just said, or
 when the project was last checked), the ask field, and at most four keys --
 what Enter does here, the screen's one command key, `esc menu`, `ctrl+q
