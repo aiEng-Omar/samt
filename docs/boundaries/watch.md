@@ -288,7 +288,13 @@ becoming a second judge or a quiet spender:
   a `[y/N]` question on such a layout is said and asked again, never a yes,
   `screen.in_latin` in `Bridge.ask`, decided 2026-11-05; since 2026-11-12 a
   `[y/N]` in the window is a choice, where such a letter answers nothing and
-  is said, the question staying). `ctrl+q` quits
+  is said, the question staying). Every ctrl+letter is read from the
+  key, not the layout (`watch.control_char`, installed by
+  `ctrl_on_any_layout` before the window starts; 2026-11-14: on an
+  Arabic layout `ctrl+c` copied nothing until the layout was switched):
+  a Windows key event with ctrl and a letter key, without alt, carries
+  the control character an English layout gives, whatever character
+  arrived. `ctrl+q` quits
   from anywhere, a field included, asked first while a command waits for
   an answer (`QUIT_ASK`, where `ctrl+q` again is a yes); `ctrl+l` looks
   again; `ctrl+c` copies -- the mouse selection, the focused field's, on

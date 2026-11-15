@@ -5395,7 +5395,7 @@ def watch(
     applied, env_problem = apply_env_file(root)
     consent, commands = consent_for(root, run_tests)
     # Lazy on purpose: `samt .` never loads Textual or watchdog.
-    from samt.watch import WatchApp, trust_words
+    from samt.watch import WatchApp, ctrl_on_any_layout, trust_words
 
     # The same for why the answers read lower than the trust file says, in
     # the window's words: a note on its screen names its place (item 9).
@@ -5420,6 +5420,8 @@ def watch(
         # A folder not set up opens on the guide (the plan).
         guide=guided(root),
     )
+    # Every ctrl key the window binds works on any keyboard layout (an Arabic one included).
+    ctrl_on_any_layout()
     try:
         window.run()
     finally:

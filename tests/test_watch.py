@@ -8794,3 +8794,75 @@ async def test_an_answered_choice_keeps_the_mark_on_the_chosen_row_alone(planted
         assert talked.lines[counts[-1]] == "Go on?"
         assert talked.folds[counts[-1]] == ("  the checks, as --details says them",)
     assert answers == ["y" if yes else "n"]
+
+
+# --- ctrl keys on any keyboard layout (the user's walkthrough, 2026-11-14) ----------
+
+LEFT_CTRL, RIGHT_ALT, SHIFT = 0x0008, 0x0001, 0x0010
+
+
+def test_a_ctrl_letter_is_its_control_character_whatever_the_layout_typed():
+    # With the keyboard in Arabic, ctrl+c reached the window as the layout's
+    # letter on the C key, and copied nothing. The key's virtual code is the
+    # same on every layout.
+    control_char = samt.watch.control_char
+    for vk, letter, arabic in ((0x43, "c", "ؤ"), (0x51, "q", "ض"), (0x4C, "l", "م")):
+        expected = chr(ord(letter) - 0x60)
+        assert control_char(vk, LEFT_CTRL, arabic) == expected
+        assert control_char(vk, LEFT_CTRL | SHIFT, arabic) == expected
+        assert control_char(vk, LEFT_CTRL, expected) == expected  # an English layout's, unchanged
+        assert control_char(vk, 0, arabic) == arabic  # typed without ctrl: the letter
+        # AltGr is ctrl with right alt, and types a character of its own.
+        assert control_char(vk, LEFT_CTRL | RIGHT_ALT, "@") == "@"
+    assert control_char(0x31, LEFT_CTRL, "1") == "1"  # not a letter key: as it came
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Textual's Windows driver")
+def test_the_windows_driver_reads_a_ctrl_letter_on_another_layout_as_the_binding_it_is():
+    from ctypes import byref, wintypes
+
+    from textual._xterm_parser import XTermParser
+    from textual.drivers import win32
+
+    def filled(*events: tuple[int, int, str]):
+        records = (win32.INPUT_RECORD * 8)()
+        for index, (vk, state, char) in enumerate(events):
+            records[index].EventType = 0x0001
+            key = records[index].Event.KeyEvent
+            key.bKeyDown, key.wVirtualKeyCode, key.dwControlKeyState = 1, vk, state
+            key.uChar.UnicodeChar = char
+        return records
+
+    class Console:
+        def __init__(self, records) -> None:
+            self.records = records
+
+        def ReadConsoleInputW(self, handle, into, size, count):  # noqa: N802
+            source = self.records
+            for index in range(len(source)):
+                into._obj[index] = source[index]
+            count._obj.value = 4
+            return 1
+
+    typed = filled((0x43, LEFT_CTRL, "ؤ"), (0x51, LEFT_CTRL, "ض"), (0x43, 0, "ؤ"), (0x51, LEFT_CTRL | RIGHT_ALT, "@"))
+    kernel = samt.watch._CtrlOnAnyLayout(Console(typed))
+    into = (win32.INPUT_RECORD * 8)()
+    count = wintypes.DWORD()
+    assert kernel.ReadConsoleInputW(None, byref(into), 8, byref(count)) == 1
+    chars = "".join(into[index].Event.KeyEvent.uChar.UnicodeChar for index in range(count.value))
+    assert chars == "\x03\x11ؤ@"
+    # What Textual's parser then makes of them: the window's own bindings.
+    assert [event.key for event in XTermParser().feed(chars[:2])] == ["ctrl+c", "ctrl+q"]
+    # Installed once, over the real kernel32, every other function passed through.
+    # A test that ran `samt watch` through the CLI before this one installed it
+    # already: start from the real one, and put back what was there.
+    found = win32.KERNEL32
+    real = getattr(found, "_real", found)
+    win32.KERNEL32 = real
+    try:
+        samt.watch.ctrl_on_any_layout()
+        samt.watch.ctrl_on_any_layout()
+        assert isinstance(win32.KERNEL32, samt.watch._CtrlOnAnyLayout) and win32.KERNEL32._real is real
+        assert win32.KERNEL32.GetStdHandle is real.GetStdHandle
+    finally:
+        win32.KERNEL32 = found

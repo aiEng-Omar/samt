@@ -4376,6 +4376,75 @@ def home_items(items: Iterable[Title | Todo]) -> list[ListItem]:
     return built
 
 
+# --- ctrl keys on any keyboard layout ---------------------------------------------
+
+CTRL_PRESSED = 0x0008 | 0x0004
+"""`LEFT_CTRL_PRESSED | RIGHT_CTRL_PRESSED` in a Windows key event's
+`dwControlKeyState`."""
+
+ALT_PRESSED = 0x0002 | 0x0001
+"""`LEFT_ALT_PRESSED | RIGHT_ALT_PRESSED`: AltGr arrives as ctrl and right
+alt together, and types a character of its own (`@` on a German keyboard)."""
+
+
+def control_char(virtual_key: int, state: int, char: str) -> str:
+    """The character a Windows key event should carry: for ctrl and a letter
+    key, without alt, the control character an English layout gives
+    (`ctrl+c` is `\\x03`), read from the key's virtual code, which is the
+    key's on every layout; anything else as it came.
+
+    Found by the user on 2026-11-14: with the keyboard in Arabic, `ctrl+c`
+    did not copy until the layout was switched to English. Textual's Windows
+    driver keeps a key event's character alone, never its ctrl state or its
+    virtual code, so a ctrl+letter that reaches it carrying the layout's
+    letter (`ؤ` on the C key) is read as that letter typed. Windows itself
+    gives `\\x03` for ctrl+C on the Arabic layout (`ToUnicodeEx`, checked on
+    this machine); the letter comes from what sits between the key and the
+    console. Every ctrl key the window binds is a letter (`ctrl+q`, `ctrl+l`,
+    `ctrl+c`)."""
+    if state & CTRL_PRESSED and not state & ALT_PRESSED and 0x41 <= virtual_key <= 0x5A:
+        return chr(virtual_key - 0x40)
+    return char
+
+
+class _CtrlOnAnyLayout:
+    """Textual's `kernel32` on Windows, with `ReadConsoleInputW` passing each
+    key event's character through `control_char`; every other function is
+    the real one."""
+
+    def __init__(self, real: object) -> None:
+        self._real = real
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(self._real, name)
+
+    def ReadConsoleInputW(self, handle: object, records: object, size: object, count: object) -> object:  # noqa: N802
+        done = self._real.ReadConsoleInputW(handle, records, size, count)  # type: ignore[attr-defined]
+        array = getattr(records, "_obj", records)
+        read = getattr(count, "_obj", count)
+        for index in range(getattr(read, "value", 0)):
+            record = array[index]
+            if record.EventType != 0x0001:  # KEY_EVENT
+                continue
+            key = record.Event.KeyEvent
+            char = control_char(key.wVirtualKeyCode, key.dwControlKeyState, key.uChar.UnicodeChar)
+            if char != key.uChar.UnicodeChar:
+                key.uChar.UnicodeChar = char
+        return done
+
+
+def ctrl_on_any_layout() -> None:
+    """On Windows, before the window starts reading keys: every ctrl+letter
+    arrives as the control character, whatever the keyboard layout
+    (`control_char`). Once per process; nothing anywhere else."""
+    if os.name != "nt":
+        return
+    from textual.drivers import win32
+
+    if not isinstance(win32.KERNEL32, _CtrlOnAnyLayout):
+        win32.KERNEL32 = _CtrlOnAnyLayout(win32.KERNEL32)
+
+
 class WatchApp(App[None]):
     """The shell: widgets, keys, one worker at a time, and the debounce."""
 
