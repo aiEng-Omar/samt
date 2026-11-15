@@ -8796,73 +8796,105 @@ async def test_an_answered_choice_keeps_the_mark_on_the_chosen_row_alone(planted
     assert answers == ["y" if yes else "n"]
 
 
-# --- ctrl keys on any keyboard layout (the user's walkthrough, 2026-11-14) ----------
+# --- ctrl keys on any keyboard layout (the user's key log, 2026-11-15) -------------
 
-LEFT_CTRL, RIGHT_ALT, SHIFT = 0x0008, 0x0001, 0x0010
-
-
-def test_a_ctrl_letter_is_its_control_character_whatever_the_layout_typed():
-    # With the keyboard in Arabic, ctrl+c reached the window as the layout's
-    # letter on the C key, and copied nothing. The key's virtual code is the
-    # same on every layout.
-    control_char = samt.watch.control_char
-    for vk, letter, arabic in ((0x43, "c", "ؤ"), (0x51, "q", "ض"), (0x4C, "l", "م")):
-        expected = chr(ord(letter) - 0x60)
-        assert control_char(vk, LEFT_CTRL, arabic) == expected
-        assert control_char(vk, LEFT_CTRL | SHIFT, arabic) == expected
-        assert control_char(vk, LEFT_CTRL, expected) == expected  # an English layout's, unchanged
-        assert control_char(vk, 0, arabic) == arabic  # typed without ctrl: the letter
-        # AltGr is ctrl with right alt, and types a character of its own.
-        assert control_char(vk, LEFT_CTRL | RIGHT_ALT, "@") == "@"
-    assert control_char(0x31, LEFT_CTRL, "1") == "1"  # not a letter key: as it came
+ARABIC_101 = {"ؤ": "c", "ض": "q", "م": "l", "ء": "x"}
+"""The Latin letter on the key each of these types on the Arabic (101) layout."""
 
 
-@pytest.mark.skipif(os.name != "nt", reason="Textual's Windows driver")
-def test_the_windows_driver_reads_a_ctrl_letter_on_another_layout_as_the_binding_it_is():
-    from ctypes import byref, wintypes
+def test_a_ctrl_letter_of_another_script_is_named_by_its_latin_key():
+    # Logged in the window on 2026-11-15: with the kitty keyboard protocol on,
+    # Windows Terminal sends ctrl+C on the Arabic layout as ESC[1572;5u, which
+    # Textual names `ctrl+ؤ`; no `ctrl+c` binding matched it.
+    latin_ctrl = samt.watch.latin_ctrl
+    letter_of = ARABIC_101.get
+    assert latin_ctrl("ctrl+ؤ", letter_of) == "ctrl+c"
+    assert latin_ctrl("ctrl+ض", letter_of) == "ctrl+q"
+    assert latin_ctrl("ctrl+م", letter_of) == "ctrl+l"
+    assert latin_ctrl("ctrl+shift+ؤ", letter_of) == "ctrl+shift+c"
+    assert latin_ctrl("ؤ", letter_of) == "ؤ"  # typed without ctrl: the letter, for a field
+    assert latin_ctrl("alt+ؤ", letter_of) == "alt+ؤ"
+    assert latin_ctrl("ctrl+c", letter_of) == "ctrl+c"  # an English layout's, as it came
+    assert latin_ctrl("ctrl+ش", letter_of) == "ctrl+ش"  # no layout here types it: as it came
+    assert latin_ctrl("ctrl+1", letter_of) == "ctrl+1"
 
+
+def _arabic_installed() -> bool:
+    if os.name != "nt":
+        return False
+    import ctypes
+    from ctypes import wintypes
+
+    user32 = ctypes.WinDLL("user32")
+    user32.GetKeyboardLayoutList.argtypes = [ctypes.c_int, ctypes.POINTER(wintypes.HKL)]
+    count = user32.GetKeyboardLayoutList(0, None)
+    installed = (wintypes.HKL * count)()
+    user32.GetKeyboardLayoutList(count, installed)
+    # The low word is the language; its low ten bits 0x01 are Arabic, whatever the country.
+    return any((layout or 0) & 0x3FF == 0x01 for layout in installed)
+
+
+@pytest.mark.skipif(not _arabic_installed(), reason="an Arabic keyboard layout installed on Windows")
+def test_windows_finds_the_latin_key_of_an_arabic_letter_from_the_layout_itself():
+    assert {char: samt.watch.layout_letter(char) for char in ARABIC_101} == ARABIC_101
+    assert samt.watch.layout_letter("1") is None  # not a letter key
+
+
+def test_no_latin_key_is_guessed_without_a_windows_layout(monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(samt.watch, "os", SimpleNamespace(name="posix"))
+    assert samt.watch.layout_letter("ؤ") is None
+    assert samt.watch.latin_ctrl("ctrl+ؤ") == "ctrl+ؤ"
+
+
+@pytest.mark.anyio
+async def test_on_an_arabic_layout_ctrl_c_copies_the_mouse_selection_and_every_binding_sees_its_key(
+    planted: Path, monkeypatch
+):
+    """The exact bytes Windows Terminal sent on 2026-11-15, through Textual's
+    own parser: the window's `ctrl+c` copies the selection and `ctrl+l` looks
+    again; Textual's own `ctrl+x` in a field cuts; an Arabic letter typed
+    without ctrl is still typed."""
     from textual._xterm_parser import XTermParser
-    from textual.drivers import win32
+    from textual.widgets.input import Selection
 
-    def filled(*events: tuple[int, int, str]):
-        records = (win32.INPUT_RECORD * 8)()
-        for index, (vk, state, char) in enumerate(events):
-            records[index].EventType = 0x0001
-            key = records[index].Event.KeyEvent
-            key.bKeyDown, key.wVirtualKeyCode, key.dwControlKeyState = 1, vk, state
-            key.uChar.UnicodeChar = char
-        return records
+    monkeypatch.setattr(samt.watch, "layout_letter", ARABIC_101.get)
+    app, calls, _ = make_app(planted)
+    copied: list[str] = []
+    monkeypatch.setattr(app, "copy_to_clipboard", copied.append)
 
-    class Console:
-        def __init__(self, records) -> None:
-            self.records = records
+    async def sent(pilot, sequence: str) -> list[str]:
+        events = list(XTermParser().feed(sequence))
+        for event in events:
+            event.set_sender(app)
+            app._driver.send_message(event)
+        await pilot.pause()
+        return [event.key for event in events]
 
-        def ReadConsoleInputW(self, handle, into, size, count):  # noqa: N802
-            source = self.records
-            for index in range(len(source)):
-                into._obj[index] = source[index]
-            count._obj.value = 4
-            return 1
-
-    typed = filled((0x43, LEFT_CTRL, "ؤ"), (0x51, LEFT_CTRL, "ض"), (0x43, 0, "ؤ"), (0x51, LEFT_CTRL | RIGHT_ALT, "@"))
-    kernel = samt.watch._CtrlOnAnyLayout(Console(typed))
-    into = (win32.INPUT_RECORD * 8)()
-    count = wintypes.DWORD()
-    assert kernel.ReadConsoleInputW(None, byref(into), 8, byref(count)) == 1
-    chars = "".join(into[index].Event.KeyEvent.uChar.UnicodeChar for index in range(count.value))
-    assert chars == "\x03\x11ؤ@"
-    # What Textual's parser then makes of them: the window's own bindings.
-    assert [event.key for event in XTermParser().feed(chars[:2])] == ["ctrl+c", "ctrl+q"]
-    # Installed once, over the real kernel32, every other function passed through.
-    # A test that ran `samt watch` through the CLI before this one installed it
-    # already: start from the real one, and put back what was there.
-    found = win32.KERNEL32
-    real = getattr(found, "_real", found)
-    win32.KERNEL32 = real
-    try:
-        samt.watch.ctrl_on_any_layout()
-        samt.watch.ctrl_on_any_layout()
-        assert isinstance(win32.KERNEL32, samt.watch._CtrlOnAnyLayout) and win32.KERNEL32._real is real
-        assert win32.KERNEL32.GetStdHandle is real.GetStdHandle
-    finally:
-        win32.KERNEL32 = found
+    async with app.run_test(size=(120, 40)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        open_screen(app, "history")
+        await pilot.pause()
+        monkeypatch.setattr(app.screen, "get_selected_text", lambda: "dragged over")
+        assert await sent(pilot, "\x1b[1572;5u") == ["ctrl+ؤ"]  # what Textual made of it
+        assert copied == ["dragged over"]
+        assert app.session.said == samt.watch.copied_words("dragged over")
+        monkeypatch.setattr(app.screen, "get_selected_text", lambda: None)
+        # ctrl+L, from the Arabic layout's م: the window looks again.
+        await sent(pilot, "\x1b[1605;5u")
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 2)
+        # In the ask field: Textual's own ctrl+x cuts, an Arabic letter types.
+        await pilot.press("slash")
+        await pilot.pause()
+        field = app.query_one("#ask", Input)
+        assert field.has_focus
+        field.value = "where are we"
+        field.selection = Selection(0, 6)
+        await sent(pilot, "\x1b[1569;5u")  # ctrl+X, from the Arabic layout's ء
+        assert field.value == "are we" and copied[-1] == "where "
+        field.selection = Selection.cursor(len(field.value))
+        await sent(pilot, "ل")
+        assert field.value == "are weل"
+        assert app.is_running
+    assert calls == []

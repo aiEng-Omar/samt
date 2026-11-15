@@ -4378,71 +4378,60 @@ def home_items(items: Iterable[Title | Todo]) -> list[ListItem]:
 
 # --- ctrl keys on any keyboard layout ---------------------------------------------
 
-CTRL_PRESSED = 0x0008 | 0x0004
-"""`LEFT_CTRL_PRESSED | RIGHT_CTRL_PRESSED` in a Windows key event's
-`dwControlKeyState`."""
+def layout_letter(char: str) -> str | None:
+    """The Latin letter on the key that types `char` in a keyboard layout
+    installed here (`c` for `ؤ`, the C key on the Arabic layout): the
+    layout in use first, then every other one. Windows alone (`VkKeyScanExW`
+    gives the key's virtual code, which is the English layout's letter on
+    every layout); None elsewhere, for a character no layout types without
+    ctrl or alt, and for one on a key that is not a letter."""
+    if os.name != "nt" or len(char) != 1:
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
 
-ALT_PRESSED = 0x0002 | 0x0001
-"""`LEFT_ALT_PRESSED | RIGHT_ALT_PRESSED`: AltGr arrives as ctrl and right
-alt together, and types a character of its own (`@` on a German keyboard)."""
-
-
-def control_char(virtual_key: int, state: int, char: str) -> str:
-    """The character a Windows key event should carry: for ctrl and a letter
-    key, without alt, the control character an English layout gives
-    (`ctrl+c` is `\\x03`), read from the key's virtual code, which is the
-    key's on every layout; anything else as it came.
-
-    Found by the user on 2026-11-14: with the keyboard in Arabic, `ctrl+c`
-    did not copy until the layout was switched to English. Textual's Windows
-    driver keeps a key event's character alone, never its ctrl state or its
-    virtual code, so a ctrl+letter that reaches it carrying the layout's
-    letter (`ؤ` on the C key) is read as that letter typed. Windows itself
-    gives `\\x03` for ctrl+C on the Arabic layout (`ToUnicodeEx`, checked on
-    this machine); the letter comes from what sits between the key and the
-    console. Every ctrl key the window binds is a letter (`ctrl+q`, `ctrl+l`,
-    `ctrl+c`)."""
-    if state & CTRL_PRESSED and not state & ALT_PRESSED and 0x41 <= virtual_key <= 0x5A:
-        return chr(virtual_key - 0x40)
-    return char
-
-
-class _CtrlOnAnyLayout:
-    """Textual's `kernel32` on Windows, with `ReadConsoleInputW` passing each
-    key event's character through `control_char`; every other function is
-    the real one."""
-
-    def __init__(self, real: object) -> None:
-        self._real = real
-
-    def __getattr__(self, name: str) -> object:
-        return getattr(self._real, name)
-
-    def ReadConsoleInputW(self, handle: object, records: object, size: object, count: object) -> object:  # noqa: N802
-        done = self._real.ReadConsoleInputW(handle, records, size, count)  # type: ignore[attr-defined]
-        array = getattr(records, "_obj", records)
-        read = getattr(count, "_obj", count)
-        for index in range(getattr(read, "value", 0)):
-            record = array[index]
-            if record.EventType != 0x0001:  # KEY_EVENT
+        user32 = ctypes.WinDLL("user32")
+        user32.VkKeyScanExW.argtypes = [wintypes.WCHAR, wintypes.HKL]
+        user32.VkKeyScanExW.restype = ctypes.c_short
+        user32.GetKeyboardLayout.restype = wintypes.HKL
+        user32.GetKeyboardLayoutList.argtypes = [ctypes.c_int, ctypes.POINTER(wintypes.HKL)]
+        user32.GetForegroundWindow.restype = wintypes.HWND
+        user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.c_void_p]
+        thread = user32.GetWindowThreadProcessId(user32.GetForegroundWindow(), None)
+        count = user32.GetKeyboardLayoutList(0, None)
+        installed = (wintypes.HKL * count)()
+        user32.GetKeyboardLayoutList(count, installed)
+        for layout in (user32.GetKeyboardLayout(thread), *installed):
+            found = user32.VkKeyScanExW(char, layout)
+            if found == -1:
                 continue
-            key = record.Event.KeyEvent
-            char = control_char(key.wVirtualKeyCode, key.dwControlKeyState, key.uChar.UnicodeChar)
-            if char != key.uChar.UnicodeChar:
-                key.uChar.UnicodeChar = char
-        return done
+            virtual_key, shift_state = found & 0xFF, (found >> 8) & 0xFF
+            # 2 is ctrl and 4 alt: a character typed with AltGr is not a letter key's.
+            if 0x41 <= virtual_key <= 0x5A and not shift_state & 0x06:
+                return chr(virtual_key + 0x20)
+    except (OSError, AttributeError, ValueError):
+        return None
+    return None
 
 
-def ctrl_on_any_layout() -> None:
-    """On Windows, before the window starts reading keys: every ctrl+letter
-    arrives as the control character, whatever the keyboard layout
-    (`control_char`). Once per process; nothing anywhere else."""
-    if os.name != "nt":
-        return
-    from textual.drivers import win32
+def latin_ctrl(key: str, letter_of: Callable[[str], str | None] | None = None) -> str:
+    """A key event's name with a ctrl+letter of another script named by the
+    Latin letter on the same key (`ctrl+ؤ` is `ctrl+c` on the Arabic
+    layout); every other name as it came -- a letter typed without ctrl
+    included, so a field still types Arabic.
 
-    if not isinstance(win32.KERNEL32, _CtrlOnAnyLayout):
-        win32.KERNEL32 = _CtrlOnAnyLayout(win32.KERNEL32)
+    Found by the user on 2026-11-15, logged in the window itself: Textual asks
+    the terminal for the kitty keyboard protocol, and Windows Terminal 1.25
+    answers ctrl+C on the Arabic layout with `ESC[1572;5u`, the Arabic letter
+    on that key, which Textual names `ctrl+ؤ`; the same key on English is
+    `ESC[99;5u`, `ctrl+c`. So no `ctrl+c` binding matched -- samt's, or
+    Textual's own copy of a mouse selection."""
+    *modifiers, name = key.split("+")
+    if "ctrl" not in modifiers or len(name) != 1 or name.isascii():
+        return key
+    letter = (letter_of or layout_letter)(name)
+    return key if letter is None else "+".join([*modifiers, letter])
 
 
 class WatchApp(App[None]):
@@ -5000,8 +4989,13 @@ class WatchApp(App[None]):
         """A choice's letter answers it at one press, wherever focus is --
         read here, before any binding and before the focused widget. Any key
         first clears what was just said (`Session.said`): it answered the key
-        before (the walkthrough of 2026-11-13)."""
+        before (the walkthrough of 2026-11-13). A ctrl+letter of another
+        script is renamed by its Latin key first (`latin_ctrl`), so every
+        binding sees `ctrl+c` -- the window's and Textual's own."""
         if isinstance(event, Key) and not event.is_forwarded:
+            renamed = latin_ctrl(event.key)
+            if renamed != event.key:
+                event = Key(renamed, None)
             if self.session.said is not None:
                 self.session.said = None
                 self._draw_status()

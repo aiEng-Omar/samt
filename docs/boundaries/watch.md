@@ -288,13 +288,14 @@ becoming a second judge or a quiet spender:
   a `[y/N]` question on such a layout is said and asked again, never a yes,
   `screen.in_latin` in `Bridge.ask`, decided 2026-11-05; since 2026-11-12 a
   `[y/N]` in the window is a choice, where such a letter answers nothing and
-  is said, the question staying). Every ctrl+letter is read from the
-  key, not the layout (`watch.control_char`, installed by
-  `ctrl_on_any_layout` before the window starts; 2026-11-14: on an
-  Arabic layout `ctrl+c` copied nothing until the layout was switched):
-  a Windows key event with ctrl and a letter key, without alt, carries
-  the control character an English layout gives, whatever character
-  arrived. `ctrl+q` quits
+  is said, the question staying). Every ctrl+letter is named by its
+  Latin key, not the layout's letter (`watch.latin_ctrl` in
+  `WatchApp.on_event`, before any binding, Textual's own included;
+  2026-11-15, logged in the window: with the kitty keyboard protocol
+  Textual asks for, Windows Terminal 1.25 sends ctrl+C on the Arabic
+  layout as `ESC[1572;5u`, named `ctrl+ؤ`, so `ctrl+c` copied nothing):
+  the letter's key comes from the keyboard layouts installed on Windows
+  (`layout_letter`); elsewhere such a name stays as it came. `ctrl+q` quits
   from anywhere, a field included, asked first while a command waits for
   an answer (`QUIT_ASK`, where `ctrl+q` again is a yes); `ctrl+l` looks
   again; `ctrl+c` copies -- the mouse selection, the focused field's, on

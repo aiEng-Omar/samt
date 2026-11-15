@@ -3657,6 +3657,7 @@ cannot be contradicted by a failing command.
 - 2026-11-14 -- item 4 of the Rich trial's six (an answered choice's mark on one row; offline, no model called), on the `fix/six-from-rich-trial` branch: `src/samt/watch.py` -- new: `Talked.above_rows`, each answered choice's rows with the line above them; `Talked.answered` records them, and `Talked.kept` keeps what `--details` adds beneath that line, never beneath a row, so an ended conversation no longer draws a count line's mark on the choice's last row (`▸ y  Yes` beside `▸ n  No`); `tests/test_watch.py` -- new: `test_an_answered_choice_keeps_the_mark_on_the_chosen_row_alone` (y, n, Enter, and up then Enter; while the command works on and once it ended; the kept line opens beneath the question).
 - 2026-11-14 -- item 5 of the Rich trial's six (offline, no model called), on the `fix/six-from-rich-trial` branch: `docs/launch-notes.md` -- new (it was on no branch, and no Flask section was there to put it below): the Rich trial -- fresh clone, the guided setup from its start on an existing project, a review goal of ten classes (6 probed load-bearing, 4 not probed over the cap, 0 hollow), Haiku's `Table.to_csv` and `to_markdown` under six guards, the conformance agent's bare `\r` finding kept by the judge, delivered by the stop hook and checked by Haiku (a theoretical gap, not a user-visible bug; the loop end to end), and the three things the trial found in Samt.
 - 2026-11-14 -- item 6 of the Rich trial's six (ctrl keys on any keyboard layout; offline, no model called; not tried on an Arabic layout here), on the `fix/six-from-rich-trial` branch: `src/samt/watch.py` -- new: `CTRL_PRESSED`, `ALT_PRESSED`, `control_char` (ctrl and a letter key, without alt, carries the control character from the key's virtual code), `_CtrlOnAnyLayout` (Textual's Windows `kernel32` with `ReadConsoleInputW` passing each key event through it, every other function the real one), `ctrl_on_any_layout`; `src/samt/cli.py` -- `watch` installs it before the window runs; `tests/test_watch.py` -- new: `test_a_ctrl_letter_is_its_control_character_whatever_the_layout_typed`, `test_the_windows_driver_reads_a_ctrl_letter_on_another_layout_as_the_binding_it_is` (Textual's own record types and parser); `docs/boundaries/watch.md` -- the keys paragraph says every ctrl+letter is read from the key.
+- 2026-11-15 -- ctrl+c on an Arabic layout, the second fix (offline, no model called), on the `fix/ctrl-c-any-layout` branch: the user's key log in the window showed every console record with vk 0 and Windows Terminal 1.25 answering Textual's kitty-protocol request with `ESC[1572;5u` for ctrl+C on Arabic (named `ctrl+ؤ`), so the 2026-11-14 record rewrite never fired; `src/samt/watch.py` -- removed: `CTRL_PRESSED`, `ALT_PRESSED`, `control_char`, `_CtrlOnAnyLayout`, `ctrl_on_any_layout`; new: `layout_letter` (the Latin letter on the key that types a character, from the layout in use then every installed one, `VkKeyScanExW`, Windows alone), `latin_ctrl` (a ctrl+letter of another script named by that key, everything else as it came); `WatchApp.on_event` renames such a key event before any binding, Textual's own included; `src/samt/cli.py` -- `watch` no longer installs the record rewrite; `tests/test_watch.py` -- removed the two record-rewrite tests; new: `test_a_ctrl_letter_of_another_script_is_named_by_its_latin_key`, `test_windows_finds_the_latin_key_of_an_arabic_letter_from_the_layout_itself` (skipped without an Arabic layout installed), `test_no_latin_key_is_guessed_without_a_windows_layout`, `test_on_an_arabic_layout_ctrl_c_copies_the_mouse_selection_and_every_binding_sees_its_key` (the logged bytes through Textual's parser: the selection copied, ctrl+l looks again, Input's own ctrl+x cuts, an Arabic letter still types); `docs/boundaries/watch.md` -- the keys paragraph; the ideas list -- the same off Windows.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -3810,21 +3811,21 @@ the draft offered with that key, `samt doctor`, `samt setup --show`,
 Non-negotiables, evidence types table, verdict names, scope boundaries: see CLAUDE.md.
 Never change without explicit approval.
 
-<!-- samt:derived begin 2026-11-14 -->
+<!-- samt:derived begin 2026-11-15 -->
 ## Derived from the disk
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 762 files in 191 directories; 2925 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
+- 762 files in 191 directories; 2927 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
 - languages by extension: 272 .json, 253 .py, 161 .md, 40 .txt, 9 (no extension), 6 .reflog, 3 .cs, 3 .php, 2 .java, 2 .rb, 2 .swift, 2 .ts, 1 .example, 1 .kt, 1 .lock, 1 .prompt, 1 .toml, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 42 files; 2 subdirectories: boundaries; 2 files here: launch-notes.md
 - `docs/boundaries/` — 20 files
-- `src/` — 333 files, 24 test functions; 1 subdirectory: samt (1788 top-level symbols)
-- `src/samt/` — 333 files, 24 test functions; 2 subdirectories: agent_baselines, goldens; 41 files here (1788 top-level symbols)
-- `tests/` — 376 files, 2901 test functions; 2 subdirectories: fixtures, golden; 57 files here (3603 top-level symbols)
+- `src/` — 333 files, 24 test functions; 1 subdirectory: samt (1787 top-level symbols)
+- `src/samt/` — 333 files, 24 test functions; 2 subdirectories: agent_baselines, goldens; 41 files here (1787 top-level symbols)
+- `tests/` — 376 files, 2903 test functions; 2 subdirectories: fixtures, golden; 57 files here (3606 top-level symbols)
 - `tests/fixtures/` — 233 files; 10 subdirectories: agents, deep, draft, gemini, golden, hooks, next, observe, plain, probe; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 86 files, 114 test functions; 1 subdirectory: expected; 7 files here: __init__.py, test_agent_goldens.py, test_agents_measured.py, test_golden.py, test_investigated.py, test_next_recorded.py, test_observed.py (194 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted
