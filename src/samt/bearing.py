@@ -51,13 +51,16 @@ No LLM anywhere in this module, and the verifier does not import it.
 """
 
 import ast
+import hashlib
+import json
+import os
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from samt import languages, replica
+from samt import languages, replica, trust
 from samt.models import (
     ClaimResult,
     Inputs,
@@ -70,7 +73,24 @@ from samt.models import (
 
 MAX_PROBES = 6
 """Symbols probed per run. Each costs up to two more runs of the user's tests;
-beyond this a symbol is `not probed` and says so."""
+beyond this a symbol is `not probed` and says so. With more pairs than this,
+the run probes the ones probed least recently (`in_turn`), so repeated
+checks reach every one (since 2026-11-14, from the Rich trial: ten classes,
+and every check probed the same first six)."""
+
+OVER_THE_CAP = "over the cap of {cap} {noun} a run; a check probes the {cap} probed least recently, so a later one takes it"
+"""Why a pair outside this run's turn was not probed."""
+
+OUT_OF_TIME = "out of time"
+"""How a budget's `not probed` detail begins after the colon: such a pair
+was chosen and not reached, so it keeps its place at the front (`took_turns`)."""
+
+TURNS = "probe-turns"
+"""The directory beside trust.json where each project's turns are kept, one
+small JSON file per project, written only for a goal with more pairs than
+`MAX_PROBES`: each pair's stamp from the last run that probed it. Never in the repo,
+never read by the verifier, never a verdict: it only orders which symbols
+the next run looks at."""
 
 BUDGET_TIMEOUTS = 3
 """The wall time every probe run of one `probe` may take together, in
@@ -162,7 +182,7 @@ def pairs(results: Sequence[ClaimResult], inputs: Inputs) -> list[Pair]:
     return found
 
 
-def cost_line(pairs: Sequence[Pair], timeout: float) -> str:
+def cost_line(pairs: Sequence[Pair], timeout: float, chosen: Collection[int] | None = None) -> str:
     """What to say before the first probe run: how many more runs of the
     user's tests may follow, at worst -- a baseline per command, then a
     neutralized run and a withheld one per symbol. Only the symbols that
@@ -170,8 +190,13 @@ def cost_line(pairs: Sequence[Pair], timeout: float) -> str:
     neutralizer (`languages.probeable`) runs nothing and is said apart, by
     kind, so the line never promises runs that will not happen (until
     2026-10-12 it counted every pair). The total is the budget (`budget`,
-    since 2026-10-13): no run starts that could end past it."""
-    considered = list(pairs[:MAX_PROBES])
+    since 2026-10-13): no run starts that could end past it.
+
+    `chosen` is this run's turn (`in_turn`), the first `MAX_PROBES` when
+    None; with more pairs than the cap the line names the ones this run
+    probes, in the goal's order (`in turn, 6 of 10: 1.1 def a in x.py, ...`)."""
+    turn = in_turn(pairs, {}) if chosen is None else frozenset(chosen)
+    considered = [pair for index, pair in enumerate(pairs) if index in turn]
     probed = [pair for pair in considered if languages.probeable(pair.path)]
     skipped = [pair for pair in considered if not languages.probeable(pair.path)]
     commands = len({pair.argv for pair in probed})
@@ -188,7 +213,75 @@ def cost_line(pairs: Sequence[Pair], timeout: float) -> str:
         kinds = sorted({_suffix(pair.path) for pair in skipped})
         plural = "symbol" if len(skipped) == 1 else "symbols"
         line += f"; {len(skipped)} {plural} not probeable ({', '.join(kinds)}): no neutralizer yet"
+    if len(pairs) > len(considered):
+        named = ", ".join(f"{pair.phase}.{pair.criterion} {pair.symbol} in {pair.path}" for pair in considered)
+        line += f"; in turn, {len(considered)} of {len(pairs)} this run: {named}"
     return line
+
+
+# --- turns ------------------------------------------------------------------------
+
+
+def turn_key(pair: Pair) -> str:
+    """The pair as the turns file names it: path, symbol and command, so a
+    renumbered criterion keeps its place."""
+    return "\x1f".join((pair.path, pair.symbol, *pair.argv))
+
+
+def in_turn(pairs: Sequence[Pair], turns: Mapping[str, int]) -> frozenset[int]:
+    """The indexes of the pairs this run probes: the `MAX_PROBES` probed
+    least recently (`turns`: each pair's stamp from the last run that
+    probed it, `took_turns`; never probed comes first), ties in the goal's
+    order. Every pair when there
+    are no more than the cap."""
+    order = sorted(range(len(pairs)), key=lambda index: (turns.get(turn_key(pairs[index]), -1), index))
+    return frozenset(order[:MAX_PROBES])
+
+
+def took_turns(pairs: Sequence[Pair], outcomes: Sequence[Probed], chosen: Collection[int], turns: Mapping[str, int]) -> dict[str, int]:
+    """The turns after this run: every chosen pair stamped with a number
+    above every stamp so far, in the order `in_turn` ranked them (least
+    recent first), so the turns go round the goal rather than back to its
+    top; except one the budget did not reach (`OUT_OF_TIME`), which keeps
+    its place at the front. A pair no longer in the goal is dropped."""
+    stamp = max(turns.values(), default=-1) + 1
+    present = {turn_key(pair) for pair in pairs}
+    kept = {key: value for key, value in turns.items() if key in present}
+    for index in sorted(chosen, key=lambda index: (turns.get(turn_key(pairs[index]), -1), index)):
+        each = outcomes[index]
+        if each.outcome == "not probed" and f"not probed: {OUT_OF_TIME}" in each.detail:
+            continue
+        kept[turn_key(pairs[index])] = stamp
+        stamp += 1
+    return kept
+
+
+def turns_file(root: Path) -> Path:
+    """Where `root`'s turns are kept: beside trust.json, keyed by the
+    project's path as the trust file keys it."""
+    digest = hashlib.sha256(trust.key(root).encode("utf-8")).hexdigest()[:16]
+    return trust.config_dir() / TURNS / f"{digest}.json"
+
+
+def read_turns(root: Path) -> dict[str, int]:
+    """The turns kept for `root`; empty when there are none or the file
+    does not read as turns (the next run then starts from the goal's order)."""
+    try:
+        data = json.loads(turns_file(root).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict) or not isinstance(data.get("turns"), dict):
+        return {}
+    return {key: value for key, value in data["turns"].items() if isinstance(key, str) and type(value) is int}
+
+
+def write_turns(root: Path, turns: Mapping[str, int]) -> None:
+    """Keep `root`'s turns, whole or not at all. Raises OSError."""
+    path = turns_file(root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    partial = path.with_name(path.name + ".partial")
+    partial.write_text(json.dumps({"project": trust.key(root), "turns": dict(turns)}, sort_keys=True), encoding="utf-8")
+    os.replace(partial, path)
 
 
 def _suffix(path: str) -> str:
@@ -333,6 +426,7 @@ def probe(
     timeout: float | None = None,
     clock: Callable[[], float] = time.monotonic,
     went: Callable[[int, int], None] | None = None,
+    chosen: Collection[int] | None = None,
 ) -> Probing:
     """Probe every pair on one copy of the project and say what each found.
 
@@ -351,15 +445,19 @@ def probe(
     `went(number, total)` is told before each symbol is probed, for a screen
     that says where the probes are (the plan, item 5);
     display only, and the outcomes are the same with it or without.
+
+    `chosen` is this run's turn (`in_turn`): a pair outside it is `not
+    probed` (`OVER_THE_CAP`). None is the first `MAX_PROBES`, in order.
     """
     base = Path(root)
+    turn = in_turn(pairs, {}) if chosen is None else frozenset(chosen)
     outcomes: dict[int, Probed] = {}
     ready: list[tuple[int, Pair, bytes, bytes, bytes]] = []
     for index, pair in enumerate(pairs):
         try:
-            if index >= MAX_PROBES:
+            if index not in turn:
                 noun = "symbol" if MAX_PROBES == 1 else "symbols"
-                raise NotProbed(f"over the cap of {MAX_PROBES} {noun} a run")
+                raise NotProbed(OVER_THE_CAP.format(cap=MAX_PROBES, noun=noun))
             original = _read(base, pair.path)
             ready.append(
                 (index, pair, original, neutralize(original, pair.path, pair.symbol), withhold(pair.path))
@@ -411,7 +509,7 @@ class _Budget:
         """Why a run was not started, completing "not probed: ..."."""
         assert self.timeout is not None
         return (
-            f"out of time -- {self.spent:g}s of the probes' {budget(self.timeout):g}s "
+            f"{OUT_OF_TIME} -- {self.spent:g}s of the probes' {budget(self.timeout):g}s "
             f"({BUDGET_TIMEOUTS} timeouts of {self.timeout:g}s) already spent, "
             f"and one more run could take {self.timeout:g}s"
         )

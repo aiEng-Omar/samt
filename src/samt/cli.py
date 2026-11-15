@@ -1492,14 +1492,26 @@ def full_run(
     if runner is not None:
         paired = bearing.pairs(results, inputs)
         if paired:
-            (details or tell)(bearing.cost_line(paired, timeout))
+            # More pairs than the cap: this run probes the ones probed least
+            # recently, kept beside trust.json, so repeated checks reach
+            # every one; at or under the cap nothing is read or written.
+            rotating = len(paired) > bearing.MAX_PROBES
+            turns = bearing.read_turns(root) if rotating else {}
+            chosen = bearing.in_turn(paired, turns)
+            (details or tell)(bearing.cost_line(paired, timeout, chosen))
             probing = bearing.probe(
                 root,
                 paired,
                 run=lambda argv, cwd, env: run_command(argv, cwd, timeout, extra_env=env),
                 timeout=timeout,
                 went=lambda number, total: went(f"making sure the tests are real, {number} of {total}"),
+                chosen=chosen,
             )
+            if rotating:
+                try:
+                    bearing.write_turns(root, bearing.took_turns(paired, probing.outcomes, chosen, turns))
+                except OSError as exc:
+                    note(f"the probes' turns could not be kept ({exc}); the next check starts from the goal's order")
             for line in probing.notes:
                 note(line)
             # Why a symbol could not be probed is the tool failing to look,

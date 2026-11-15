@@ -434,7 +434,70 @@ def test_symbols_beyond_the_cap_are_not_probed_and_say_so(project: Path, monkeyp
     run = Staged(lambda state: 0 if state == "untouched" else 1)
     [first, second] = probe(project, [ADD, SUB], run=run).outcomes
     assert first.outcome == "load-bearing"
-    assert second.detail == "`def sub` in core.py not probed: over the cap of 1 symbol a run"
+    assert second.detail == "`def sub` in core.py not probed: over the cap of 1 symbol a run; a check probes the 1 probed least recently, so a later one takes it"
+
+
+def ten() -> list[Pair]:
+    return [Pair(1, n, UNITTEST, "core.py", f"def f{n}") for n in range(1, 11)]
+
+
+def test_over_the_cap_repeated_checks_take_turns_until_every_symbol_is_probed():
+    # Found in the Rich trial, 2026-11-14: ten classes, a cap of six, and
+    # every check probed the same first six.
+    paired = ten()
+    turns: dict[str, int] = {}
+    seen: list[frozenset[int]] = []
+    for _ in range(3):
+        chosen = bearing.in_turn(paired, turns)
+        assert len(chosen) == bearing.MAX_PROBES
+        seen.append(chosen)
+        outcomes = [bearing._outcome(pair, "load-bearing" if index in chosen else "not probed", "d") for index, pair in enumerate(paired)]
+        turns = bearing.took_turns(paired, outcomes, chosen, turns)
+    assert seen[0] == frozenset(range(6))
+    assert seen[1] == frozenset({6, 7, 8, 9, 0, 1})  # the four never probed, then the oldest by the goal's order
+    assert seen[0] | seen[1] == frozenset(range(10))
+    assert seen[2] == frozenset({2, 3, 4, 5, 6, 7})
+    # At or under the cap there is no turn to take: every pair, whatever the turns say.
+    assert bearing.in_turn(paired[:6], {bearing.turn_key(paired[0]): 9}) == frozenset(range(6))
+
+
+def test_a_pair_the_budget_did_not_reach_keeps_its_place_and_a_renumbered_one_keeps_its_turn():
+    paired = ten()
+    chosen = bearing.in_turn(paired, {})
+    outcomes = [
+        bearing._not_probed(pair, "out of time -- 300s of the probes' 360s") if index == 5 else bearing._outcome(pair, "load-bearing", "d")
+        for index, pair in enumerate(paired)
+    ]
+    turns = bearing.took_turns(paired, outcomes, chosen, {})
+    assert bearing.turn_key(paired[5]) not in turns
+    assert 5 in bearing.in_turn(paired, turns)
+    # The key is path, symbol and command: a criterion renumbered keeps its turn,
+    # and a pair gone from the goal is dropped from the file.
+    renumbered = [Pair(2, pair.criterion, pair.argv, pair.path, pair.symbol) for pair in paired[1:]]
+    assert bearing.in_turn(renumbered, turns) == bearing.in_turn(renumbered, bearing.took_turns(renumbered, outcomes[1:], (), turns))
+    assert bearing.turn_key(paired[0]) not in bearing.took_turns(renumbered, outcomes[1:], (), turns)
+
+
+def test_the_turns_are_kept_beside_trust_json_and_a_damaged_file_starts_over(project: Path):
+    assert bearing.read_turns(project) == {}
+    bearing.write_turns(project, {"k": 3})
+    assert bearing.read_turns(project) == {"k": 3}
+    assert bearing.turns_file(project).parent.parent == bearing.trust.config_dir()
+    assert not any(project.rglob("*.json"))  # never in the project
+    bearing.turns_file(project).write_text("{not json", encoding="utf-8")
+    assert bearing.read_turns(project) == {}
+
+
+def test_the_probe_takes_the_turn_it_is_given_and_the_cost_line_names_it(project: Path, monkeypatch):
+    monkeypatch.setattr(bearing, "MAX_PROBES", 1)
+    run = Staged(lambda state: 0 if state == "untouched" else 1)
+    [first, second] = probe(project, [ADD, SUB], run=run, chosen={1}).outcomes
+    assert first.outcome == "not probed" and "over the cap of 1 symbol a run" in first.detail
+    assert second.outcome == "load-bearing"
+    assert bearing.cost_line([ADD, SUB], timeout=120, chosen={1}) == (
+        "probing 1 symbol on a copy of the project: up to 3 more runs of your tests, each up to 120s, 360s in all; "
+        "in turn, 1 of 2 this run: 1.1 def sub in core.py"
+    )
 
 
 def test_outcomes_come_back_in_the_order_the_pairs_were_given(project: Path):

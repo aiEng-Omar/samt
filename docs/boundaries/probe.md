@@ -106,7 +106,15 @@ again, and see whether the test notices. Eight rules:
   the project's code, so it needs what any command needs — `--run-tests`
   typed or the setup answer — and it runs only where a fresh proposal was
   judged (`full_run`), only for a paired line whose command claim came out
-  VERIFIED, at most `bearing.MAX_PROBES` symbols a run. One line before the
+  VERIFIED, at most `bearing.MAX_PROBES` symbols a run. With more pairs
+  than that, a run probes the ones probed least recently
+  (`bearing.in_turn`; since 2026-11-14, from the Rich trial, where ten
+  classes over a cap of six had the same six probed at every check), so
+  repeated checks reach every pair; the turns are a small file per project
+  beside trust.json (`bearing.TURNS`), written only for such a goal, never
+  in the repo and never read by the verifier, and the cost line names the
+  pairs this run probes (`in turn, 6 of 10 this run: ...`). A pair outside
+  the turn is `not probed: over the cap`, said like every other. One line before the
   first run (`bearing.cost_line`, handed to `full_run`'s `tell`) says how
   many more runs of the user's tests may follow, at worst, and the timeout
   each may take — on stderr for `samt check` and the pre-commit, in the status

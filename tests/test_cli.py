@@ -551,6 +551,35 @@ def test_a_goal_anchored_end_to_end_is_checked_without_a_model(monkeypatch, tmp_
     assert recorded_run["model"] is None and recorded_run["tokens"] is None
 
 
+def test_over_the_cap_each_check_probes_the_symbols_probed_least_recently_and_names_them(monkeypatch, tmp_path: Path):
+    # Found in the Rich trial, 2026-11-14: ten classes over a cap of six, and
+    # every check probed the same first six. Here two symbols, a cap of one.
+    # The bearing module the command uses: another file's test may have
+    # evicted samt's modules, and a fresh import would be a second copy.
+    bearing = main.__globals__["bearing"]
+
+    root = anchored_project(tmp_path)
+    write(root, "FINAL_RESULT.md", ANCHORED_GOAL.replace("defines `def check`", "defines `def check` and `class Claim`"))
+    monkeypatch.setattr(bearing, "MAX_PROBES", 1)
+    use_client(monkeypatch, _Untouchable())
+    probed = []
+    for _ in range(3):
+        result = runner.invoke(app, [str(root), "--run-tests", "--details"])
+        assert result.exit_code == 0, result.stderr
+        assert "Probed: 1 load-bearing   1 not probed (2.1)" in result.stdout
+        named = [line for line in result.stderr.splitlines() if "in turn, 1 of 2 this run: " in line]
+        assert len(named) == 1, result.stderr
+        probed.append(named[0].split("in turn, 1 of 2 this run: ")[1])
+    assert probed == ["2.1 def check in src/app/models.py", "2.1 class Claim in src/app/models.py", "2.1 def check in src/app/models.py"]
+    # Kept beside trust.json, never in the project.
+    assert bearing.turns_file(root).is_file() and not any(".json" in p.name and "turn" in p.name for p in root.rglob("*"))
+    # At or under the cap nothing is kept.
+    other = anchored_project(tmp_path / "other")
+    monkeypatch.setattr(bearing, "MAX_PROBES", 6)
+    assert runner.invoke(app, [str(other), "--run-tests"]).exit_code == 0
+    assert not bearing.turns_file(other).exists()
+
+
 def test_without_the_flag_an_anchored_goal_still_needs_no_model_and_says_what_was_not_run(monkeypatch, tmp_path: Path):
     from samt import ledger
 
