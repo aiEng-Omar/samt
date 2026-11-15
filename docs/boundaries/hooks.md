@@ -51,7 +51,13 @@ reason (the twelfth rule). Twelve rules:
   warn and pass. Not knowing is not proof of a lie, and a broken check must
   never hold a commit or an agent hostage. Only exit 1 — behind, or
   CONTRADICTED — refuses a commit, only a `block` answer holds an agent, and
-  `git commit --no-verify` is always the escape.
+  `git commit --no-verify` is always the escape. The stop line's not-found
+  words (`hooks.STOP_NOT_FOUND`) are worded as a condition, `printed only
+  when this stop hook finds no samt`: Claude Code shows the model the whole
+  command beside a block answer, and in the Rich trial (2026-11-14) the
+  older words, read there, made the agent report a hook that had run as one
+  that had not. A stop that finds no samt leaves the agents' store as it
+  was, so its findings go at the next stop that finds one.
 - **Never clobber foreign files.** The marker line is what "ours" means: a
   pre-commit without it refuses on install and is left alone on uninstall;
   in `.git/info/exclude`, ours is the pair of marker lines. In every agent's

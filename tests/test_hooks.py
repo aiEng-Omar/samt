@@ -944,7 +944,7 @@ def test_both_hooks_carry_the_launcher_and_never_an_interpreter_path(tmp_path):
     assert "command -v samt" in raw  # PATH is the second place looked
     assert "SAMT_PYTHON" not in raw and Path(sys.executable).as_posix() not in raw and "-m samt" not in raw
     command = json.loads((root / SETTINGS).read_text(encoding="utf-8"))["hooks"]["Stop"][0]["hooks"][0]["command"]
-    assert f'[ -x "{mine}" ]' in command and f"exec {STOP_COMMAND}" in command and "did NOT run" in command
+    assert f'[ -x "{mine}" ]' in command and f"exec {STOP_COMMAND}" in command and "this stop is not checked" in command
     assert "-m samt" not in command
     assert baked_in(raw) == baked_in(command) == Baked(launcher=mine, uvx=None) == baked()
     # `-m samt` stays the same entry point as the console script, for anyone
@@ -978,7 +978,7 @@ def test_the_resolution_order_is_one_tuple_the_hooks_and_the_status_follow():
     ):
         first, second, third = (text.index(word) for word in places)
         assert first < second < third, text
-        assert "did NOT run" in text and which.tried in text
+        assert ("did NOT run" in text or "this stop is not checked" in text) and which.tried in text
 
 
 def _shells() -> list[str]:
@@ -1024,7 +1024,7 @@ def test_a_stop_line_runs_the_launcher_then_path_then_uvx_and_passes_stdin(tmp_p
     # 3b. Neither, and the install was not a uvx run: uvx on PATH is never tried.
     done = run(launch_line("claude", shell, Baked(gone, None)), [uvx_only])
     assert done.returncode == 0 and recorded(records) == (None, None)
-    assert json.loads(done.stdout)["systemMessage"].startswith("samt: the stop hook found no samt -- tried ")
+    assert json.loads(done.stdout)["systemMessage"].startswith("samt: printed only when this stop hook finds no samt -- it looks at ")
     # 4. Nothing: valid JSON with a systemMessage on stdout, exit 0 -- a
     #    warning the agent shows, never a block and never silence.
     done = run(launch_line("claude", shell, Baked(gone, "samt")), [])
@@ -1032,7 +1032,7 @@ def test_a_stop_line_runs_the_launcher_then_path_then_uvx_and_passes_stdin(tmp_p
     assert recorded(records) == (None, None)
     answer = json.loads(done.stdout)
     assert list(answer) == ["systemMessage"]
-    assert f"tried {gone}, PATH, uvx" in answer["systemMessage"] and "did NOT run" in answer["systemMessage"]
+    assert f"it looks at {gone}, PATH, uvx, in that order" in answer["systemMessage"] and "this stop is not checked" in answer["systemMessage"]
     assert "samt hooks --install" in answer["systemMessage"]
 
 
@@ -1621,7 +1621,7 @@ def test_codex_s_windows_line_and_copilot_s_two_fields_run_the_same_resolution(t
             assert done.returncode == 0, (parent, done.stderr)
             assert recorded(records) == ("hooks --stop-hook", '{"stop_hook_active": false}'), parent
         done = _run([_powershell(), "-NoProfile", "-Command", fields["commandWindows"]], env=_env([], records))
-        assert done.returncode == 0 and json.loads(done.stdout)["systemMessage"].startswith("samt: the stop hook found no samt")
+        assert done.returncode == 0 and json.loads(done.stdout)["systemMessage"].startswith("samt: printed only when this stop hook finds no samt")
     copilot = by_name("copilot").fields(which)
     if shell == "sh":
         done = _run(["sh", "-c", copilot["bash"]], env=_env([], records))
@@ -1629,7 +1629,7 @@ def test_codex_s_windows_line_and_copilot_s_two_fields_run_the_same_resolution(t
         done = _run([_powershell(), "-NoProfile", "-Command", copilot["powershell"]], env=_env([], records))
     # Copilot: exit 2 is a warning there, never a block, and stderr reaches the user.
     assert done.returncode == 2 and done.stdout.strip() == ""
-    assert "samt: the stop hook found no samt -- tried" in done.stderr and "did NOT run" in done.stderr
+    assert "samt: printed only when this stop hook finds no samt -- it looks at" in done.stderr and "this stop is not checked" in done.stderr
 
 
 def test_setup_s_question_is_worded_from_the_agents_found():
@@ -1848,6 +1848,58 @@ def test_delivery_fails_open_on_a_count_it_cannot_write_a_goal_it_cannot_read_an
         assert stop_hook_check(root, stdin_for("claude", root)) == (0, None)
     # And the project is still whole: delivery after all that.
     assert stop_hook_check(root, stdin_for("claude", root))[1] is not None
+
+
+RICH_LINE = launch_line("claude", "sh", Baked("C:/Users/me/.local/bin/samt.EXE", None))
+"""The line installed in the Rich trial on 2026-11-14, launcher spelled as
+`shutil.which` spelled it (PATHEXT's `.EXE`)."""
+
+
+def test_a_delivered_finding_beside_the_command_never_reads_as_the_hook_not_having_run(tmp_path):
+    # Found in the Rich trial, 2026-11-14: the hook ran at both stops (3.3 s
+    # and 3.6 s in Claude Code's own stop_hook_summary, the first delivering a
+    # finding), yet Haiku reported "the hook reported that it did not run. It
+    # looks for C:/Users/me/.local/bin/samt.EXE or samt on PATH". It had read
+    # the command: Claude Code puts the whole line in front of the model
+    # beside a block answer, and the line's not-found branch then said "the
+    # stop hook found no samt ... the check did NOT run". Not the path form,
+    # the case or the shell: Git Bash finds `samt.EXE` by `[ -x ]`.
+    root = sampled(tmp_path)
+    cleared()
+    stored_run(root, claimed())
+    code, answer = stop_hook_check(root, stdin_for("claude", root))
+    reason = json.loads(answer)["reason"]
+    # Claude Code's rendering, as the session transcript recorded it.
+    rendered = f'Stop hook blocking error from command: "{RICH_LINE}": {reason}'
+    assert "did NOT run" not in rendered and "the stop hook found no samt" not in rendered
+    said = rendered.index("finds no samt")
+    assert rendered[said - len("samt: printed only when this stop hook "):said] == "samt: printed only when this stop hook "
+    assert rendered.count("not checked") == 1 and rendered.index("not checked") > said
+    # Every agent's line, in both shells: the same conditional words.
+    which = Baked("C:/Users/me/.local/bin/samt.EXE", "samt")
+    for agent in NAMES:
+        for field, line in by_name(agent).fields(which).items():
+            if field in hooks.COMMAND_FIELDS:
+                assert "did NOT run" not in line and "printed only when this stop hook finds no samt" in line, (agent, field)
+
+
+@pytest.mark.skipif(not shutil.which("sh"), reason="no sh here")
+def test_a_stop_that_finds_no_samt_says_so_and_leaves_the_finding_for_the_next_stop(tmp_path):
+    # A finding that cannot be delivered is never lost silently: the line
+    # says on the agent's warning channel that this stop was not checked, and
+    # the store is untouched, so the next stop that finds samt delivers it.
+    root = sampled(tmp_path)
+    cleared()
+    stored_run(root, claimed())
+    records = tmp_path / "records"
+    records.mkdir()
+    line = launch_line("claude", "sh", Baked((tmp_path / "nowhere" / "samt.EXE").as_posix(), None))
+    done = _run(["sh", "-c", line], env=_env([], records), cwd=root)
+    assert done.returncode == 0 and "this stop is not checked" in json.loads(done.stdout)["systemMessage"]
+    assert delivered_counts(root) == [0]
+    code, answer = stop_hook_check(root, stdin_for("claude", root))
+    assert code == 0 and "raised 1 thing to look at" in json.loads(answer)["reason"]
+    assert delivered_counts(root) == [1]
 
 
 def test_project_text_in_the_answer_is_sanitized(tmp_path):

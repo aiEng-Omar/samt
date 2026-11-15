@@ -230,9 +230,24 @@ def resolve(
     return Resolved("none", None)
 
 
+STOP_NOT_FOUND = (
+    "samt: printed only when this stop hook finds no samt -- it looks at {tried}, in that order -- "
+    "and then this stop is not checked; install samt and run samt hooks --install from it"
+)
+"""The stop line's words for the case where it resolves no samt, worded so
+that it reads as a condition wherever it is read. Found in the Rich trial on
+2026-11-14: Claude Code shows the model the whole command beside a block
+answer (`Stop hook blocking error from command: "<the line>": <reason>`), so
+the not-found sentence travelled with every delivered finding, and Haiku
+reported, from the command's text, that the hook had not run -- it had, both
+times. Same constraints as `NOT_FOUND`: no quote, `$`, backtick or
+parenthesis. The pre-commit keeps `NOT_FOUND`: its script is never shown to
+a model."""
+
+
 def not_found_text(which: Baked) -> str:
     """The stop hook's own words when it resolved no samt."""
-    return f"samt: the stop hook found no samt -- tried {which.tried}; the check did NOT run; install samt and run samt hooks --install from it"
+    return STOP_NOT_FOUND.format(tried=which.tried)
 
 
 def _single_quoted(text: str) -> str:
