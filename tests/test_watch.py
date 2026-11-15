@@ -8327,7 +8327,10 @@ async def test_the_ask_row_stays_aside_for_the_whole_conversation_and_its_status
         assert app.session.asked_here and app.query_one("#askrow").has_class("-off")
         assert not app.query_one("#askrow").display and not app.query_one("#chat").display
         assert talk.query_one(".question").display
-        assert shown(app, f"#{talk.id} .prompt") == "samt pausing · model call 2"
+        # The clock joins the words once a second has passed (`clocked`): on a
+        # loaded machine (the runner-parity test's two suites, WSL, 2026-11-15)
+        # these lines take that long.
+        assert re.fullmatch(r"samt pausing · model call 2( · \d+:\d\d)?", shown(app, f"#{talk.id} .prompt"))
         assert not talk.query_one(".answer").display and not talk.query_one(".hidden").display
         assert talk.parent.size.height == room
         gate.set()
