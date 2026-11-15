@@ -170,7 +170,11 @@ The command adds no evidence type, no claim and no verdict word. Its rules:
   placeholder in FINAL_RESULT.md, or a phase of nothing but guards, takes
   Scope out of the run with one line saying why and naming `samt init
   --draft`: drift and untouched work are distances from a written goal.
-  Conformance and Tests still run.
+  Conformance and Tests still run. Never while the goal has principles and
+  a file changed since the baseline (decided 2026-11-14, from the Rich
+  trial, where a last phase of six guards kept the principles from ever
+  being checked for drift): a principle is written whatever the phases
+  hold, and guards are never `untouched` candidates.
 - **Principles are the preamble's bullets** (`loader.parse_principles`,
   `Inputs.principles`; corrected 2026-10-17). The `- ` bullets between the
   `# ` title and the first `## ` heading, prose and comments dropped, a TODO

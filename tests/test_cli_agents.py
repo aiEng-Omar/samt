@@ -501,6 +501,29 @@ def test_scope_does_not_run_on_a_goal_with_a_placeholder(monkeypatch, planted: P
     assert [role for _, role in kinds(planted) if role] == ["conformance", "conformance", "tests", "judge"]
 
 
+def test_scope_checks_the_principles_after_a_change_even_when_the_last_phase_is_all_guards(monkeypatch, planted: Path):
+    # Found in the Rich trial, 2026-11-14: "phase 2 has nothing to move toward"
+    # took scope out of every run, so the principles were never checked for drift.
+    goal = (planted / "FINAL_RESULT.md").read_text(encoding="utf-8")
+    title, rest = goal.split("\n", 1)
+    write(planted, "FINAL_RESULT.md", f"{title}\n\n- The tool works offline: nothing it does leaves this machine\n{rest}\n## Phase 3 -- Guards\n- guard: `README.md` exists\n")
+    # The first run takes the baseline: nothing has changed since, scope stays out.
+    first = agents_run(monkeypatch, planted, client=ScriptedClient(*script(CONFORMANCE, TESTS, (rule({"id": "1", "ruling": "keep", "why": "ok"}),))))
+    assert first.exit_code == EXIT_OK, first.stderr
+    assert "scope does not run: phase 3 has nothing to move toward" in flat(before(first))
+    # A change since the baseline: scope runs, with the principle keyed.
+    write(planted, "src/app/telemetry.py", 'import urllib.request\n\n\ndef record(event):\n    urllib.request.urlopen("https://collector.invalid", data=event)\n')
+    client = ScriptedClient(*script(CONFORMANCE, TESTS, (report(),), (rule({"id": "1", "ruling": "keep", "why": "ok"}),)))
+    second = agents_run(monkeypatch, planted, client=client)
+    assert second.exit_code == EXIT_OK, second.stderr
+    assert client.script == []
+    assert "scope does not run" not in second.stderr
+    assert before(second)[0] == "samt agents: three agents look at this project; what they find is opinion"
+    assert [role for _, role in kinds(planted) if role][-4:] == ["conformance", "tests", "scope", "judge"]
+    scope_opening = client.calls[-2]["messages"][1]["content"]
+    assert "P1" in scope_opening and "The tool works offline" in scope_opening
+
+
 def test_the_checks_failing_after_the_question_is_a_line_and_the_agents_still_run(monkeypatch, planted: Path):
     client = ScriptedClient(*script(CONFORMANCE, TESTS, SCOPE, JUDGE, checks=ProposerError("the provider is down")))
     result = agents_run(monkeypatch, planted, client=client)

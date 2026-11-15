@@ -7777,10 +7777,6 @@ def agents_body(
     if judge_model is None and judge_provider is None:
         judging, own_line = default_judge(root, consent, where, judging, specialists=model)
 
-    # The goal precheck, no model: scope may be taken out of the run here.
-    excluded = agents_module.scope_excluded(inputs)
-    roles = [role for role in agents_module.ROLES if not (role == "scope" and excluded)]
-
     try:
         snapshot = take(root)
     except SnapshotError as exc:
@@ -7802,6 +7798,10 @@ def agents_body(
         found_baseline = taken.baseline
     changes = None if taken is not None else baseline.diff(root, snapshot, found_baseline)
     log = None if no_git else agents_module.git_log(root, found_baseline.commit)
+    # The goal precheck, no model: scope may be taken out of the run here --
+    # never while the goal has principles and something changed since the baseline.
+    excluded = agents_module.scope_excluded(inputs, changes.paths if changes is not None else ())
+    roles = [role for role in agents_module.ROLES if not (role == "scope" and excluded)]
 
     # The screen: the four items, the lines beneath them, then the question
     # (docs/boundaries/screens.md, rules 1 and 3; step 6 of the plan).
@@ -8521,7 +8521,7 @@ def measure_agents(
         raise replica.ReplicaError(note or f"the copy of {name} has no baseline")
     changes = baseline.diff(copy, snapshot, found_baseline)
     log = agents_module.git_log(copy, found_baseline.commit)
-    excluded = agents_module.scope_excluded(inputs)
+    excluded = agents_module.scope_excluded(inputs, changes.paths)
     roles = [role for role in agents_module.ROLES if not (role == "scope" and excluded)]
     report: Report | None = None
     record_lines: tuple[str, ...] = ()

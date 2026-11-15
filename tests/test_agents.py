@@ -901,6 +901,29 @@ def test_scope_does_not_run_on_a_goal_with_a_placeholder_or_an_empty_phase(proje
     assert "samt init --draft" in agents.scope_excluded(load(project))
 
 
+def test_principles_and_a_change_since_the_baseline_keep_scope_in_whatever_the_phases_hold(project: Path):
+    # Found in the Rich trial, 2026-11-14: a last phase of six guards took
+    # scope out of every run, so the goal's principles were never checked.
+    title, rest = (project / "FINAL_RESULT.md").read_text(encoding="utf-8").split("\n", 1)
+    goal = title + "\n\n" + rest[rest.index("## "):]  # the fixture's principles left out
+    write(project, "FINAL_RESULT.md", goal)
+    assert not load(project).principles
+    guarded = f"{title}\n\n- The tool works offline: nothing it does leaves this machine\n\n{goal.split(chr(10), 1)[1]}\n## Phase 3 -- Guards\n- guard: `README.md` exists\n"
+    write(project, "FINAL_RESULT.md", guarded)
+    inputs = load(project)
+    assert inputs.principles
+    assert agents.scope_excluded(inputs, ["app/net.py"]) is None
+    # Nothing changed since the baseline: no drift to look for, the rule as it was.
+    assert agents.scope_excluded(inputs).startswith("phase 3 has nothing to move toward (every line is a guard); ")
+    assert agents.scope_excluded(inputs, ()).startswith("phase 3 has nothing to move toward")
+    # A placeholder too: a principle is written whatever the phases hold.
+    write(project, "FINAL_RESULT.md", guarded + "- TODO the rest\n")
+    assert agents.scope_excluded(load(project), ["app/net.py"]) is None
+    # No principle: the change alone does not bring scope back.
+    write(project, "FINAL_RESULT.md", goal + "\n## Phase 3 -- Guards\n- guard: `README.md` exists\n")
+    assert agents.scope_excluded(load(project), ["app/net.py"]).startswith("phase 3 has nothing to move toward")
+
+
 # --- what is said ------------------------------------------------------------------------------
 
 

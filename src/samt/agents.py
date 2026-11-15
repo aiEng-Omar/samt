@@ -1236,12 +1236,21 @@ def _why(why: str) -> str:
 # --- the goal precheck ------------------------------------------------------------------
 
 
-def scope_excluded(inputs: Inputs) -> str | None:
+def scope_excluded(inputs: Inputs, changed: Collection[str] = ()) -> str | None:
     """Why the scope specialist does not run on this goal, or None: a TODO
     placeholder still in FINAL_RESULT.md, or an *empty* phase -- every
     criterion in it a placeholder or a guard, nothing to move toward
     (decided 2026-10-16). Drift and untouched work are distances from a
-    written goal. The other two specialists still run."""
+    written goal. The other two specialists still run.
+
+    Never while the goal has principles and something `changed` since the
+    baseline (decided 2026-11-14, from the Rich trial: a goal whose last
+    phase was six guards had its principles never checked for drift). A
+    principle is written, whatever the phases hold, and a change can break
+    it; guards are never `untouched` candidates (`baseline.untouched`), so
+    an empty phase asks the specialist for nothing it cannot answer."""
+    if inputs.principles and changed:
+        return None
     for p, phase in enumerate(inputs.phases, start=1):
         todo = [f"{p}.{c}" for c, text in enumerate(phase.criteria, start=1) if placeholder(text)]
         if todo:
