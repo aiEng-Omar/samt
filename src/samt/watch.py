@@ -786,6 +786,14 @@ class Talked:
     guide's clock: the guide runs from its welcome, and its clock counts
     from the stage that is running (the draft's calls, the setting up)."""
 
+    above_rows: dict[int, int] = field(default_factory=dict)
+    """Each answered choice's rows in `lines`, with the line above them --
+    the choice's question, or the line said before its rows -- where
+    anything kept beneath one of them goes instead (`kept`). Found in the
+    user's walkthrough on 2026-11-14: lines `--details` adds right after an
+    answer were kept beneath the last row, and once the command ended that
+    row drew a count line's mark too -- `▸ y  Yes` and `▸ n  No`."""
+
     def said(self, text: str) -> None:
         *done, self.partial = (self.partial + text).split("\n")
         self.lines += tuple(done)
@@ -815,6 +823,7 @@ class Talked:
                 under = start + last - 1
             else:
                 continue
+            under = self.above_rows.get(under, under)  # never beneath a choice's row
             self.folds[under] = (*self.folds.get(under, ()), *added[begin:end])
 
     def count_lines(self) -> list[int]:
@@ -923,7 +932,12 @@ class Talked:
         elif typed.isdigit() and 1 <= int(typed) <= len(self.choices):
             self.chosen = int(typed) - 1
         if self.choices:
-            self.lines += tuple(self.choice_block())
+            block = self.choice_block()
+            rows = len(self.choices)
+            first_row = len(self.lines) + len(block) - rows
+            for at in range(first_row, first_row + rows):
+                self.above_rows[at] = first_row - 1
+            self.lines += tuple(block)
         else:
             self.lines += (self.asking + shown,)
         self.asking, self.secret, self.choices, self.letters = None, False, (), ()

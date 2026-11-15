@@ -8737,3 +8737,60 @@ async def test_a_check_says_each_stage_on_the_status_row_from_any_pane_and_clear
         stages[1].set()
         await settle(app, pilot, lambda: app.session.run is not None)
         assert shown(app, "#status").startswith("Checked ") and "running the tests" not in shown(app, "#status")
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("keys", [("y",), ("n",), ("enter",), ("up", "enter")])
+async def test_an_answered_choice_keeps_the_mark_on_the_chosen_row_alone(planted: Path, keys: tuple[str, ...]):
+    """Found in the user's walkthrough on 2026-11-14: after a `[y/N]` was
+    answered the transcript showed the mark on both rows, `▸ y  Yes` and
+    `▸ n  No`. Only the row answered keeps it -- while the command works on
+    after the answer, and once it has ended."""
+    answers: list = []
+    gate = threading.Event()
+
+    def body(root: Path, talk: samt.cli.Talk) -> None:
+        talk.say("samt asking: a title", file=sys.stderr)
+        answers.append(talk.ask("Go on? [y/N] "))
+        # What --details adds, said right after the answer: kept beneath the
+        # line said last, which is the choice's last row.
+        talk.keep("", "  the checks, as --details says them\n")
+        gate.wait(20)
+        talk.say("samt: after the answer", file=sys.stderr)
+
+    def choice(app) -> list[str]:
+        rows = [row.strip(" │") for row in frame(app)[0].splitlines()]
+        return [
+            row[row.index("Go on?"):] if "Go on?" in row else row.split("│")[-1].strip()
+            for row in rows
+            if "Go on?" in row or row.rstrip().endswith(("y  Yes", "n  No"))
+        ]
+
+    yes = keys in (("y",), ("up", "enter"))
+    expected = ["Go on?", "▸ y  Yes" if yes else "y  Yes", "n  No" if yes else "▸ n  No"]
+    app, calls, _ = make_app(planted)
+    async with app.run_test(size=(100, 30)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        open_screen(app, "agents")
+        await pilot.pause()
+        app._command("samt asking", body)
+        await reached(app, pilot, lambda: app.session.waiting is not None)
+        await pilot.pause()
+        await pilot.pause()
+        await pilot.press(*keys)
+        await reached(app, pilot, lambda: answers != [] and app.session.waiting is None)
+        await pilot.pause()
+        await pilot.pause()
+        assert choice(app) == expected  # still working: nothing answered is drawn twice
+        gate.set()
+        await settle(app, pilot, lambda: app.session.talks["agents"].code is not None and app.session.busy is None)
+        await pilot.pause()
+        await pilot.pause()
+        assert choice(app) == expected
+        # What --details added is kept beneath the question, and opens there.
+        talked = app.session.talks["agents"]
+        counts = talked.count_lines()
+        assert not set(counts) & set(talked.above_rows)
+        assert talked.lines[counts[-1]] == "Go on?"
+        assert talked.folds[counts[-1]] == ("  the checks, as --details says them",)
+    assert answers == ["y" if yes else "n"]
