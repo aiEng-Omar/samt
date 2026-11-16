@@ -1,19 +1,24 @@
-"""Install the two places Samt gets asked automatically — and never let either write.
+"""Install the two places Samt gets asked automatically — and let only one write, its own part.
 
 `samt hooks --install` puts a check where drift actually appears: a git
-pre-commit hook (the commit is refused while PROJECT_STATE.md is behind the
-disk) and a stop hook for each coding agent found here -- Claude Code, Codex
+pre-commit hook (while PROJECT_STATE.md's block is behind the disk it brings
+the block up to date in the working file and the staged copy, or refuses the
+commit where it cannot) and a stop hook for each coding agent found here -- Claude Code, Codex
 CLI, Gemini CLI, GitHub Copilot CLI (`AGENTS`) -- so the agent is told to fix
 the state file before it stops. `--uninstall` removes exactly what `--install` wrote. Bare
 `samt hooks` prints what is installed and writes nothing.
 
 Three rules, in code rather than in a prompt:
 
-1. **Warn or block, never write.** No installed artifact runs
-   `samt sync --write`. The write contract is a human typing `--write`; a
-   pre-commit that wrote would mutate the tree mid-commit with the staged copy
-   still stale, and the Stop hook blocking with a reason makes the *agent* run
-   the fix visibly — and update Done, which no hook could do truthfully.
+1. **The pre-commit writes samt's part and nothing else; every other hook
+   warns or blocks.** Since 2026-11-16 (the plan, item 1)
+   the pre-commit brings the derived block up to date in the staged copy and
+   the working file, only between the fences (`bring_up_to_date`), so the
+   staged copy is never left stale; where it cannot do that cleanly -- a
+   merge, a commit that names its files, a git failure -- it refuses as it
+   always did. The Stop hook never writes the state file: blocking with a
+   reason makes the *agent* run the fix visibly — and update Done, which no
+   hook could do truthfully.
 2. **No model unless the project is in Automatic mode.** The pre-commit is
    one script in every mode: it runs `samt hooks --pre-commit`, the check
    itself in Python (`pre_commit_check`). That check always does the free
@@ -55,6 +60,7 @@ import shutil
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 
 from samt import findings, instructions, measure, screen, trust
@@ -62,7 +68,9 @@ from samt.loader import PROJECT_STATE, casefolds, load
 from samt.reads import digest as digest_listed
 from samt.reads import shelf as shelf_of
 from samt.snapshot import take
-from samt.sync import plan, stale
+from samt.sync import Plan as SyncPlan
+from samt.sync import SyncError, plan, splice, stale
+from samt.sync import write as write_sync
 
 PRE_COMMIT = Path(".git") / "hooks" / "pre-commit"
 SETTINGS = Path(".claude") / "settings.local.json"
@@ -462,9 +470,14 @@ def script(which: Baked | None = None) -> str:
 def pre_commit_check(root: Path, *, run: Callable[[], int] | None = None) -> tuple[int, tuple[str, ...]]:
     """The installed pre-commit, in Python: (exit code, stderr lines).
 
-    Always the free check: the commit is refused (1) while PROJECT_STATE.md's
-    derived block is behind the disk — `sync.plan`'s answer, the one bare
-    `samt sync` gives, a missing block included. Then, only when the caller
+    Always the free check: when PROJECT_STATE.md's derived block is behind
+    the disk — `sync.plan`'s answer, the one bare `samt sync` gives, a
+    missing block included — the block is brought up to date in the staged
+    copy and in the working file, only between its fences
+    (`bring_up_to_date`, the hooks boundary's first rule), and the commit
+    goes on with one line saying so; where that cannot be done cleanly (a
+    merge, a commit that names its files, a git failure) the commit is
+    refused (1) as before, with a `why:` line. Then, only when the caller
     hands in `run` — `cli.py` does so when the project's `samt setup` answer
     is Automatic, the ledger allows and nothing is paused; this module never
     decides that — the full pipeline runs and 1 (CONTRADICTED) refuses the
@@ -473,20 +486,26 @@ def pre_commit_check(root: Path, *, run: Callable[[], int] | None = None) -> tup
     proof of a lie.
     """
     lines: list[str] = []
+    today = date.today()
     try:
-        behind = plan(Path(root)).changed
+        planned = plan(Path(root), today)
+        behind = planned.changed
     except Exception as exc:
         # A state file that cannot be planned cannot be judged either; spend
         # nothing on it, say so, and let the commit through.
         lines.append(f"pre-commit: samt sync failed ({exc}); state check skipped")
         return 0, tuple(lines)
     if behind:
-        lines += [
-            f"pre-commit: {PROJECT_STATE} is behind the disk",
-            f"  fix:    samt sync --write && git add {PROJECT_STATE}",
-            "  bypass: git commit --no-verify",
-        ]
-        return 1, tuple(lines)
+        refused, said = bring_up_to_date(Path(root), planned, today)
+        if refused is not None:
+            lines += [
+                f"pre-commit: {PROJECT_STATE} is behind the disk",
+                f"  why:    {refused}",
+                f"  fix:    samt sync --write && git add {PROJECT_STATE}",
+                "  bypass: git commit --no-verify",
+            ]
+            return 1, tuple(lines)
+        lines += said
     if run is None:
         return 0, tuple(lines)
     try:
@@ -504,6 +523,124 @@ def pre_commit_check(root: Path, *, run: Callable[[], int] | None = None) -> tup
     if code != 0:
         lines.append(f"pre-commit: samt check produced no report (exit {code}); check skipped")
     return 0, tuple(lines)
+
+
+# --- the pre-commit writes samt's part ----------------------------------------------
+#
+# The hooks boundary's first rule since 2026-11-16 (item 1 of
+# the plan): the block between the fences is samt's own and
+# never the agent's words, so the pre-commit writes it -- in the staged copy
+# first, then in the working file -- and lets the commit through. Each copy
+# gets the one body by sync's own replace-or-append rule (`sync.splice`), so
+# a human's staged or unstaged edit in Done stays where it was. Where that
+# cannot be done cleanly it refuses exactly as before, with one line more.
+
+BROUGHT = f"pre-commit: {PROJECT_STATE}: samt's part brought up to date and staged"
+BROUGHT_UNTRACKED = f"pre-commit: {PROJECT_STATE}: samt's part brought up to date (not staged: git does not track it)"
+NOT_WRITTEN = (
+    "pre-commit: {path} here could not be written ({why}); the commit carries "
+    "samt's part, the file here is still behind"
+)
+"""Said through `screen.warning`: the one real problem of a repair that let
+the commit through."""
+IN_A_MERGE = f"{PROJECT_STATE} is in a merge"
+NAMES_FILES = "this commit names its files, so samt cannot add its part"
+GIT_FAILED = "git could not stage it: {message}"
+NO_FILE = f"there is no {PROJECT_STATE} here, and samt writes only its part of one"
+STAGED_FENCES = "the staged copy's fences do not pair up, so samt cannot add its part"
+
+GIT_TIMEOUT = 30
+"""Seconds each git call of the repair gets; past it, refused as a git failure."""
+
+
+class _GitFailed(Exception):
+    """A git call of the repair failed: its message, said on the `why:` line."""
+
+
+def _git(root: Path, *args: str, stdin: bytes | None = None, env: Mapping[str, str] | None = None) -> bytes:
+    """One fixed git argv in ROOT, its stdout; never a shell, no project text
+    on the command line but the state file's own name."""
+    import subprocess
+
+    try:
+        done = subprocess.run(
+            ["git", *args], cwd=root, input=stdin, capture_output=True, timeout=GIT_TIMEOUT, env=env
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise _GitFailed(str(exc)) from None
+    if done.returncode != 0:
+        message = done.stderr.decode("utf-8", "replace").strip().splitlines()
+        raise _GitFailed(message[-1] if message else f"git {args[0]} exited {done.returncode}")
+    return done.stdout
+
+
+def _the_index(root: Path) -> bool:
+    """Is the index this commit reads the repository's own? git exports
+    `GIT_INDEX_FILE` to the pre-commit: the index (or its `.lock`, which a
+    plain `git commit`, `-a` and `--amend` hold) for a commit whose changes
+    reach the index left behind, a temporary one for `git commit <paths>`
+    and `--only`, where a change added in the hook reaches the commit but
+    not the index. Unset, nothing is committing: the index itself."""
+    value = os.environ.get("GIT_INDEX_FILE")
+    if not value:
+        return True
+    # `--git-path index` answers $GIT_INDEX_FILE when it is set, so it is
+    # asked without it.
+    env = {name: text for name, text in os.environ.items() if name != "GIT_INDEX_FILE"}
+    index = (root / _git(root, "rev-parse", "--git-path", "index", env=env).decode("utf-8").strip()).resolve()
+    allowed = {os.path.normcase(str(index)), os.path.normcase(str(index.with_name(index.name + ".lock")))}
+    return os.path.normcase(str((root / value).resolve())) in allowed
+
+
+def bring_up_to_date(root: Path, planned: SyncPlan, today: date) -> tuple[str | None, tuple[str, ...]]:
+    """Write samt's part where the commit and the working file both get it:
+    (None, the lines to say) when the commit may go on, or (why it could
+    not, ()) when it is refused as before.
+
+    The staged copy first -- read from the index entry, the block replaced by
+    `sync.splice` with the body `planned` derived, hashed by `git hash-object
+    --path` (the same filters and line endings as `git add`) and put back
+    with the entry's own mode -- then the working file as `samt sync
+    --write` writes it. A failure before the index is written writes
+    nothing; a working file that cannot be written after it is a warning.
+    """
+    if planned.before is None:
+        return NO_FILE, ()
+    try:
+        listed = _git(root, "ls-files", "--stage", "-z", "--", PROJECT_STATE)
+        entries = [record.decode("utf-8", "replace") for record in listed.split(b"\0") if record]
+        if not entries:
+            try:
+                write_sync(planned)
+            except SyncError as exc:
+                return str(exc), ()
+            return None, (BROUGHT_UNTRACKED,)
+        heads = [entry.partition("\t")[0].split() for entry in entries]
+        if len(heads) != 1 or len(heads[0]) != 3 or heads[0][2] != "0":
+            return IN_A_MERGE, ()
+        mode, sha, _ = heads[0]
+        if not _the_index(root):
+            return NAMES_FILES, ()
+        blob = _git(root, "cat-file", "blob", sha)
+        try:
+            staged = splice(planned.path, blob, planned.body, today)
+        except SyncError:
+            return STAGED_FENCES, ()
+        if staged.changed:
+            new = _git(root, "hash-object", "-w", f"--path={PROJECT_STATE}", "--stdin", stdin=staged.after)
+            _git(root, "update-index", "--cacheinfo", f"{mode},{new.decode('ascii').strip()},{PROJECT_STATE}")
+    except _GitFailed as exc:
+        return GIT_FAILED.format(message=exc), ()
+    try:
+        write_sync(planned)
+    except SyncError as exc:
+        return None, (BROUGHT, screen.warning(NOT_WRITTEN.format(path=PROJECT_STATE, why=_cause(exc))))
+    return None, (BROUGHT,)
+
+
+def _cause(exc: SyncError) -> str:
+    """The OS's words from a write's `SyncError`, after its `could not be written:`."""
+    return str(exc).rpartition("could not be written: ")[2]
 
 
 # --- the agents -----------------------------------------------------------------

@@ -22,10 +22,12 @@ saw before this module existed.
 
 Three rules, in code rather than in a prompt:
 
-1. Nothing here runs unless `samt sync` is typed; `--write` is what touches the
-   disk, and it touches PROJECT_STATE.md and nothing else — no temp file, no
-   backup, no second path. `samt .` only re-derives the block in memory and
-   says on stderr when the file's copy is behind.
+1. Nothing here writes unless `samt sync --write` is typed or the installed
+   pre-commit finds the block behind (`hooks.bring_up_to_date`, which also
+   puts the same block into the staged copy through `splice`); either way it
+   touches PROJECT_STATE.md and nothing else — no temp file, no backup, no
+   second path. `samt .` only re-derives the block in memory and says on
+   stderr when the file's copy is behind.
 2. The bytes outside the fences are copied through untouched, line by line,
    with whatever line endings they had. A block is replaced where it stands or
    appended once at the end; a malformed fence stops the write with the file
@@ -135,6 +137,10 @@ class Plan:
     `samt sync` prints in place of the diff (the plan, step 3).
     Empty when nothing changes."""
 
+    body: tuple[str, ...] = ()
+    """The block's lines as derived from the disk, fences and date excluded:
+    what `splice` puts into another copy of the file (the staged one)."""
+
 
 def plan(
     root: Path = Path("."),
@@ -168,7 +174,19 @@ def plan(
         snapshot = snapshot.model_copy(
             update={"files": [*snapshot.files, *(FileEntry(path=name) for name in listed)]}
         )
+    return splice(path, before, tuple(derive(snapshot).splitlines()), today)
 
+
+def splice(path: Path, before: bytes | None, body: tuple[str, ...], today: date) -> Plan:
+    """`body` (the block's lines, as `derive` renders them) put into `before`
+    by the one rule: replaced where the block stands, or appended once at the
+    end; a retired report block removed; every other byte copied through.
+
+    `plan` calls it on the file on disk; the pre-commit calls it again on the
+    staged copy with the same body (docs/boundaries/hooks.md, rule 1), so
+    both copies get the block by the same rule. Raises `SyncError` for a text
+    that is not UTF-8 or whose fences do not pair.
+    """
     if before is None:
         bom, newline, lines = b"", "\n", [f"{line}\n" for line in SKELETON]
         derived_span = report_span = None
@@ -185,7 +203,7 @@ def plan(
         derived_span = _fences(lines, DERIVED_BEGIN, DERIVED_END, "derived")
         report_span = _fences(lines, REPORT_BEGIN, REPORT_END, "report")
         _disjoint(derived_span, report_span)
-    disk_body = derive(snapshot).splitlines()
+    disk_body = list(body)
 
     existing = None if derived_span is None else [_bare(line) for line in lines[derived_span[0] + 1 : derived_span[1]]]
 
@@ -197,7 +215,7 @@ def plan(
     now = facts(disk_body)
     kept = kept_words(now)
     if derived_new is None and report_span is None:
-        return Plan(path, before, before, False, True, "", kept=kept)
+        return Plan(path, before, before, False, True, "", kept=kept, body=body)
     summary = change_words(None if existing is None else facts(existing), now) if derived_new is not None else ""
 
     new_lines = list(lines)
@@ -233,12 +251,13 @@ def plan(
             lineterm="",
         )
     )
-    return Plan(path, before, after, True, derived_span is not None, diff, report_span is not None, kept, summary)
+    return Plan(path, before, after, True, derived_span is not None, diff, report_span is not None, kept, summary, body)
 
 
 def write(planned: Plan) -> bool:
     """Apply a plan: write the file if and only if it would change. The only
-    write in Samt."""
+    write of the state file in Samt: `samt sync --write` and the pre-commit
+    both come here."""
     if not planned.changed:
         return False
     try:

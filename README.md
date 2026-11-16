@@ -1346,9 +1346,14 @@ samt hooks --uninstall          # removes exactly what --install wrote
 hooks in `samt setup`):
 
 - **`.git/hooks/pre-commit`** — runs `samt hooks --pre-commit`: the free
-  state check, which refuses the commit while `PROJECT_STATE.md` is behind
-  the disk. The message names the fix (`samt sync --write && git add
-  PROJECT_STATE.md`) and the escape (`git commit --no-verify`). Only for a
+  state check. When `PROJECT_STATE.md`'s block (samt's part) is behind the
+  disk, it brings that block up to date in the file and in the staged copy
+  -- nothing outside the block, so your Done lines are never touched -- and
+  lets the commit through with one line saying so. Where it cannot do that
+  cleanly (the file is in a merge, or the commit names its files, as `git
+  commit <path>` does) it refuses the commit, says why, and names the fix
+  (`samt sync --write && git add PROJECT_STATE.md`) and the escape (`git
+  commit --no-verify`). Only for a
   project `samt setup` put in Automatic mode does it also run the full
   pipeline and refuse on `CONTRADICTED` — one model call per commit, within
   that mode's daily limit, the test commands at the timeout `samt setup`

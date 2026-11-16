@@ -35,9 +35,10 @@ out.txt`, CI, a hook, a coding agent's shell), so a script that runs bare
 `samt` sees no change (the plan, "Plain `samt` opens the
 window").
 
-`samt sync [ROOT] [--write]` is the one thing in Samt that writes the state
-file, and it writes that one file: the fenced block of PROJECT_STATE.md that
-`sync.py` derives. Without `--write` it prints the diff and exits 1 if there
+`samt sync [ROOT] [--write]` writes the state file, and it writes that one
+file: the fenced block of PROJECT_STATE.md that `sync.py` derives (the
+installed pre-commit writes the same block, in the working file and the
+staged copy, when it is behind; docs/boundaries/hooks.md). Without `--write` it prints the diff and exits 1 if there
 is one, like `git diff --exit-code`; with it, it writes and exits 0.
 Dispatched by name like `mcp`, for the same reason. It calls no model and
 needs no key. `samt .` never writes the state file; it re-derives the block in
@@ -94,8 +95,9 @@ each coding agent found here (Claude Code, Codex CLI, Gemini CLI, GitHub
 Copilot CLI; `hooks.AGENTS`), and a marked block in `.git/info/exclude` for
 the two of those files the agent does not keep personal — and only when one
 of those flags is typed (or `samt setup` is told to). Bare, it prints what is
-installed and writes nothing. What it installs warns or blocks and never
-writes the state file, and never calls a model unless the project is in
+installed and writes nothing. What it installs warns or blocks, the
+pre-commit alone also writes samt's part of the state file and stages it,
+and nothing it installs calls a model unless the project is in
 Automatic mode (see hooks.py and docs/boundaries/hooks.md). `--stop-hook` is
 the installed stop hook's command itself, and `--pre-commit` the installed
 pre-commit's.
@@ -2977,7 +2979,8 @@ def hooks(
             traceback.print_exc()
             raise typer.Exit(code=EXIT_OK) from None
         for line in lines:
-            print(f"samt: {line}", file=sys.stderr)
+            # A warning comes whole from `screen.warning`; every other line is the hook's own.
+            print(line if line.startswith(screen.PREFIX) else f"samt: {line}", file=sys.stderr)
         raise typer.Exit(code=code)
 
     if stop_hook:
@@ -3041,8 +3044,10 @@ def hooks_body(root: Path, *, install: bool, agent: Sequence[str] | None, talk: 
     for line in (*planned.skips, *(artifact.note for artifact in planned.artifacts)):
         talk.say(f"samt: {line}", file=sys.stderr)
     if install and _sync_would_change(root):
+        # Since step 1 of the plan the pre-commit writes
+        # samt's part itself, so the next commit no longer asks for a sync.
         talk.say(
-            f"samt: note: the next commit will ask for {talk.door('samt sync --write', window='a sync ({place})')}",
+            f"samt: note: {PROJECT_STATE} is behind the disk; the next commit brings samt's part up to date",
             file=sys.stderr,
         )
     raise typer.Exit(code=EXIT_OK)

@@ -133,7 +133,10 @@ Nine protections hold in every mode, Automatic included:
 
 1. **Samt never writes FINAL_RESULT.md or the Done section.** (`samt init
    --write` creates a goal file only where there is none.)
-2. **Samt never commits, deletes, reverts or rolls back anything.**
+2. **Samt never commits, deletes, reverts or rolls back anything.** A
+   commit a person typed may carry samt's part of PROJECT_STATE.md, which
+   the pre-commit brought up to date and staged, and said so (since
+   2026-11-16; the hooks boundary's first rule).
 3. **Commands only from the closed runner list, quoted from the goal**
    (layers 2–5 of "Command execution", unchanged). Three things run that are
    not a model's transcription, and none widens the list: a command the goal

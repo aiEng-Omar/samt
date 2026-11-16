@@ -13,7 +13,9 @@ CLI's `.github/copilot/settings.local.json`). Claude Code's file gets one more
 entry of Samt's with its Stop hook, and loses it with it: a `permissions.deny`
 read rule naming the sealed directory (the last rule below). Where the agent
 documents no personal project file (Codex, Gemini), one marked block in
-`.git/info/exclude` keeps the file Samt wrote out of git. These are the only
+`.git/info/exclude` keeps the file Samt wrote out of git. When it runs, the
+pre-commit writes PROJECT_STATE.md's block and its index entry, and nothing
+else (the first rule below). These are the only
 files Samt writes inside a project besides PROJECT_STATE.md, the
 FINAL_RESULT.md that `samt init --write` creates when there is none (see "The
 init boundary"), and its own `.samt/` (see "The history boundary"); outside
@@ -24,13 +26,42 @@ delivered (the eleventh rule below), and, since 2026-10-19, the state of an
 instruction in `samt next`'s store: `delivered` or `cancelled` with the
 reason (the twelfth rule). Twelve rules:
 
-- **Warn or block, never write.** No installed artifact runs
-  `samt sync --write`. A pre-commit that wrote would mutate the tree
-  mid-commit with the staged copy still stale; the stop hook blocking with a
-  reason makes the agent run the fix visibly and update Done itself. The
-  only things a hook writes are outside the project: the delivery count in
-  the agents' store and the state of an instruction in `samt next`'s store,
-  so that each is handed over once and not at every stop.
+- **The pre-commit writes samt's part and nothing else; every other hook
+  warns or blocks.** (Until 2026-11-16 "warn or block, never write": a
+  pre-commit that wrote would have mutated the tree mid-commit with the
+  staged copy still stale, and in every trial -- masroof, Flask, Rich,
+  FastAPI -- the first commit was refused for it; item 1 of
+  the plan.) When `sync.plan` says the derived block is
+  behind, the pre-commit brings it up to date in the staged copy and the
+  working file, only between the fences (`hooks.bring_up_to_date`): the
+  block is derived once from the disk; the staged copy is read from its
+  index entry (`git ls-files --stage`, `git cat-file blob`), given the block
+  by sync's own replace-or-append rule (`sync.splice`), hashed by `git
+  hash-object -w --path=PROJECT_STATE.md --stdin` (the same filters and
+  line endings as `git add`) and put back with its own mode by `git
+  update-index --cacheinfo`; then the working file is written as `samt sync
+  --write` writes it. The index first: a failure there writes nothing; a
+  working file that cannot be written after it is a `warning:` line, and
+  the commit carries the block. A human's staged or unstaged edit in Done
+  stays where it was, and Done is never written (the sync boundary's first
+  rule). The commit goes on with one line, `samt: pre-commit:
+  PROJECT_STATE.md: samt's part brought up to date and staged`, or `(not
+  staged: git does not track it)` for an untracked file, which is written
+  and never staged. It refuses as before, with one `why:` line above the
+  fix, where it cannot do this cleanly: PROJECT_STATE.md in a merge (an
+  index entry at stage 1 to 3); a commit that names its files (`git commit
+  <paths>`, `--only`: git hands the hook a temporary index, so
+  `GIT_INDEX_FILE` is neither `git rev-parse --git-path index` nor its
+  `.lock`; `-a`, `--amend` and `--include` hand it the index's `.lock` and
+  write, pinned against real git); a git call that fails; no
+  PROJECT_STATE.md at all (samt writes only its part of one); or a staged
+  copy whose fences do not pair. The installed script did not change for
+  this, so every hook already installed does it on upgrade. The stop hook
+  still never writes the state file: blocking with a reason makes the agent
+  run the fix visibly and update Done itself. The only other things a hook
+  writes are outside the project: the delivery count in the agents' store
+  and the state of an instruction in `samt next`'s store, so that each is
+  handed over once and not at every stop.
 - **No model unless the project is in Automatic mode.** The pre-commit is
   one script in every mode: it runs `samt hooks --pre-commit`, which always
   does the free check (bare `samt sync`'s answer, keyless) and runs the full
@@ -49,8 +80,10 @@ reason (the twelfth rule). Twelve rules:
   the plan).
 - **Fail open.** samt not found, exit 2, unparseable stdin, a bug in Samt:
   warn and pass. Not knowing is not proof of a lie, and a broken check must
-  never hold a commit or an agent hostage. Only exit 1 — behind, or
-  CONTRADICTED — refuses a commit, only a `block` answer holds an agent, and
+  never hold a commit or an agent hostage. Only exit 1 — behind where the
+  pre-commit could not write samt's part, or CONTRADICTED — refuses a
+  commit (a failed repair is not a fail-open case: "behind" is known, only
+  the repair failed), only a `block` answer holds an agent, and
   `git commit --no-verify` is always the escape. The stop line's not-found
   words (`hooks.STOP_NOT_FOUND`) are worded as a condition, `printed only
   when this stop hook finds no samt`: Claude Code shows the model the whole

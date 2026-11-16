@@ -1863,7 +1863,7 @@ def test_the_hooks_question_names_the_agents_found_here(tty, tmp_path):
     assert said[0] == "5 of 5  Automatic checks"
     assert (
         "Checks samt runs on its own: one before each git commit, and one when Codex CLI or Claude Code says its "
-        "work is done. They are free: they warn or block, never write to your files, and call no model outside "
+        "work is done. They are free: they warn or block, write only samt's part of PROJECT_STATE.md, and call no model outside "
         "automatic mode."
     ) in screen
     said.clear()
@@ -1872,7 +1872,7 @@ def test_the_hooks_question_names_the_agents_found_here(tty, tmp_path):
     screen = " ".join("\n".join(said).split())
     assert (
         "A check before each git commit. No coding agent was found here; `samt hooks --install --agent NAME` adds a "
-        "check for one later. It is free: it warns or blocks, never writes to your files, and calls no model outside "
+        "check for one later. It is free: it warns or blocks, writes only samt's part of PROJECT_STATE.md, and calls no model outside "
         "automatic mode."
     ) in screen
     # The CLI hands in what it detects: the suite's home holds Claude Code's directory alone.

@@ -14,8 +14,11 @@ samt keeps" (`sync.KEPT`), never "derived block" (docs/boundaries/screens.md,
 rule 8): `sync.STALE`, `hooks.BLOCK_REASON` and `samt sync --write`'s one
 line (`PROJECT_STATE.md: samt's part written`) say so. (`samt hooks
 --install/--uninstall` writes its two hook
-artifacts, see "The hooks boundary", and nothing it installs writes the state
-file; `.samt/` is Samt's own, see "The history boundary"; outside the repo,
+artifacts, see "The hooks boundary"; of what it installs, only the
+pre-commit writes the state file, and only this block: when it is behind,
+the pre-commit does what `--write` does, plus the same block in the staged
+copy (since 2026-11-16, item 1 of the plan; the hooks
+boundary's first rule); `.samt/` is Samt's own, see "The history boundary"; outside the repo,
 the trust file with its fingerprints, the ledger and the sealed directory are
 Samt's own too, see
 "The consent boundary" and "The sealed boundary"; a probe or a sealed run

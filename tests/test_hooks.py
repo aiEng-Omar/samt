@@ -143,6 +143,17 @@ def test_install_writes_exactly_the_two_artifacts(tmp_path):
     assert "Stop hook installed" in result.stderr
 
 
+def test_install_on_a_project_behind_says_the_next_commit_brings_samts_part_up_to_date(tmp_path):
+    root = project(tmp_path)  # no block yet: behind, as bare `samt sync` says
+    result = runner.invoke(hooks_app, [str(root), "--install"])
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert (
+        "samt: note: PROJECT_STATE.md is behind the disk; the next commit brings samt's part up to date"
+        in result.stderr.splitlines()
+    )
+    assert "samt sync --write" not in result.stderr
+
+
 def test_install_on_a_plain_folder_writes_only_the_claude_half_and_says_why(tmp_path):
     sampled(tmp_path)
     before = listing(tmp_path)
@@ -575,6 +586,350 @@ def test_the_pre_commit_command_exits_0_on_a_bug_in_samt(monkeypatch, tmp_path):
     result = runner.invoke(hooks_app, [str(sampled(tmp_path)), "--pre-commit"])
     assert result.exit_code == EXIT_OK
     assert "RuntimeError" in result.stderr
+
+
+# --- the pre-commit writes samt's part (step 1 of the plan) ----------
+#
+# Real git in a scratch repository, the hook the install writes, and samt
+# reached through a `samt` on PATH that runs this interpreter -- the commit
+# typed as a person types it. The child's config directory is a temporary
+# one (`isolated_env`), so the project reads as Manual and no model is near.
+
+needs_git = pytest.mark.skipif(not (shutil.which("git") and shutil.which("sh")), reason="no git or sh here")
+
+SCRIPT_DIGESTS = {
+    Baked("/home/u/.local/bin/samt", None): "cc58cf6436029f1bf8153fdc8ecb316fb975b9dcee994f94b4aa52b73fdabab0",
+    Baked(None, "samt"): "6e559159bccd918f162f7f3f1f00134233b13517ec43a9b1dae31ecef6461c56",
+}
+"""sha256 of `script(which)` as it was at 136a48b, before the pre-commit
+wrote anything: every hook already installed gets the change on upgrade with
+nothing reinstalled, so the script itself must not change."""
+
+
+def test_the_generated_pre_commit_script_is_byte_equal_to_the_one_before_it_wrote(tmp_path):
+    import hashlib
+
+    for which, digest in SCRIPT_DIGESTS.items():
+        assert hashlib.sha256(script(which).encode("utf-8")).hexdigest() == digest
+
+
+def outside(text: bytes) -> bytes:
+    """`text` without its derived block: every byte samt must copy through."""
+    from samt.loader import DERIVED_BEGIN, DERIVED_END
+
+    kept, inside = [], False
+    for line in text.splitlines(keepends=True):
+        bare = line.strip().decode("utf-8")
+        if bare.startswith(DERIVED_BEGIN):
+            inside = True
+        if not inside:
+            kept.append(line)
+        if bare == DERIVED_END:
+            inside = False
+    return b"".join(kept)
+
+
+def block(text: bytes) -> list[bytes]:
+    """The derived block's lines, line endings dropped."""
+    whole = text.splitlines()
+    rest = outside(text).splitlines()
+    return [line for line in whole if line not in rest]
+
+
+@pytest.fixture
+def git_env(tmp_path_factory, isolated_env, monkeypatch) -> dict:
+    """The environment a commit runs in: no global or system git config (so
+    no hooksPath, no autocrlf of this machine's), no index or git dir
+    inherited, a `samt` on PATH that is this checkout's, no key."""
+    where = tmp_path_factory.mktemp("gitenv")
+    (where / "empty").write_text("", encoding="utf-8")
+    shim = where / "bin"
+    shim.mkdir()
+    (shim / "samt").write_text(
+        f'#!/bin/sh\nexec "{Path(sys.executable).as_posix()}" -m samt "$@"\n', encoding="utf-8", newline="\n"
+    )
+    (shim / "samt").chmod(0o755)
+    env = {
+        name: value
+        for name, value in isolated_env.items()
+        if not name.startswith("GIT_") and not name.endswith("_API_KEY") and name not in ("SAMT_RECORD", KEY_ENV)
+    }
+    env.update(
+        PATH=os.pathsep.join([str(shim), os.environ["PATH"]]),
+        GIT_CONFIG_GLOBAL=str(where / "empty"),
+        GIT_CONFIG_NOSYSTEM="1",
+        PYTHONIOENCODING="utf-8",
+    )
+    # The in-process calls (`pre_commit_check` itself) see the same git.
+    for name in [name for name in os.environ if name.startswith("GIT_")]:
+        monkeypatch.delenv(name)
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(where / "empty"))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    return env
+
+
+def git(root: Path, env: dict, *args: str, check: bool = True) -> subprocess.CompletedProcess:
+    done = subprocess.run(["git", *args], cwd=root, env=env, capture_output=True)
+    if check:
+        assert done.returncode == 0, done.stderr.decode("utf-8", "replace")
+    return done
+
+
+def text(done: subprocess.CompletedProcess) -> str:
+    return done.stderr.decode("utf-8", "replace")
+
+
+def repository(root: Path, env: dict, *, autocrlf: str = "false", block_first: bool = True) -> Path:
+    """The sample project committed in a real repository with the pre-commit
+    the install writes, then a file added so the block is behind."""
+    sampled(root)
+    if block_first:
+        write_sync(plan_sync(root, TODAY))
+    git(root, env, "init", "-q")
+    for name, value in (("user.email", "a@example.com"), ("user.name", "a"), ("core.autocrlf", autocrlf), ("commit.gpgsign", "false")):
+        git(root, env, "config", name, value)
+    git(root, env, "add", "-A")
+    git(root, env, "commit", "-q", "-m", "init")
+    hook = root / PRE_COMMIT
+    hook.write_text(script(Baked(None, None)), encoding="utf-8", newline="\n")
+    hook.chmod(0o755)
+    put(root, "src/app/extra.py", "def extra():\n    return 1\n")
+    git(root, env, "add", "src/app/extra.py")
+    return root
+
+
+def staged(root: Path, env: dict, rev: str = ":") -> bytes:
+    return git(root, env, "cat-file", "blob", f"{rev}PROJECT_STATE.md").stdout
+
+
+def state(root: Path) -> bytes:
+    return (root / "PROJECT_STATE.md").read_bytes()
+
+
+def edit_state(root: Path, old: str, new: str) -> None:
+    """Replace `old` by `new` in the state file, in its own line endings,
+    bytes in and out (`write_text` would turn its CRLF into CR CR LF)."""
+    data = state(root).decode("utf-8")
+    newline = "\r\n" if "\r\n" in data else "\n"
+    old, new = old.replace("\n", newline), new.replace("\n", newline)
+    assert old in data
+    (root / "PROJECT_STATE.md").write_bytes(data.replace(old, new, 1).encode("utf-8"))
+
+
+def up_to_date(root: Path) -> bool:
+    return not plan_sync(root).changed
+
+
+@needs_git
+@pytest.mark.parametrize("autocrlf", ["false", "true"])
+def test_a_plain_commit_behind_writes_samts_part_in_both_copies_and_goes_through(tmp_path, git_env, autocrlf):
+    root = repository(tmp_path, git_env, autocrlf=autocrlf)
+    before_staged, before_working = staged(root, git_env), state(root)
+    done = git(root, git_env, "commit", "-q", "-m", "extra", check=False)
+    assert done.returncode == 0, text(done)
+    assert [line for line in text(done).splitlines() if line.startswith("samt:")] == [f"samt: {hooks.BROUGHT}"]
+    committed = staged(root, git_env, "HEAD:")
+    assert up_to_date(root)
+    assert block(committed) == block(state(root)) != block(before_working)
+    assert outside(committed) == outside(before_staged) and outside(state(root)) == outside(before_working)
+    # The staged blob is what `git add` would stage from the same working file.
+    added = git(root, git_env, "hash-object", "--path=PROJECT_STATE.md", "PROJECT_STATE.md").stdout.strip()
+    assert git(root, git_env, "rev-parse", "HEAD:PROJECT_STATE.md").stdout.strip() == added
+    assert git(root, git_env, "status", "--porcelain").stdout == b""
+
+
+@needs_git
+def test_a_human_edit_in_done_stays_where_it_was_staged_or_not(tmp_path, git_env):
+    root = repository(tmp_path, git_env)
+    original = state(root)
+    # Unstaged: the commit carries Done as staged, the file here keeps the edit.
+    edit_state(root, "## Done\n", "## Done\n- unstaged line\n")
+    edited = state(root)
+    assert git(root, git_env, "commit", "-q", "-m", "one", check=False).returncode == 0
+    committed = staged(root, git_env, "HEAD:")
+    assert b"unstaged line" not in committed and outside(committed) == outside(original)
+    assert outside(state(root)) == outside(edited) and up_to_date(root)
+    assert block(committed) == block(state(root))
+    # Staged and a further unstaged one: each copy keeps its own Done.
+    git(root, git_env, "add", "PROJECT_STATE.md")
+    edit_state(root, "- unstaged line\n", "- unstaged line\n- later line\n")
+    put(root, "src/app/more.py", "")
+    git(root, git_env, "add", "src/app/more.py")
+    working = state(root)
+    assert git(root, git_env, "commit", "-q", "-m", "two", check=False).returncode == 0
+    committed = staged(root, git_env, "HEAD:")
+    assert b"unstaged line" in committed and b"later line" not in committed
+    assert outside(state(root)) == outside(working) and up_to_date(root)
+    assert block(committed) == block(state(root))
+
+
+@needs_git
+@pytest.mark.parametrize("form", [["-a"], ["--amend"], ["--include", "src/app/extra.py"]])
+def test_the_commit_forms_that_keep_the_index_write_samts_part(tmp_path, git_env, form):
+    # `-a`, `--amend` and `--include` hand the hook `.git/index.lock`: a
+    # change made there reaches the commit and the index left behind.
+    root = repository(tmp_path, git_env)
+    done = git(root, git_env, "commit", "-q", "-m", "extra", *form, check=False)
+    assert done.returncode == 0, text(done)
+    assert f"samt: {hooks.BROUGHT}" in text(done)
+    assert block(staged(root, git_env, "HEAD:")) == block(state(root)) and up_to_date(root)
+    assert git(root, git_env, "status", "--porcelain").stdout == b""
+
+
+@needs_git
+@pytest.mark.parametrize("form", [["src/app/extra.py"], ["--only", "src/app/extra.py"]])
+def test_a_commit_that_names_its_files_is_refused_and_nothing_is_written(tmp_path, git_env, form):
+    # git builds a temporary index for these: a change added to it would
+    # reach the commit but not the index left behind.
+    root = repository(tmp_path, git_env)
+    before_staged, before_working = staged(root, git_env), state(root)
+    done = git(root, git_env, "commit", "-q", "-m", "extra", *form, check=False)
+    assert done.returncode == 1
+    said = [line for line in text(done).splitlines() if line.startswith("samt:")]
+    assert said == [
+        "samt: pre-commit: PROJECT_STATE.md is behind the disk",
+        f"samt:   why:    {hooks.NAMES_FILES}",
+        "samt:   fix:    samt sync --write && git add PROJECT_STATE.md",
+        "samt:   bypass: git commit --no-verify",
+    ]
+    assert (staged(root, git_env), state(root)) == (before_staged, before_working)
+
+
+@needs_git
+def test_a_merge_commit_after_resolving_writes_samts_part(tmp_path, git_env):
+    root = repository(tmp_path, git_env)
+    git(root, git_env, "commit", "-q", "--no-verify", "-m", "extra")
+    git(root, git_env, "checkout", "-q", "-b", "side")
+    put(root, "README.md", "# app, side\n")
+    git(root, git_env, "commit", "-q", "--no-verify", "-am", "side")
+    git(root, git_env, "checkout", "-q", "-")
+    put(root, "README.md", "# app, main\n")
+    put(root, "src/app/main_only.py", "")
+    git(root, git_env, "add", "-A")
+    git(root, git_env, "commit", "-q", "--no-verify", "-m", "main")
+    assert git(root, git_env, "merge", "side", check=False).returncode != 0  # README conflicts
+    put(root, "README.md", "# app\n")
+    git(root, git_env, "add", "README.md")
+    done = git(root, git_env, "commit", "-q", "--no-edit", check=False)
+    assert done.returncode == 0, text(done)
+    assert f"samt: {hooks.BROUGHT}" in text(done)
+    assert block(staged(root, git_env, "HEAD:")) == block(state(root)) and up_to_date(root)
+
+
+@needs_git
+def test_an_unmerged_state_file_is_refused_and_left_untouched(tmp_path, git_env):
+    root = repository(tmp_path, git_env)
+    git(root, git_env, "commit", "-q", "--no-verify", "-m", "extra")
+    git(root, git_env, "checkout", "-q", "-b", "side")
+    edit_state(root, "Wire the CLI.", "Side.")
+    git(root, git_env, "commit", "-q", "--no-verify", "-am", "side")
+    git(root, git_env, "checkout", "-q", "-")
+    edit_state(root, "Wire the CLI.", "Main.")
+    git(root, git_env, "commit", "-q", "--no-verify", "-am", "main")
+    assert git(root, git_env, "merge", "side", check=False).returncode != 0
+    put(root, "src/app/late.py", "")
+    # git itself refuses `git commit` with an unmerged path before any hook
+    # runs, so the check is asked as the hook would ask it.
+    before = state(root)
+    index = (root / ".git" / "index").read_bytes()
+    code, lines = pre_commit_check(root)
+    assert b"<<<<<<<" in before  # the conflict markers sit in Next step; sync can still plan the file
+    assert code == 1 and lines[1] == f"  why:    {hooks.IN_A_MERGE}"
+    assert state(root) == before and (root / ".git" / "index").read_bytes() == index
+
+
+@needs_git
+def test_a_state_file_git_does_not_track_is_written_and_not_staged(tmp_path, git_env):
+    root = repository(tmp_path, git_env)
+    git(root, git_env, "rm", "-q", "--cached", "PROJECT_STATE.md")
+    git(root, git_env, "commit", "-q", "--no-verify", "-m", "untrack")
+    put(root, "src/app/later.py", "")
+    git(root, git_env, "add", "src/app/later.py")
+    done = git(root, git_env, "commit", "-q", "-m", "later", check=False)
+    assert done.returncode == 0, text(done)
+    assert f"samt: {hooks.BROUGHT_UNTRACKED}" in text(done)
+    assert up_to_date(root)
+    assert git(root, git_env, "ls-files", "PROJECT_STATE.md").stdout == b""
+
+
+@needs_git
+def test_a_state_file_with_no_block_gets_it_appended_as_sync_write_appends_it(tmp_path, git_env):
+    from datetime import date as day
+
+    root = repository(tmp_path, git_env, block_first=False)
+    expected = plan_sync(root, day.today()).after
+    done = git(root, git_env, "commit", "-q", "-m", "extra", check=False)
+    assert done.returncode == 0, text(done)
+    assert state(root) == expected == staged(root, git_env, "HEAD:")
+
+
+@needs_git
+def test_a_git_that_cannot_stage_refuses_with_both_copies_unchanged(tmp_path, git_env, monkeypatch):
+    root = repository(tmp_path, git_env)
+    before_staged, before_working = staged(root, git_env), state(root)
+    real = hooks._git
+
+    def failing(where, *args, **more):
+        if args[0] == "update-index":
+            raise hooks._GitFailed("fatal: unable to write new index file")
+        return real(where, *args, **more)
+
+    monkeypatch.setattr(hooks, "_git", failing)
+    code, lines = pre_commit_check(root)
+    assert code == 1
+    assert lines[1] == "  why:    git could not stage it: fatal: unable to write new index file"
+    assert (staged(root, git_env), state(root)) == (before_staged, before_working)
+
+
+@needs_git
+def test_a_working_file_that_cannot_be_written_still_lets_the_commit_carry_the_block(tmp_path, git_env, monkeypatch):
+    from samt.sync import SyncError
+
+    root = repository(tmp_path, git_env)
+    before_working = state(root)
+
+    def refuse(planned):
+        raise SyncError(f"{planned.path} could not be written: [Errno 13] Permission denied")
+
+    monkeypatch.setattr(hooks, "write_sync", refuse)
+    code, lines = pre_commit_check(root)
+    assert code == 0
+    assert lines == (
+        hooks.BROUGHT,
+        "samt: warning: pre-commit: PROJECT_STATE.md here could not be written ([Errno 13] Permission denied); "
+        "the commit carries samt's part, the file here is still behind",
+    )
+    assert state(root) == before_working
+    assert block(staged(root, git_env)) == block(plan_sync(root).after) != block(before_working)
+
+
+def test_the_pre_commit_off_git_refuses_as_before_and_says_why(tmp_path, monkeypatch):
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
+    root = synced_then_stale(sampled(tmp_path))
+    before = state(root)
+    code, lines = pre_commit_check(root)
+    assert code == 1 and lines[1].startswith("  why:    git could not stage it: ")
+    assert state(root) == before
+
+
+def test_no_state_file_is_refused_and_none_is_created(tmp_path):
+    root = sampled(tmp_path)
+    (root / "PROJECT_STATE.md").unlink()
+    code, lines = pre_commit_check(root)
+    assert code == 1 and lines[1] == f"  why:    {hooks.NO_FILE}"
+    assert not (root / "PROJECT_STATE.md").exists()
+
+
+@pytest.mark.parametrize("golden", sorted(p.name for p in (Path(__file__).parents[1] / "src" / "samt" / "goldens").iterdir() if (p / "PROJECT_STATE.md").is_file()))
+def test_every_byte_outside_the_fences_of_every_golden_state_is_copied_through(golden):
+    from samt.sync import splice
+
+    source = Path(__file__).parents[1] / "src" / "samt" / "goldens" / golden / "PROJECT_STATE.md"
+    before = source.read_bytes()
+    body = ("## Derived from the disk", "- 1 file in 0 directories; 0 test functions")
+    after = splice(source, before, body, TODAY).after
+    assert outside(after) == outside(before) or after.startswith(before)
+    assert splice(source, after, body, TODAY).after == after  # the same body twice changes nothing
 
 
 # --- the stop hook --------------------------------------------------------------

@@ -225,3 +225,17 @@ screen's Enter (or its `c` line's yes), with no project text in it; its
 line is shown only where there is no `.git` and `git` is on PATH, so a
 folder without git still sets up (rule 5). It decides nothing and is no
 evidence: what it says is its line on that screen, ticked or failed.
+
+**A third: the pre-commit's git calls** (2026-11-16, item 1 of
+the plan). When the derived block is behind, the installed
+pre-commit runs five fixed argvs in ROOT through `hooks._git`, never a
+shell, each bounded by `hooks.GIT_TIMEOUT`, with no project text on the
+command line but the state file's own name: `git ls-files --stage -z --
+PROJECT_STATE.md`, `git rev-parse --git-path index`, `git cat-file blob
+<sha>`, `git hash-object -w --path=PROJECT_STATE.md --stdin` (the new
+staged copy on stdin) and `git update-index --cacheinfo
+<mode>,<sha>,PROJECT_STATE.md`. Only inside a commit a person typed, only
+where git already is (rule 5: off git the repair fails and the commit is
+refused as it always was). They decide nothing and are no evidence: what
+they do is said on the pre-commit's one line (docs/boundaries/hooks.md,
+the first rule).

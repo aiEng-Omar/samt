@@ -548,9 +548,9 @@ def resolve(
         agents = found if found is not None else hooks.detect(Path("."), hooks.home(), os.environ)
         say(wrap(hooks.question_words(agents)))
         does = (
-            "They are free: they warn or block, never write to your files, and call no model outside automatic mode."
+            "They are free: they warn or block, write only samt's part of PROJECT_STATE.md, and call no model outside automatic mode."
             if agents
-            else "It is free: it warns or blocks, never writes to your files, and calls no model outside automatic mode."
+            else "It is free: it warns or blocks, writes only samt's part of PROJECT_STATE.md, and calls no model outside automatic mode."
         )
         say(wrap(does))
         installed_hooks = _ask_yes_no(ask, say, "Install them?", current.hooks)
