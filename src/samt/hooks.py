@@ -27,8 +27,10 @@ Three rules, in code rather than in a prompt:
    `samt setup` answer is Automatic, the ledger allows and nothing is paused
    (docs/boundaries/consent.md). This module never reads the mode and
    never names `samt .`; a cloned repo's hook cannot spend. The Stop hook
-   never calls a model — Stop fires at the end of every agent turn, and a
-   per-turn bill is a flag nobody typed.
+   calls a model only in Automatic mode, after a turn that changed files,
+   within the budget, at most `loop.LOOP_ROUNDS` rounds a task (the closed
+   loop, item 4 of the plan): `cli.py` hands it a `Loop`,
+   and this module still imports no model.
 3. **Fail open.** samt missing from PATH, exit 2, unparseable stdin, a bug in
    Samt itself: warn and pass. Not knowing is not proof of a lie, and a broken
    check must never hold a commit or an agent hostage. Only exit 1 — the state
@@ -58,13 +60,15 @@ import os
 import re
 import shutil
 import sys
+import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
-from samt import findings, instructions, measure, screen, trust
+from samt import findings, instructions, loop, measure, screen, trust
 from samt.loader import PROJECT_STATE, casefolds, load
+from samt.loop import LOOP_ROUNDS, LOOP_TIMEOUT
 from samt.reads import digest as digest_listed
 from samt.reads import shelf as shelf_of
 from samt.snapshot import take
@@ -700,14 +704,23 @@ class Agent:
         """The hook dict Samt writes for this agent -- the keys a rewrite
         brings up to date, a user's extra keys left as they are."""
         sh = launch_line(self.name, "sh", which)
+        # An explicit timeout on every entry (item 4 of the plan):
+        # a round of the closed loop is a check and up to four model budgets,
+        # and Gemini CLI's default is a minute. Each key as its tool documents
+        # it, read 2026-11-17 (docs/boundaries/hooks.md, the dialect table).
         if self.shape == "windows":
             powershell = launch_line(self.name, "powershell", which)
-            return {"type": "command", "command": sh, "commandWindows": f'powershell -NoProfile -Command "{powershell}"'}
+            return {
+                "type": "command",
+                "command": sh,
+                "commandWindows": f'powershell -NoProfile -Command "{powershell}"',
+                "timeout": LOOP_TIMEOUT,
+            }
         if self.shape == "named":
-            return {"type": "command", "name": "samt", "command": sh}
+            return {"type": "command", "name": "samt", "command": sh, "timeout": LOOP_TIMEOUT * 1000}
         if self.shape == "split":
-            return {"type": "command", "bash": sh, "powershell": launch_line(self.name, "powershell", which), "timeoutSec": 30}
-        return {"type": "command", "command": sh}
+            return {"type": "command", "bash": sh, "powershell": launch_line(self.name, "powershell", which), "timeoutSec": LOOP_TIMEOUT}
+        return {"type": "command", "command": sh, "timeout": LOOP_TIMEOUT}
 
     def entry(self, which: Baked) -> dict:
         """The list element Samt appends under the event."""
@@ -1304,11 +1317,14 @@ def apply(planned: Plan) -> None:
 # --- status ---------------------------------------------------------------------
 
 
-def status(root: Path = Path("."), *, footer: bool = True) -> str:
+def status(root: Path = Path("."), *, footer: bool = True, automatic: bool = False) -> str:
     """The bare command's stdout: one line per hook naming the samt it would
     run and whether it is the one printing, one per agent, and how to change
     it -- the commands to type, left out (`footer`) where the window's rows
-    start them instead."""
+    start them instead. `automatic`: the project's setup answer is
+    Automatic, so an installed stop hook's row says the closed loop (screen
+    L4 of the plan) -- told by `cli.py`; this module never
+    reads the mode."""
     root = Path(root)
     rows: list[tuple[str, str]] = []
     raw = _read(root / PRE_COMMIT)
@@ -1328,7 +1344,7 @@ def status(root: Path = Path("."), *, footer: bool = True) -> str:
 
     listed = excluded(root)
     for agent in AGENTS:
-        rows.append((f"{agent.name} stop hook", _agent_status(agent, root, pre, listed)))
+        rows.append((f"{agent.name} stop hook", _agent_status(agent, root, pre, listed, automatic=automatic)))
 
     data, refusal = _load_settings(_read(root / SETTINGS), "read")
     deny = data.get("permissions", {}).get("deny", []) if refusal is None and isinstance(data.get("permissions", {}), dict) else []
@@ -1397,7 +1413,14 @@ TO_CHANGE: tuple[str, ...] = (
 the plan)."""
 
 
-def _agent_status(agent: Agent, root: Path, pre: Baked | None, listed: tuple[str, ...]) -> str:
+LOOP_WORDS = (
+    "in automatic mode it checks after a turn that changed files, runs the agents within the budget "
+    f"and sends back what they find, {LOOP_ROUNDS} rounds at most"
+)
+"""An installed stop hook's last words in Automatic mode (screen L4)."""
+
+
+def _agent_status(agent: Agent, root: Path, pre: Baked | None, listed: tuple[str, ...], *, automatic: bool = False) -> str:
     path = root / agent.file
     raw = _read(path)
     if raw is None:
@@ -1435,6 +1458,8 @@ def _agent_status(agent: Agent, root: Path, pre: Baked | None, listed: tuple[str
     if not carried or any(which is None for which in carried):
         return f"installed; a wrapper you wrote (runs the free sync check){tail}"
     words = "runs the same" if pre is not None and carried[0] == pre else runs(carried[0])
+    if automatic:
+        return f"installed; {words}{tail}; {LOOP_WORDS}"
     return f"installed; {words} (the free sync check; never a model){tail}"
 
 
@@ -1511,10 +1536,18 @@ BLOCK_REASON = (
 the same situation `samt .` warns about, in the same words (`sync.STALE`,
 the plan step 3), plus what to do before stopping."""
 
-STOP_ANSWER_KEYS = frozenset({"decision", "reason"})
-"""The fields a stop-hook answer may carry: documented, under those names, by
-Claude Code, Codex CLI, Gemini CLI and GitHub Copilot CLI alike (the sources
-are in docs/boundaries/hooks.md). A test pins every answer to this set."""
+STOP_ANSWER_KEYS = frozenset({"decision", "reason", "systemMessage"})
+"""The fields a stop-hook answer may carry: `decision` and `reason`
+documented, under those names, by Claude Code, Codex CLI, Gemini CLI and
+GitHub Copilot CLI alike, and `systemMessage` -- the line for the user
+beside a round of the closed loop (item 4 of the plan) --
+by the first three (the sources are in docs/boundaries/hooks.md). A test
+pins every answer to this set, and Copilot's to `COPILOT_ANSWER_KEYS`."""
+
+COPILOT_ANSWER_KEYS = frozenset({"decision", "reason"})
+"""Copilot CLI documents no `systemMessage`: its line for the user goes to
+stderr. A payload carrying `sessionId` (Copilot's spelling; the other three
+send `session_id`) is Copilot's, whichever entry it ran."""
 
 
 def project_root(cwd: object, fallback: Path) -> Path:
@@ -1532,7 +1565,48 @@ def project_root(cwd: object, fallback: Path) -> Path:
     return start
 
 
-def stop_hook_check(root: Path, stdin_text: str) -> tuple[int, str | None]:
+@dataclass(frozen=True)
+class RoundOutcome:
+    """What one round of the closed loop came to, from `cli.py`'s `run`: no
+    verdict of its own -- the report is the check's, the findings the
+    agents' store holds, the money the ledger's."""
+
+    ran: bool
+    """False: no file changed since the newest check on record, so nothing
+    ran and nothing was spent."""
+
+    at: str = ""
+    """The check's instant, UTC, as history stores it."""
+
+    report: object = None
+    """The check's `Report`; None when the check did not run."""
+
+    agents: str = loop.AGENTS_SKIPPED
+    """`loop.AGENTS_RAN`, `AGENTS_BUDGET`, `AGENTS_TIME`, `AGENTS_SKIPPED` or
+    `CHECK_BUDGET`."""
+
+    spend: loop.Spend | None = None
+
+
+@dataclass(frozen=True)
+class Loop:
+    """The closed loop's two doors, handed in by `cli.py`, which decides mode
+    and budget from the trust file outside the repo -- this module never
+    reads the mode and imports no model. `gate(root)`: Automatic, not
+    paused, the destination as confirmed (`ledger.permit` off a terminal).
+    `run(root, deadline)`: one round -- the check, then the agents within
+    the budget and before `deadline` (`time.time()` seconds). `spend(root)`:
+    today's figures for L3. `newest(root)`: the newest report on record, for
+    what L3 names as still open -- read by `cli.py`, the one module that
+    opens the history (the history boundary)."""
+
+    gate: Callable[[Path], bool]
+    run: Callable[[Path, float], RoundOutcome]
+    spend: Callable[[Path], loop.Spend | None] = lambda root: None
+    newest: Callable[[Path], object] = lambda root: None
+
+
+def stop_hook_check(root: Path, stdin_text: str, *, closed: Loop | None = None, err: Callable[[str], None] | None = None) -> tuple[int, str | None]:
     """The installed stop hook, for every agent: (exit code, stdout JSON or None).
 
     One answer shape fits all four agents: exit 0 and, to block the stop,
@@ -1571,6 +1645,14 @@ def stop_hook_check(root: Path, stdin_text: str) -> tuple[int, str | None]:
     pending instruction the user approved at `samt next`, once, after the
     change check (`_instruction`) -- the sync reason first, then the
     instruction, then the findings, blank lines between.
+
+    And, since 2026-11-17 (item 4 of the plan), `closed`:
+    the closed loop, which `cli.py` hands in. Where its gate says yes
+    (Automatic, not paused, the destination confirmed), `_loop_stop`
+    answers instead -- a round after a turn that changed files, up to
+    `loop.LOOP_ROUNDS` a task -- and every failure in it falls back to the
+    answer below, as it would have been. `err` is where Copilot's line for
+    the user goes (stderr).
     """
     try:
         payload = json.loads(stdin_text)
@@ -1578,9 +1660,25 @@ def stop_hook_check(root: Path, stdin_text: str) -> tuple[int, str | None]:
         return 0, None
     if not isinstance(payload, dict):
         return 0, None
+    where = project_root(payload.get("cwd"), Path(root))
+    if closed is not None:
+        try:
+            on = closed.gate(where)
+        except Exception:
+            on = False
+        if on:
+            try:
+                return _loop_stop(where, payload, stdin_text, closed, err or (lambda line: None))
+            except Exception:
+                pass
     if payload.get("stop_hook_active"):
         return 0, None
-    where = project_root(payload.get("cwd"), Path(root))
+    return 0, _answer(_today_parts(where), None, payload)
+
+
+def _today_parts(where: Path) -> list[str]:
+    """Today's three parts, in today's order: the sync reason, an approved
+    instruction, the agents' findings -- each failure silence for its part."""
     reasons: list[str] = []
     try:
         if stale(where):
@@ -1599,9 +1697,100 @@ def stop_hook_check(root: Path, stdin_text: str) -> tuple[int, str | None]:
         delivered = None
     if delivered is not None:
         reasons.append(delivered)
+    return reasons
+
+
+def _copilot(payload: dict) -> bool:
+    return "sessionId" in payload
+
+
+def _answer(reasons: Sequence[str], line: str | None, payload: dict, err: Callable[[str], None] | None = None) -> str | None:
+    """The stdout JSON: a block with the reasons when there are any, the
+    user's line as `systemMessage` where the dialect documents one -- on
+    Copilot to `err` instead -- or None for silence."""
+    answer: dict[str, str] = {}
     if reasons:
-        return 0, json.dumps({"decision": "block", "reason": "\n\n".join(reasons)}, separators=(",", ":"))
-    return 0, None
+        answer = {"decision": "block", "reason": "\n\n".join(reasons)}
+    if line is not None:
+        if _copilot(payload):
+            if err is not None:
+                err(line)
+        else:
+            answer["systemMessage"] = line
+    return json.dumps(answer, separators=(",", ":")) if answer else None
+
+
+def _loop_stop(where: Path, payload: dict, stdin_text: str, closed: Loop, err: Callable[[str], None]) -> tuple[int, str | None]:
+    """One stop in Automatic mode (item 4 of the plan).
+
+    Under the session's lock, so the second run of one stop waits and says
+    nothing. `stop_hook_active` false is round 1 of a new task, true the next
+    round. Past `LOOP_ROUNDS` the agent may stop, said on the user's line
+    (L3), and the count clears. Otherwise the round runs (`closed.run`): no
+    file changed since the newest check is no round -- today's answer, the
+    count cleared; a round with something to hand back blocks, the count
+    written first (a count that cannot be written raises, and the caller
+    falls back to today's answer); a round with nothing lets the agent stop
+    with L2's second line and clears the count."""
+    session = str(payload.get("session_id") or payload.get("sessionId") or "")
+    active = bool(payload.get("stop_hook_active"))
+    stop = loop.stop_of(stdin_text)
+    started = time.time()
+    with loop.locked(where, session) as held:
+        if not held:
+            return 0, None
+        count = loop.read(where, session)
+        if loop.second_run(count, stop, started):
+            return 0, None
+        done = count.rounds if (active and count is not None) else 0
+        if done >= LOOP_ROUNDS:
+            loop.write(where, session, 0, stop=stop)
+            opened = loop.still_open(closed.newest(where))  # type: ignore[arg-type]
+            return 0, _answer([], loop.after_line(opened, closed.spend(where)), payload, err)
+        outcome = closed.run(where, started + loop.LOOP_DEADLINE)
+        if not outcome.ran:
+            loop.write(where, session, 0, stop=stop)
+            if active:
+                return 0, None
+            return 0, _answer(_today_parts(where), None, payload, err)
+        if outcome.agents == loop.CHECK_BUDGET:
+            # The check's own call did not fit: nothing ran, and today's
+            # answer goes as it would have, with the line that says why.
+            loop.write(where, session, 0, stop=stop)
+            line = loop.user_line(done + 1, outcome.agents, outcome.spend or loop.Spend(0.0, 0.0, None), sent=False)
+            return 0, _answer([] if active else _today_parts(where), line, payload, err)
+        number = done + 1
+        report_parts = loop.report_parts(outcome.report)  # type: ignore[arg-type]
+        reasons: list[str] = []
+        try:
+            if stale(where):
+                reasons.append(BLOCK_REASON)
+        except Exception:
+            pass
+        reasons.extend(report_parts)
+        # The count before anything that is delivered once: a count that
+        # cannot be kept must not let the loop run on.
+        loop.write(where, session, number, stop=stop)
+        try:
+            instruction = _instruction(where)
+        except Exception:
+            instruction = None
+        if instruction is not None:
+            reasons.append(instruction)
+        try:
+            delivered = _delivery(where)
+        except Exception:
+            delivered = None
+        if delivered is not None:
+            reasons.append(delivered)
+        spend = outcome.spend or loop.Spend(0.0, 0.0, None)
+        if not reasons:
+            loop.write(where, session, 0, stop=stop)
+            line = loop.user_line(number, outcome.agents, spend, sent=False)
+            return 0, _answer([], line, payload, err)
+        header = loop.HEADER.format(round=number, rounds=LOOP_ROUNDS, when=loop.when(outcome.at or loop.now_at()))
+        line = loop.user_line(number, outcome.agents, spend, sent=True)
+        return 0, _answer([header, *reasons], line, payload, err)
 
 
 def _delivery(root: Path) -> str | None:

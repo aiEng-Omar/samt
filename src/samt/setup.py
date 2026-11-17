@@ -1647,9 +1647,14 @@ def ready_lines(facts: ReadyFacts) -> tuple[tuple[str, str], ...]:
 
 def _ready_hooks(facts: ReadyFacts) -> str:
     """The hooks line: a check on each commit where git is, and one when
-    each coding agent found stops."""
+    each coding agent found stops -- with a budget, the closed loop there."""
     agents = list(facts.agents)
     named = agents[0] if len(agents) == 1 else ", ".join(agents[:-1]) + " or " + agents[-1] if agents else ""
+    if named and facts.budget is not None:
+        # With a budget the stop hook is the closed loop (item 4 of
+        # the plan, screen S2's last paragraph).
+        loop = f"when {named} stops, check, run the agents, send back what they find"
+        return f"check on each commit; {loop}" if facts.pre_commit else loop
     if facts.pre_commit and named:
         return f"check on each commit and when {named} stops"
     if facts.pre_commit:

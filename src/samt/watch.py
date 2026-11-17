@@ -347,6 +347,7 @@ from samt.views import (
     health_rows,
     AGENTS_RUNS,
     CHECK_RUNS,
+    COPY_RUNS,
     NEXT_RUNS,
     PROBE_RUNS,
     KEPT_RUNS,
@@ -5372,6 +5373,10 @@ class WatchApp(App[None]):
         if self.session.screen == "home" and home_facts(self.session).fresh and self.session.talking != "home":
             # Home after the guide: the first message to the coding agent, one line.
             return FIRST_MESSAGE
+        if isinstance(focused, ListView) and isinstance(focused.highlighted_child, TodoItem):
+            if focused.highlighted_child.todo.runs == COPY_RUNS:
+                # The *Next step* row that says to start the coding agent: its message.
+                return FIRST_MESSAGE
         return self._highlighted_text(focused)
 
     def _highlighted_text(self, focused: object) -> str | None:
@@ -6015,6 +6020,10 @@ class WatchApp(App[None]):
         if isinstance(item, TodoItem) and item.todo.runs == CHECK_RUNS:
             # A row the check's key starts: Enter starts it too, as its line says.
             self.action_check()
+            return
+        if isinstance(item, TodoItem) and item.todo.runs == COPY_RUNS:
+            # Home's *Next step* while nothing is built: the first message, copied.
+            self.action_copy()
             return
         if isinstance(item, TodoItem) and item.todo.runs == "investigate":
             # The Report tab's row: `samt check --deep`, which asks first.

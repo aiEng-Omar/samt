@@ -1348,6 +1348,38 @@ def test_next_step_is_the_first_of_six_that_applies_in_their_order(planted: Path
     )
 
 
+def test_with_nothing_built_the_step_is_the_coding_agent_not_the_agents(monkeypatch, planted: Path):
+    # Found in the walkthrough of step 3 (2026-11-17): on a new project with
+    # nothing built, the step offered the agents, which would read an empty
+    # project and spend for nothing.
+    unbuilt = stepped(planted, agents=None, agent="claude", agent_title="Claude Code", steps=home_views.StepFacts(checked_at="14:02", unbuilt=True))
+    monkeypatch.setattr(home_views, "criteria_counts", lambda report: (0, 3, 0, 3))
+    step = home_views.next_step(unbuilt)
+    assert step.words == "Start your coding agent: nothing is built yet"
+    assert step.more == (
+        "Start Claude Code here: claude",
+        "Send it this first message:",
+        "  Build this project as FINAL_RESULT.md describes, phase by phase.",
+        "The agents look once something has changed.",
+    )
+    assert step.runs == home_views.COPY_RUNS and step.press() == "Press Enter or ctrl+c to copy the first message."
+    assert step.does == "copy the first message"
+    # No coding agent found here: the general words.
+    assert home_views.next_step(replace(unbuilt, agent=None, agent_title="")).more[0] == "Start your coding agent here"
+    # samt next could write one: its first instruction instead, priced as the write row is.
+    named = (home_views.Named(kind="next-step", phase=1, words="next step, 1.1"),)
+    first = home_views.next_step(replace(unbuilt, named=named, steps=replace(unbuilt.steps, next_cost="at most $0.01 · asks first")))
+    assert (first.words, first.more, first.runs) == (
+        "Write your coding agent's first instruction: next step, 1.1",
+        ("  at most $0.01 · asks first",),
+        home_views.NEXT_RUNS,
+    )
+    # Something changed, a criterion met, or the agents already looked: the agents' row as before.
+    assert home_views.next_step(replace(unbuilt, steps=replace(unbuilt.steps, unbuilt=False))).words == home_views.AGENTS_FIRST_STEP
+    monkeypatch.setattr(home_views, "criteria_counts", lambda report: (1, 2, 0, 3))
+    assert home_views.next_step(unbuilt).words == home_views.AGENTS_FIRST_STEP
+
+
 def test_home_puts_the_step_first_and_the_chat_is_shown_it(planted: Path):
     facts = stepped(planted, behind=True)
     _, _, items = home_views.home(facts)

@@ -237,7 +237,7 @@ def test_install_creates_settings_local_json_with_exactly_the_stop_entry(tmp_pat
     assert not raw.startswith(b"\xef\xbb\xbf")
     assert raw.endswith(b"}\n")
     assert json.loads(raw) == {
-        "hooks": {"Stop": [{"hooks": [{"type": "command", "command": launch_line("claude", "sh")}]}]},
+        "hooks": {"Stop": [{"hooks": [{"type": "command", "command": launch_line("claude", "sh"), "timeout": 900}]}]},
         "permissions": {"deny": [*sealed_rules()]},
     }
 
@@ -258,7 +258,7 @@ def test_install_merges_into_existing_settings_preserving_everything_else(tmp_pa
     assert data["permissions"] == {"allow": ["Bash(uv run *)"], "deny": [*sealed_rules()]}
     assert data["hooks"]["PostToolUse"] == seeded["hooks"]["PostToolUse"]
     assert data["hooks"]["Stop"][0] == seeded["hooks"]["Stop"][0]
-    assert data["hooks"]["Stop"][1] == {"hooks": [{"type": "command", "command": launch_line("claude", "sh")}]}
+    assert data["hooks"]["Stop"][1] == {"hooks": [{"type": "command", "command": launch_line("claude", "sh"), "timeout": 900}]}
 
 
 def test_install_never_duplicates_the_stop_entry(tmp_path):
@@ -1011,7 +1011,7 @@ def test_stop_hook_fails_open_on_garbage_stdin_and_on_a_sync_error(tmp_path):
 
 
 def test_a_bug_in_the_stop_hook_exits_0_with_nothing_on_stdout(monkeypatch, tmp_path):
-    def broken(root, stdin_text):
+    def broken(root, stdin_text, **kwargs):
         raise RuntimeError("a bug")
 
     monkeypatch.setattr("samt.cli.stop_hook_check", broken)
@@ -1505,7 +1505,7 @@ def test_a_hook_that_bakes_an_interpreter_is_older_and_rewritten_on_reinstall(tm
     assert "older" not in after and after.count("(this samt)") == 1 and "runs the same" in after
     assert (root / PRE_COMMIT).read_bytes() == script().encode()
     data = json.loads((root / SETTINGS).read_text(encoding="utf-8"))
-    assert data["hooks"]["Stop"] == [{"hooks": [{"type": "command", "command": launch_line("claude", "sh")}]}]
+    assert data["hooks"]["Stop"] == [{"hooks": [{"type": "command", "command": launch_line("claude", "sh"), "timeout": 900}]}]
 
 
 def test_status_names_the_samt_a_hook_would_run_and_broken_when_there_is_none(monkeypatch, tmp_path):
@@ -1558,7 +1558,7 @@ def test_an_older_bare_samt_entry_is_named_by_status_and_rewritten_while_a_wrapp
     assert out.count("older") == 2 and "bare `samt`" in out
     assert runner.invoke(hooks_app, [str(root), "--install"]).exit_code == EXIT_OK
     data = json.loads((root / SETTINGS).read_text(encoding="utf-8"))
-    assert data["hooks"]["Stop"] == [{"hooks": [{"type": "command", "command": launch_line("claude", "sh")}]}]
+    assert data["hooks"]["Stop"] == [{"hooks": [{"type": "command", "command": launch_line("claude", "sh"), "timeout": 900}]}]
     wrapper = {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": f"uv run {STOP_COMMAND}"}]}]}}
     (root / SETTINGS).write_text(json.dumps(wrapper), encoding="utf-8")
     assert "already installed, unchanged" in runner.invoke(hooks_app, [str(root), "--install"]).stderr
@@ -1654,7 +1654,7 @@ def test_install_for_one_agent_writes_exactly_its_entry(tmp_path, name):
     if name == "gemini":
         assert hook["name"] == "samt" and "commandWindows" not in hook
     if name == "copilot":
-        assert set(hook) == {"type", "bash", "powershell", "timeoutSec"} and hook["timeoutSec"] == 30
+        assert set(hook) == {"type", "bash", "powershell", "timeoutSec"} and hook["timeoutSec"] == 900
         assert hook["bash"] == launch_line("copilot", "sh", which) and hook["powershell"] == launch_line("copilot", "powershell", which)
         # Copilot treats exit 2 as a warning, not a block: the not-found text goes to stderr with exit 2.
         assert 'exit 2' in hook["bash"] and "exit 2" in hook["powershell"] and "systemMessage" not in hook["bash"]
@@ -1701,7 +1701,7 @@ def test_an_older_entry_is_rewritten_and_a_key_the_user_added_beside_it_stays(tm
     elsewhere = tmp_path / "old" / "clone" / ".venv" / "bin" / "samt"
     elsewhere.parent.mkdir(parents=True)
     elsewhere.write_bytes(b"")
-    old = {**agent.fields(Baked(elsewhere.as_posix(), None)), "timeout": 5}
+    old = {**agent.fields(Baked(elsewhere.as_posix(), None)), "statusMessage": "checking"}
     (root / agent.file).parent.mkdir(parents=True)
     (root / agent.file).write_text(json.dumps({"hooks": {agent.event: [old if agent.flat else {"hooks": [old]}]}}), encoding="utf-8")
     out = status_of(root)
@@ -1711,7 +1711,7 @@ def test_an_older_entry_is_rewritten_and_a_key_the_user_added_beside_it_stays(tm
     assert f"{agent.file}: Stop hook rewritten (updated to the current command)" in result.stderr
     [entry] = entry_of(root, agent)
     hook = entry if agent.flat else entry["hooks"][0]
-    assert hook == {**agent.fields(baked()), "timeout": 5}
+    assert hook == {**agent.fields(baked()), "statusMessage": "checking"}
     # And now nothing is left to do.
     assert "already installed, unchanged" in runner.invoke(hooks_app, [str(root), "--install", "--agent", name]).stderr
     assert "runs the same" in status_of(root)

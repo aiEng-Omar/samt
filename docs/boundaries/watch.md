@@ -100,7 +100,14 @@ becoming a second judge or a quiet spender:
   changed since it (the check, at `shift+c`'s price); the agents never ran,
   or files changed since they last looked (their typical and most figures
   and what Enter does about the money: `fits today's budget`, `asks first`,
-  `past today's budget, so it asks`); an instruction `samt next` could
+  `past today's budget, so it asks`) -- except while nothing is built (no
+  criterion met, the agents never ran, and a baseline noted with no file
+  but the two input files changed since it, `cli.nothing_built`), when the
+  agents would read an empty project and spend for nothing: then the step
+  is the coding agent's first instruction where `samt next` could write
+  one, else `Start your coding agent: nothing is built yet` with the first
+  message beneath, which Enter or `ctrl+c` copies (found in the
+  walkthrough of step 3, 2026-11-17); an instruction `samt next` could
   write (its most); else one line that there is nothing to do. The counts
   and figures are read by code on the look's worker, and on a worker of
   their own after a check (`cli.step_facts`, `views.StepFacts`). Enter on it

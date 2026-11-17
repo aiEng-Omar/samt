@@ -1379,7 +1379,14 @@ hooks in `samt setup`):
   check and decide, never Samt's order -- and, between the two, one
   instruction you approved at `samt next` (see "Next"), once, cancelled and
   returned to you if its files or its criterion changed since you approved
-  it. Never a model call. An agent is *found*
+  it. No model call -- except in Automatic mode, where it is the *closed
+  loop*: when the agent stops after a turn that changed files, the stop hook
+  runs the check and, within your daily budget and only for a (specialists,
+  judge) pair that cleared the measure, the agents, and hands back the
+  report's contradictions and broken guards with what the agents found;
+  this repeats up to three rounds a task, then the agent may stop and one
+  line says what is still open. What each round spent is said beside it, on
+  the agent's screen, and in `samt history --spend`. An agent is *found*
   when its directory is in your home (`~/.claude`, `~/.codex`, `~/.gemini`,
   `~/.copilot`) or in the project; nothing is written for one that is not,
   and `--agent NAME` writes one regardless. Where each goes, from each tool's

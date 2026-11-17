@@ -158,7 +158,12 @@ The command adds no evidence type, no claim and no verdict word. Its rules:
   next call. Every model call is one ledger line of kind `investigate` with
   a `role` (`conformance`, `tests`, `scope`, `judge`); every read a `read`
   line. No new ledger kind. Needs a terminal (`setup.interactive`), refused
-  off one with nothing spent; `samt pause`, a loader error, a missing key, a
+  off one with nothing spent -- with one door since 2026-11-17 (item 4 of
+  the plan): the stop hook's round, in Automatic mode,
+  within the budget, for a (specialists, judge) pair that stands CLEARED,
+  the judge the specialists' model or the one code chose on the same row
+  and key (`cli.loop_agents`, the same `run_agents` body and store, every
+  ledger line with source `hook`; the hooks boundary's second rule); `samt pause`, a loader error, a missing key, a
   selection with a problem and a judge row with no key are refused the same
   way, before the baseline is read.
 - **A failure after the question is a line, never an exit 2.** A specialist

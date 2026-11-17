@@ -168,6 +168,7 @@ from samt.env import ENV_FILE
 from samt.env import apply as _apply_env
 from samt.env import origin as env_origin
 from samt import hooks as hooks_module
+from samt import loop as loop_module
 from samt.hooks import AGENTS as HOOK_AGENTS
 from samt.hooks import NO_AGENT
 from samt.hooks import HooksError, plan_install, plan_uninstall, pre_commit_check, stop_hook_check
@@ -3031,7 +3032,7 @@ def hooks(
         # (printed to stderr, which every agent keeps for its logs) can never
         # block by accident -- fail open, never hold the agent hostage.
         try:
-            code, answer = stop_hook_check(root, sys.stdin.read())
+            code, answer = stop_hook_check(root, sys.stdin.read(), closed=stop_loop(), err=lambda line: print(line, file=sys.stderr))
         except Exception:
             traceback.print_exc()
             raise typer.Exit(code=EXIT_OK) from None
@@ -3040,7 +3041,7 @@ def hooks(
         raise typer.Exit(code=code)
 
     if not install and not uninstall:
-        print(hooks_status(root), end="")
+        print(hooks_status(root, automatic=_automatic(root)), end="")
         raise typer.Exit(code=EXIT_OK)
     hooks_body(root, install=install, agent=agent, talk=at_terminal())
 
@@ -3179,6 +3180,184 @@ def _pre_commit_run(root: Path) -> Callable[[], int] | None:
         return EXIT_CONTRADICTED if completed.report.contradicted else EXIT_OK
 
     return run
+
+
+# --- the closed loop (item 4 of the plan, built 2026-11-17) ----------------
+#
+# The stop hook's round, in Automatic mode: `hooks.stop_hook_check` takes a
+# `hooks.Loop` from here, as the pre-commit takes a `run` -- this module
+# decides mode and budget from the trust file outside the repo, never from
+# anything in the project, and `hooks.py` still imports no model.
+
+
+class _NotWithin(Exception):
+    """The check's one call does not fit what is left of today's budget."""
+
+
+def stop_loop() -> hooks_module.Loop:
+    """The closed loop's doors for the installed stop hook."""
+    return hooks_module.Loop(gate=loop_gate, run=loop_round, spend=loop_spend, newest=loop_newest)
+
+
+def loop_newest(root: Path) -> Report | None:
+    """The newest report on record, for what the stop hook says is still
+    open after the last round: display, never an input."""
+    newest = history.latest(root)
+    return newest.report if newest is not None else None
+
+
+def loop_gate(root: Path) -> bool:
+    """Is there a loop here at all? Automatic, not paused, the call to the
+    destination confirmed at a terminal, today's limit not reached --
+    `ledger.permit` off a terminal, the question the pre-commit asks."""
+    consent, _ = load_trust(root)
+    if consent.mode != "automatic" or consent.paused:
+        return False
+    apply_env_file(root)
+    ok, _ = ledger.permit(consent, ledger.today(root), terminal=False, wire=wire(root))
+    return ok
+
+
+def loop_spend(root: Path) -> loop_module.Spend:
+    consent, _ = load_trust(root)
+    return loop_module.Spend(0.0, ledger.today(root).spent, consent.daily_limit_usd)
+
+
+def changed_since_newest_check(root: Path, listing: Sequence[str]) -> bool:
+    """Did a file change since the newest check on record? New or written
+    after it (their stat, never a read); no check on record is a change."""
+    newest = history.latest(root)
+    if newest is None:
+        return True
+    at = datetime.strptime(newest.at, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    return changed_since_check(root, listing, (), at) > 0
+
+
+def loop_round(root: Path, deadline: float) -> hooks_module.RoundOutcome:
+    """One round: when a file changed since the newest check on record, the
+    check -- with the run-tests answer and the timeout setup recorded,
+    recorded as the pre-commit's run is (history `cli`, ledger `hook`), its
+    one call, where the goal needs one, only when its most fits what is left
+    of today's budget -- then the agents (`loop_agents`). Raises what the
+    stages raise; the hook takes that as silence for the round."""
+    consent, run_tests = consent_for(root, False, say=lambda *args, **kwargs: None)
+    snapshot = take(root)
+    if not changed_since_newest_check(root, [entry.path for entry in snapshot.files]):
+        return hooks_module.RoundOutcome(ran=False)
+    before = ledger.today(root).spent
+
+    def spend() -> loop_module.Spend:
+        day = ledger.today(root)
+        return loop_module.Spend(max(day.spent - before, 0.0), day.spent, consent.daily_limit_usd)
+
+    def announce(asked: Before) -> None:
+        most = ledger.dollars_for(
+            ledger.Usage(1, request_tokens(asked.request), int(asked.request["max_tokens"])), call_price(root, consent, asked.model)
+        )
+        if not ledger.within(consent, ledger.today(root), most, wire(root)):
+            raise _NotWithin()
+
+    try:
+        completed = full_run(root, run_tests=run_tests, timeout=timeout_for(consent, None), warn=lambda line: None, announce=announce)
+    except _NotWithin:
+        return hooks_module.RoundOutcome(ran=True, agents=loop_module.CHECK_BUDGET, spend=spend())
+    kept = recorded(root, completed, source="cli", run_tests=run_tests, ledger_source="hook")
+    at = loop_module.now_at()
+    agents = loop_agents(root, consent, completed.report, kept.lines(), run_tests=run_tests, deadline=deadline)
+    return hooks_module.RoundOutcome(ran=True, at=at, report=completed.report, agents=agents, spend=spend())
+
+
+def loop_agents(root: Path, consent: Consent, report: Report, record_lines: Sequence[str], *, run_tests: bool, deadline: float) -> str:
+    """The agents in a round: only when the (specialists, judge) pair
+    `samt agents` would run stands CLEARED -- anything else could deliver
+    nothing, so it would spend for nothing -- only when their most fits what
+    is left of today's budget, and only when their time fits before the
+    round's deadline. The body `samt agents` runs (`run_agents`), stored in
+    the same store; every call in the ledger with source `hook`. Returns
+    one of `loop`'s words for why they did or did not run."""
+    import time
+
+    inputs = load(root)
+    selection = selected(root)
+    if selection.problem:
+        return loop_module.AGENTS_SKIPPED
+    model = resolution(None, root).model
+    if model == UNNAMED or not has_key():
+        return loop_module.AGENTS_SKIPPED
+    where = destination(root)
+    judging = judge_wire(root, consent, None, None, specialists=model)
+    judging, _ = default_judge(root, consent, where, judging, specialists=model)
+    if agents_module.pair_standing(where, judging.destination) != measure_module.CLEARED:
+        return loop_module.AGENTS_SKIPPED
+    # The budget covers the judge only where `samt agents` would skip its
+    # question for it: the specialists' own model, or the one code chose on
+    # the same row and key.
+    if not (judging.destination == where or (judging.chosen and not judging.own)):
+        return loop_module.AGENTS_SKIPPED
+    snapshot = take(root)
+    commit = history.head(root)
+    found_baseline, _ = baseline.read(root)
+    taken = None
+    if found_baseline is None:
+        taken = baseline.take(root, snapshot, commit=commit)
+        found_baseline = taken.baseline
+    changes = None if taken is not None else baseline.diff(root, snapshot, found_baseline)
+    log = agents_module.git_log(root, found_baseline.commit)
+    excluded = agents_module.scope_excluded(inputs, changes.paths if changes is not None else ())
+    roles = [role for role in agents_module.ROLES if not (role == "scope" and excluded)]
+    _, _, (_, most) = agents_cost_item(
+        root, consent, inputs, snapshot, changes, log, roles=roles, model=model, selection=selection,
+        judging=judging, where=where, run_tests=run_tests, checks_model=False,
+    )
+    if not ledger.within(consent, ledger.today(root), most, wire(root)):
+        return loop_module.AGENTS_BUDGET
+    if time.time() + deep_module.DEFAULT.seconds * (len(roles) + 1) > deadline:
+        return loop_module.AGENTS_TIME
+
+    def paid_for(role: str, wire_: JudgeWire | None) -> agents_module.Paid:
+        name = wire_.model if wire_ is not None else model
+        price = (
+            ledger.typed(consent, wire_.wire.provider, wire_.model, wire_.wire.base_url) if wire_ is not None else typed_price(consent, model, root)
+        )
+
+        def paid(usage: dict[str, int] | None, cost: float | None, retries: int) -> None:
+            ledger.append(
+                root,
+                ledger.call(root, "investigate", source="hook", retries=retries, model=name, tokens=usage, cost=cost, price=price, role=role),
+            )
+
+        return paid
+
+    def looked(result: deep_module.reads.Result) -> None:
+        ledger.append(
+            root, ledger.call(root, "read", source="hook", tool=result.tool, target=result.target, size=result.size, refused=result.refused)
+        )
+
+    agented = run_agents(
+        root,
+        inputs,
+        snapshot,
+        report=report,
+        record_lines=record_lines,
+        checks_why=None,
+        found_baseline=found_baseline,
+        changes=changes,
+        log=log,
+        roles=roles,
+        model=model,
+        judging=judging,
+        client=None,
+        judge_client=judging.client,
+        permit=lambda number: hold_reason(root),
+        permit_judge=lambda number: hold_reason(root, wire_=judging.wire) if judging.own else hold_reason(root),
+        paid_for=paid_for,
+        looked=looked,
+        tell=lambda line: None,
+        warn=lambda line: None,
+        timed_out=lambda exc, judge_model_: unanswered(root, consent, "investigate", exc, model=judge_model_, say=lambda *a, **k: None),
+    )
+    findings.write(root, agents_stored(root, agented, inputs, snapshot, where=where, judging=judging, commit=commit, log=log, checks_why=None))
+    return loop_module.AGENTS_RAN
 
 
 def _sync_would_change(root: Path) -> bool:
@@ -5884,7 +6063,16 @@ def hooks_lines(root: Path) -> tuple[str, ...]:
     """Bare `samt hooks` for the Settings pane's Hooks tab: what is installed
     here (`hooks.status`), without the commands to type -- the tab's rows
     start them (step 7 of the plan); writes nothing."""
-    return tuple(hooks_status(root, footer=False).splitlines())
+    return tuple(hooks_status(root, footer=False, automatic=_automatic(root)).splitlines())
+
+
+def _automatic(root: Path) -> bool:
+    """Is the project's setup answer Automatic? For the hooks' status words
+    alone; never raises."""
+    try:
+        return load_trust(root)[0].mode == "automatic"
+    except Exception:
+        return False
 
 
 def hooks_agents(root: Path) -> tuple[tuple[str, str, bool], ...]:
@@ -7784,6 +7972,22 @@ def walked_stamps(root: Path, snapshot: Snapshot) -> dict[str, str]:
         return {}
 
 
+def nothing_built(root: Path, snapshot: Snapshot) -> bool:
+    """Has nothing been built since the baseline? True when one was noted
+    (the guide's snapshot, or the agents' first run) and no file but the two
+    input files differs from it (`baseline.diff`); False with no baseline,
+    where samt cannot tell. For Home's *Next step* alone: display, never an
+    input to a finding, a delivery or a verdict. Never raises."""
+    try:
+        found, _ = baseline.read(root)
+        if found is None:
+            return False
+        inputs = {FINAL_RESULT.casefold(), PROJECT_STATE.casefold()}
+        return not [path for path in baseline.diff(root, snapshot, found).paths if path.casefold() not in inputs]
+    except Exception:
+        return False
+
+
 def changed_since_stamps(root: Path, snapshot: Snapshot, looked: Mapping[str, str], at: str) -> int:
     """How many files differ from `looked` (a stored run's stamps): new,
     gone, or written since `at` (the run's UTC instant) with another stamp.
@@ -7954,9 +8158,11 @@ def step_facts(
                 agents_since = changed_since_stamps(root, snapshot, latest.looked, latest.at)
         agents_cost = next_cost = ""
         earlier = behind or report is None or since_check > 0 or inputs is None
+        unbuilt = False
         if not earlier:
             consent = load_trust(root)[0]
-            if latest is None or agents_since is None or agents_since > 0:
+            unbuilt = latest is None and report_module.criteria_counts(report)[0] == 0 and nothing_built(root, snapshot)
+            if (latest is None or agents_since is None or agents_since > 0) and not unbuilt:
                 agents_cost = agents_figures(root, consent, inputs, snapshot)
             else:
                 named = next_candidates(root, inputs, report)
@@ -7969,6 +8175,7 @@ def step_facts(
             agents_at=agents_at,
             agents_cost=agents_cost,
             next_cost=next_cost,
+            unbuilt=unbuilt,
         )
     except Exception:
         return None
@@ -8444,21 +8651,7 @@ def agents_body(
 
     # The result, stored outside the repo, then said.
     dropped = agented.dropped
-    result = findings.Result(
-        project=trust_key(root),
-        at=findings.now_at(),
-        commit=commit,
-        specialists=where,
-        judge=judging.destination,
-        complete=not failed and judgement.failed is None and checks_why is None,
-        failed=failed,
-        judge_failed=judgement.failed,
-        unchecked=judgement.unchecked,
-        git_sent=log is not None and bool(log.entries),
-        dropped=len(dropped),
-        findings=tuple(findings.stored(each, inputs) for each in kept),
-        looked=walked_stamps(root, snapshot),
-    )
+    result = agents_stored(root, agented, inputs, snapshot, where=where, judging=judging, commit=commit, log=log, checks_why=checks_why)
     written = True
     try:
         findings.write(root, result)
@@ -8509,6 +8702,39 @@ def agents_body(
         # kept beneath the checks' one line, the result's last.
         talk.more(details).say(render_text(report, details=True), end="")
     raise typer.Exit(code=EXIT_OK)
+
+
+def agents_stored(
+    root: Path,
+    agented: "AgentsOutcome",
+    inputs: Inputs,
+    snapshot: Snapshot,
+    *,
+    where: Destination,
+    judging: JudgeWire,
+    commit: str | None,
+    log: agents_module.GitLog | None,
+    checks_why: str | None,
+) -> findings.Result:
+    """The result of one run of the agents as the store keeps it: what
+    `samt agents` and the stop hook's round both write."""
+    failed = agented.failed
+    judgement = agented.judgement
+    return findings.Result(
+        project=trust_key(root),
+        at=findings.now_at(),
+        commit=commit,
+        specialists=where,
+        judge=judging.destination,
+        complete=not failed and judgement.failed is None and checks_why is None,
+        failed=failed,
+        judge_failed=judgement.failed,
+        unchecked=judgement.unchecked,
+        git_sent=log is not None and bool(log.entries),
+        dropped=len(agented.dropped),
+        findings=tuple(findings.stored(each, inputs) for each in agented.kept),
+        looked=walked_stamps(root, snapshot),
+    )
 
 
 def agents_cost_item(

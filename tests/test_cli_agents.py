@@ -941,6 +941,20 @@ def test_a_result_stored_before_the_stamps_has_no_count(monkeypatch, planted: Pa
     assert facts is not None and facts.agents_since is None and facts.agents_at
 
 
+def test_nothing_built_is_a_baseline_with_no_change_but_the_two_input_files(planted: Path):
+    snapshot = samt.cli.take(planted)
+    # No baseline: samt cannot tell, so the agents' row stays as it was.
+    assert samt.cli.nothing_built(planted, snapshot) is False
+    baseline.take(planted, snapshot, commit=None)
+    assert samt.cli.nothing_built(planted, samt.cli.take(planted)) is True
+    # The two input files are not the build.
+    state = planted / "PROJECT_STATE.md"
+    state.write_text(state.read_text(encoding="utf-8") + "\n- more\n", encoding="utf-8")
+    assert samt.cli.nothing_built(planted, samt.cli.take(planted)) is True
+    write(planted, "src/app/new.py", "x = 1\n")
+    assert samt.cli.nothing_built(planted, samt.cli.take(planted)) is False
+
+
 def test_the_files_changed_since_a_check_are_new_gone_or_written_after_it(tmp_path: Path):
     from datetime import datetime, timedelta
 

@@ -8959,6 +8959,42 @@ async def test_home_s_next_step_row_runs_what_its_pane_runs_and_moves_on(planted
 
 
 @pytest.mark.anyio
+async def test_with_nothing_built_home_s_step_is_the_coding_agent_and_enter_copies_its_message(monkeypatch, planted: Path):
+    # Found in the walkthrough of step 3 (2026-11-17): a new project with
+    # nothing built offered the agents, which would read an empty project.
+    from samt.notes import FIRST_MESSAGE
+
+    copied: list[str] = []
+    app, _, _ = make_app(planted, consent=Consent(mode="balanced", set_at="2026-11-16T10:00:00Z"))
+    monkeypatch.setattr(type(app), "copy_to_clipboard", lambda self, text: copied.append(text))
+    async with app.run_test(size=(80, 24)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await pilot.press("C")
+        await settle(app, pilot, lambda: app.session.runs == 1)
+        await app.workers.wait_for_complete()
+        monkeypatch.setattr(samt.views, "criteria_counts", lambda report: (0, 3, 0, 3))
+        app.session.steps = samt.views.StepFacts(checked_at="14:02", unbuilt=True)
+        app.session.candidates = ()  # nothing samt next could write: the coding agent is the step
+        await pilot.press("H")
+        await pilot.pause()
+        app._render()
+        await pilot.pause()
+        todo = app.query_one("#todo", ListView)
+        first = next(item for item in todo.children if isinstance(item, samt.watch.TodoItem))
+        assert first.todo.words == samt.views.START_STEP and first.todo.runs == samt.views.COPY_RUNS
+        todo.index = list(todo.children).index(first)
+        todo.focus()
+        await pilot.pause()
+        text = app.screen_text()
+        assert samt.views.START_STEP in text and FIRST_MESSAGE in text
+        assert first.todo.press() == "Press Enter or ctrl+c to copy the first message."
+        await pilot.press("enter")
+        await pilot.pause()
+        assert copied == [FIRST_MESSAGE]
+        assert app.session.said == samt.watch.copied_words(FIRST_MESSAGE)
+
+
+@pytest.mark.anyio
 async def test_the_next_step_facts_read_after_a_check_redraw_home_and_leave_the_phases_rows_alone(planted: Path):
     # Regression (step 3 of the plan): the worker that reads
     # Home's *Next step* facts after a check ended in a full render, at no

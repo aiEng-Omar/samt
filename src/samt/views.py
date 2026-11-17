@@ -111,6 +111,7 @@ from samt.report import (
     NOT_RUN,
     PLACEHOLDER_TAG,
     SYMBOL_NOT_CLAIMED,
+    criteria_counts,
     phase_label,
     phase_lines,
     phase_title,
@@ -1351,6 +1352,13 @@ class StepFacts:
     next_cost: str = ""
     """`samt next`'s row's second line: `at most $0.01 · asks first`."""
 
+    unbuilt: bool = False
+    """Nothing is built yet: a baseline was noted (the guide's snapshot, or
+    the agents' first run) and no file but the two input files changed since
+    it. With no criterion met and the agents never run, the step is to start
+    the coding agent, not the agents, which would read an empty project
+    (found in the walkthrough of step 3, 2026-11-17)."""
+
 
 @dataclass(frozen=True)
 class Facts:
@@ -1430,6 +1438,10 @@ CHECK_RUNS = "check"
 """`Todo.runs` of a row the check's key starts: Enter starts it too, as
 `shift+c` does (the plan, item 3)."""
 
+COPY_RUNS = "copy-first"
+"""`Todo.runs` of the *Next step* row that says to start the coding agent:
+Enter copies the first message, as `ctrl+c` does (`notes.FIRST_MESSAGE`)."""
+
 
 @dataclass(frozen=True)
 class Todo:
@@ -1460,6 +1472,8 @@ class Todo:
         shift+c or Enter to check.` Empty where Enter does nothing."""
         if self.runs == CHECK_RUNS:
             return "Press shift+c or Enter to check."
+        if self.runs == COPY_RUNS:
+            return "Press Enter or ctrl+c to copy the first message."
         return f"Press Enter to {self.does}." if self.does else ""
 
 
@@ -2049,6 +2063,9 @@ AGENTS_FIRST_STEP = "Run the agents: they have not looked yet"
 AGENTS_AGAIN_STEP = "Run the agents: {files} changed since they last looked"
 AGENTS_OLDER_STEP = "Run the agents: they last looked at {clock}"
 WRITE_STEP = "Write the next instruction for your coding agent: {words}"
+WRITE_FIRST_STEP = "Write your coding agent's first instruction: {words}"
+START_STEP = "Start your coding agent: nothing is built yet"
+START_LATER = "The agents look once something has changed."
 NOTHING_STEP = "Nothing to do now: checked {checked}, the agents looked at {agents}, nothing for samt next to write."
 """Home's first row once the folder is set up with a goal (screen H1 of
 the plan): the one step that makes sense now, its price,
@@ -2075,6 +2092,14 @@ def next_step(facts: Facts) -> Todo | str | None:
     if steps.since_check:
         words = CHECK_AGAIN_STEP.format(files=_count(steps.since_check, "file"), clock=steps.checked_at, price=facts.price)
         return Todo(number="", words=words, does="check", runs=CHECK_RUNS)
+    if facts.agents is None and steps.unbuilt and criteria_counts(facts.report)[0] == 0:
+        # Nothing built: the agents would read an empty project and spend
+        # for nothing. The coding agent first; the agents once something changed.
+        if facts.named:
+            more = (f"  {steps.next_cost}",) if steps.next_cost else ()
+            words = WRITE_FIRST_STEP.format(words=facts.named[0].words)
+            return Todo(number="", words=words, more=more, does="write it", runs=NEXT_RUNS)
+        return start_step(facts)
     agents = None
     if facts.agents is None:
         agents = AGENTS_FIRST_STEP
@@ -2089,6 +2114,19 @@ def next_step(facts: Facts) -> Todo | str | None:
         more = (f"  {steps.next_cost}",) if steps.next_cost else ()
         return Todo(number="", words=WRITE_STEP.format(words=facts.named[0].words), more=more, does="write it", runs=NEXT_RUNS)
     return NOTHING_STEP.format(checked=steps.checked_at or "--:--", agents=steps.agents_at or facts.agents.moment)
+
+
+def start_step(facts: Facts) -> Todo:
+    """The *Next step* row while nothing is built: start the coding agent
+    and send it the first message, which Enter (or `ctrl+c`) copies -- the
+    same words as Home's *Next* after the guide (screen G5)."""
+    from samt.notes import FIRST_MESSAGE
+
+    if facts.agent:
+        start = f"Start {facts.agent_title} here: {facts.agent}" if facts.agent_title else f"{START_AGENT}: {facts.agent}"
+    else:
+        start = START_AGENT
+    return Todo(number="", words=START_STEP, more=(start, SEND_FIRST, f"  {FIRST_MESSAGE}", START_LATER), does="copy the first message", runs=COPY_RUNS)
 
 
 def _count(number: int, noun: str) -> str:

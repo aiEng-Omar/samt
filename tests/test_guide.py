@@ -442,6 +442,11 @@ def test_the_ready_lines_say_each_case_in_the_plans_words():
     assert lines(pre_commit=True, agents=("Claude Code",))["hooks"] == "check on each commit and when Claude Code stops"
     assert lines(pre_commit=True)["hooks"] == "check on each commit"
     assert lines(agents=("Claude Code",))["hooks"] == "check when Claude Code stops"
+    # With a budget the stop hook is the closed loop (item 4 of the plan).
+    looped = "check on each commit; when Claude Code stops, check, run the agents, send back what they find"
+    assert lines(pre_commit=True, agents=("Claude Code",), budget=0.40)["hooks"] == looped
+    assert lines(agents=("Claude Code",), budget=0.40)["hooks"] == "when Claude Code stops, check, run the agents, send back what they find"
+    assert lines(pre_commit=True, budget=0.40)["hooks"] == "check on each commit"
     assert lines(note="CLAUDE.md", note_agent="Claude Code")["CLAUDE.md"] == "add a note for Claude Code"
     assert lines(note_asked=True)["note"] == "asks which coding agent, as it runs"
     assert lines()["tests"] == "RUNS YOUR TESTS once your goal names a test command"

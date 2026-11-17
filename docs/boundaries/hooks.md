@@ -24,7 +24,11 @@ directory (see "The consent boundary" and "The sealed boundary"), since
 2026-10-18, one number in the agents' store: how many times a finding was
 delivered (the eleventh rule below), and, since 2026-10-19, the state of an
 instruction in `samt next`'s store: `delivered` or `cancelled` with the
-reason (the twelfth rule). Twelve rules:
+reason (the twelfth rule), and, since 2026-11-17, the closed loop's count of
+rounds per coding-agent session with its lock (`loop.py`, the second rule).
+In Automatic mode a round also writes what `samt check` and `samt agents`
+write: the history entry, the ledger lines, the agents' store, and the
+baseline on their first run. Thirteen rules:
 
 - **The pre-commit writes samt's part and nothing else; every other hook
   warns or blocks.** (Until 2026-11-16 "warn or block, never write": a
@@ -69,8 +73,35 @@ reason (the twelfth rule). Twelve rules:
   ledger allows it and nothing is paused (see "The consent boundary"). The
   script itself never names `samt check`; the mode decides, so a cloned repo's
   hook cannot spend. (`--install --verify`, which used to add a `samt .`
-  stanza, was retired with the report block.) The stop hook never calls a
-  model: it fires every agent turn. The full run's test commands get the
+  stanza, was retired with the report block.) **The stop hook calls a model
+  only in Automatic mode, after a turn that changed files, within the
+  budget, at most three rounds a task** (until 2026-11-17 "never: it fires
+  every agent turn"; item 4 of the plan, the closed loop).
+  `hooks.stop_hook_check` takes a `hooks.Loop` from `cli.py` (`cli.stop_loop`),
+  as the pre-commit takes a `run`: `cli.py` decides from the trust file
+  outside the repo, never from anything in the project. The round: is there
+  one at all -- Automatic, not paused, the destination as confirmed, today's
+  limit not reached (`ledger.permit` off a terminal, `cli.loop_gate`), and a
+  file new or written since the newest check on record
+  (`cli.changed_since_newest_check`; a turn that changed nothing costs
+  nothing, and the answer is the one it would have been); then the check
+  (`cli.full_run` with the run-tests answer and the timeout setup recorded,
+  recorded as the pre-commit's run is: history source `cli`, ledger source
+  `hook`), its one call, where the goal needs one, only when its most fits
+  what is left of today's budget (`ledger.within`); then the agents, only
+  when the pair `samt agents` would run stands `CLEARED` (anything else
+  could deliver nothing), the judge the specialists' model or the one code
+  chose on the same row and key, their most fits what is left, and their
+  time (`deep.Budget.seconds` per role) fits before the round's own
+  deadline, `loop.LOOP_DEADLINE` from the stop's start, under the timeout
+  written into the entry (`loop.LOOP_TIMEOUT`; the dialect table). The
+  price before is the budget the user typed at a terminal (the agent
+  layer's rule 5, its one exception); what the round spent is said after,
+  on the user's line beside the answer (`loop.user_line`), and in the
+  ledger. Outside Automatic the stop hook is what it was, byte for byte, and
+  every failure in a round -- the store, a seal, a check that raises, a
+  provider error -- is silence for the round, the answer the one it would
+  have been without it. The full run's test commands get the
   limit `samt setup` recorded for the project (`setup.timeout_for`; the
   default where none is), said on stderr before the run as `samt:
   pre-commit: timeout 600s per test command, set at samt setup` -- a hook
@@ -109,7 +140,19 @@ reason (the twelfth rule). Twelve rules:
 - **The stop hook nags no one who has not opted in.** It answers from
   `sync.stale()`, which is False for a project with no derived block, and it
   honors `stop_hook_active` — spelled so by all four agents — so it blocks at
-  most once per turn. The same opt-in holds for the findings below: a
+  most once per turn in every mode but Automatic, and in Automatic at most
+  `loop.LOOP_ROUNDS` (3) times per task, counted by code outside the repo
+  (`<config>/samt/loop/`, one sealed file per project and session, keyed by
+  the payload's `session_id`, Copilot's `sessionId`): `stop_hook_active`
+  false is round 1 of a new task, true the next round; a round with
+  something to hand back blocks, the count written before anything that is
+  delivered once (a count that cannot be written sends nothing from the
+  round); a round with nothing lets the agent stop and clears the count;
+  after the third the agent may stop and the user's line says what is still
+  open (`loop.after_line`). Two runs of one stop (Copilot reading Claude
+  Code's file) share a lock in the store: the second waits, finds the round
+  written for its payload, and says nothing. `LOOP_ROUNDS` is per task and
+  `findings.ROUNDS` per finding; a test pins both. The same opt-in holds for the findings below: a
   project nobody ran `samt agents` on has no store, and the hook is silent.
 - **The stop hook's second input is the agents' store, and it delivers
   once, as "check this".** Step 4b of the plan, built
@@ -199,6 +242,20 @@ reason (the twelfth rule). Twelve rules:
   touches the other two or the exit code. Copilot CLI reading Claude Code's
   file runs the hook twice per stop; the second run finds the state written
   and says nothing.
+- **The stop hook's fourth input, in a round of the closed loop, is the
+  report the round's check made**: its contradictions and broken guards,
+  nothing about criteria not met (the agent's task is not the whole goal;
+  question 2 of the plan). The round's answer is the block
+  answer the other parts use, in this order: the round's first paragraph
+  (`loop.HEADER`: `samt checked after your turn (round 1 of 3; samt check,
+  <when>).`), the sync reason, the report's parts (`loop.report_parts`: `The
+  report has a Done line the disk disproves, 2.1:`, the Done line behind a
+  gutter, the verifier's detail beneath as `the disk: ...`; a broken guard
+  the same under `The report has a guard that broke, 1.2:`), the approved
+  instruction, the agents' findings -- each attributed, every piece of
+  project text through `findings.sanitized`, times in UTC (a model reads
+  them). Findings still go once each, and instructions only those the user
+  approved, once.
 - **A hook finds samt at run time, in one order, out loud**
   (`hooks.RESOLVE_ORDER`). It bakes at most one launcher path — `samt` on
   PATH at install, else the one beside the installing interpreter — and
@@ -220,7 +277,11 @@ reason (the twelfth rule). Twelve rules:
 - **One answer shape for every agent.** `samt hooks --stop-hook` blocks with
   exit 0 and `{"decision":"block","reason":"..."}` on stdout, which Claude
   Code, Codex CLI and Copilot CLI document under those names and Gemini CLI
-  takes as the alias of its `deny`; nothing else ever goes to stdout (Codex
+  takes as the alias of its `deny`, and, since 2026-11-17, a
+  `systemMessage` beside it or alone -- the user's line beside a round of the
+  closed loop -- where the dialect documents one (Claude Code, Codex, Gemini
+  CLI); on Copilot that line goes to stderr, its payload told apart by
+  `sessionId`. Nothing else ever goes to stdout (Codex
   and Gemini both refuse plain text there) and the exit code is always 0 — a
   non-zero exit is a hook failure to some agents and a block to others, and
   the one thing the check must never do is block by accident. The root is
@@ -321,6 +382,10 @@ machine that has it — never CI's, which has none of them.
 | loop guard | `stop_hook_active`; eight continuations cap | `stop_hook_active` | `stop_hook_active` | `stop_hook_active`; eight continuations cap |
 | before a new project hook runs | nothing stated | review and trust through `/hooks`; project hooks load only when the `.codex/` layer is trusted | fingerprinted; a changed name or command is a new, untrusted hook | not stated |
 | the shell | `sh -c`; Git Bash on Windows | not stated; `commandWindows` is the Windows override | not stated; on Windows the sh line needs Git Bash | the `bash` field and the `powershell` field |
+| the session id (read 2026-11-17) | `session_id` | `session_id` ("Current Codex session id") | `session_id` | `sessionId` |
+| the timeout key (read 2026-11-17) | `timeout`, seconds, default 600 | `timeout`, seconds, default 600 | `timeout`, milliseconds, default 60000 | `timeoutSec` (Samt wrote 30 until 2026-11-17) |
+| what Samt writes there | `"timeout": 900` | `"timeout": 900` | `"timeout": 900000` | `"timeoutSec": 900` |
+| the user's line on an answer that does not block | `systemMessage` ("Warning message shown to the user") | `systemMessage` ("Surfaced as a warning in the UI or event stream") | `systemMessage` ("Displayed immediately to the user in the terminal") | stderr |
 
 Two caveats. Gemini CLI's pages carry a banner that it "was replaced by
 Antigravity CLI on June 18th, 2026" for some tiers; the dialect is built
@@ -334,6 +399,16 @@ once: the second run finds them counted).
 `hooks.py` imports no LLM and not the proposer; for the findings it imports
 `findings` (the store) and `measure` (the pair's standing), for the
 instructions `instructions` (the store and the change check), `snapshot` and
-`reads` (the walk and the digests the stamps are made of), none of which
-reaches a provider, and never `agents`, `deep` or `proposer` (a test pins
-it, `instructions` included).
+`reads` (the walk and the digests the stamps are made of), for the closed
+loop `loop` (the count and the words), none of which reaches a provider,
+and never `agents`, `deep` or `proposer` (a test pins it, `instructions`
+included): the round's paid work is `cli.py`'s, handed in as a callable,
+and so is the newest report on record that the line after the last round
+names what is still open from (`cli.loop_newest`): `cli.py` stays the one
+module that opens the history.
+
+Writing the timeout key changes every installed entry, so the next `samt
+hooks --install` says `samt's stop hook brought up to date`. Gemini CLI
+fingerprints a hook's name and command (the table above), neither of which
+changes, so it should not ask again; Codex's page does not say whether a
+changed hook is reviewed again.
