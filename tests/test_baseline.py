@@ -538,8 +538,10 @@ def test_only_the_cli_imports_the_baseline_module():
     # The store of `samt agents`' results (step 3) seals its files as the
     # baseline does and keeps them under the same project slug; it is as pure.
     # So does `samt next`'s store (step 5, 2026-10-19), which also reads the
-    # attributed paths and the stamps' rule for an instruction's bounds.
-    assert importers == {"cli.py", "findings.py", "instructions.py"}
+    # attributed paths and the stamps' rule for an instruction's bounds. And
+    # the closed loop's count (item 4 of the plan,
+    # 2026-11-17), sealed and kept under the slug the same way.
+    assert importers == {"cli.py", "findings.py", "instructions.py", "loop.py"}
 
 
 def test_nothing_in_the_pipeline_is_handed_the_record():
