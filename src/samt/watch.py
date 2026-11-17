@@ -25,7 +25,8 @@ Three tiers, each with its price stated:
   commit, not a timer. The header counts the checks and the model calls they
   made, so the cost is visible. `shift+r`, the check's key before it was
   named for `samt check`, starts nothing and says where it went.
-- **chat** — at least one model call, at most `chat.MAX_CALLS`, and only on
+- **chat** — at least one model call, at most `chat.MAX_CALLS` + 1 (the pick's
+  call first, item 5 of the plan), and only on
   Enter in the field `/` focuses. A model narrates the verdicts already on
   screen over `chat.py`'s five tools (the MCP server's, served from the
   session's own data); it issues none, and it cannot start a run. The price
@@ -215,8 +216,10 @@ from watchdog.events import (
 )
 from watchdog.observers import Observer
 
-from samt.chat import MAX_CALLS, WITHHELD, ChatView, Turn, exchanges
+from samt.chat import MAX_CALLS, WITHHELD, ChatView, Pick, Turn, exchanges
 from samt.chat import ask as chat_ask
+from samt.chat import measured as pick_measured
+from samt.chat import pick as chat_pick
 from samt import ledger
 from samt.cli import (
     NEXT_COPY_BEGIN,
@@ -256,6 +259,9 @@ from samt.cli import (
     spend_sealed,
     staleness,
     step_facts,
+    check_most,
+    destination,
+    within_budget,
     agents_lines,
     agents_summary,
     health_lines,
@@ -338,6 +344,7 @@ from samt.views import (
     Runs,
     Title,
     Todo,
+    next_step,
     AGENTS_ASK,
     agent_lines,
     agents_pane,
@@ -1722,7 +1729,9 @@ class Session:
         self.chat_pending = None
         self.chat_calls += turn.calls
         self.chat_call_now = 0
-        if turn.error is None:
+        if turn.picked is not None:
+            self.transcript += (("picked", picked_words(self, turn)),)
+        elif turn.error is None:
             self.transcript += (("samt", turn.answer or ""),)
         else:
             self.transcript += (("error", turn.error),)
@@ -2985,7 +2994,7 @@ def _running(session: Session) -> str | None:
     if session.busy is Tier.LOOK:
         return "Reading the files" if session.run is None else "Looking again · reading the files"
     if session.busy is Tier.CHAT:
-        return f"Answering · model call {session.chat_call_now or 1} of up to {MAX_CALLS}"
+        return f"Answering · model call {session.chat_call_now or 1} of up to {MAX_CALLS + 1}"
     if session.busy is Tier.COMMAND:
         return working_words(session)
     return None
@@ -2998,7 +3007,7 @@ def ask_price(session: Session) -> str:
     the frame's title said the model and the calls, never the base URL or
     today's spend). On a tab no chat turn is handed, that too."""
     today = "unknown" if session.today is None else money(session.today.spent)
-    words = f"Asks {session.asks}: 1 to {MAX_CALLS} calls; today {today}"
+    words = f"Asks {session.asks}: 1 to {MAX_CALLS + 1} calls; today {today}"
     if session.chat_pending is not None and session.busy is not Tier.CHAT:
         words += " · question queued"
     return f"{words} · {WITHHELD_WORDS}" if session.screen in WITHHELD else words
@@ -3077,6 +3086,65 @@ def set_up_words(session: Session) -> str:
     return f"Set up: {session.consent.mode}, {tests}, {hooks}"
 
 
+FREE_PICKS = ("look_again", "sync")
+"""Picked actions that cost nothing and start at once; a check is free only
+where the goal is anchored end to end (`Session.model_needed`)."""
+
+PICK_WORDS: dict[str, str] = {
+    "check": "Check where the project stands",
+    "look_again": "Look again",
+    "agents": "Run the agents",
+    "next": "Write the next instruction for your coding agent",
+    "sync": "Bring PROJECT_STATE.md up to date",
+    "next_step": "Do the next step",
+}
+"""The transcript's words for each action the chat may pick (screen C1)."""
+
+PICKED = "→ {words} (picked from what you typed; {call})"
+UNMEASURED = " (asks: picks by this model are not measured yet)"
+PRESS_CHECK = " (asks: press shift+c to check, {price})"
+PICK_BUSY = "the picked action did not start: samt is busy; start it from its row when it is done"
+
+
+def picked_words(session: Session, turn: Turn) -> str:
+    """`→ Run the agents (picked from what you typed; 1 call, under a cent)`,
+    and, for a paid action that will ask, why it asks (screen C1)."""
+    action = turn.picked or ""
+    words = PICK_WORDS.get(action, action)
+    if action == "next_step":
+        step = next_step(home_facts(session))
+        if isinstance(step, Todo):
+            words = f"{words}: {step.words}"
+    call = "1 call" if turn.calls == 1 else f"{turn.calls} calls"
+    if turn.cost is not None:
+        call += f", {money(turn.cost)}"
+    line = PICKED.format(words=words, call=call)
+    if action in ("agents", "next") and not turn.measured:
+        line += UNMEASURED
+    elif action in ("check", "next_step") and not turn.go and _picks_check(session, action):
+        line += PRESS_CHECK.format(price=run_price(session))
+    return line
+
+
+def _picks_check(session: Session, action: str) -> bool:
+    if action == "check":
+        return True
+    step = next_step(home_facts(session))
+    return isinstance(step, Todo) and step.runs == CHECK_RUNS
+
+
+def merged(picked: Pick, turn: Turn) -> Turn:
+    """Today's turn with the pick's call counted before it: calls, tokens,
+    cost and retries summed (a cost is a sum only when both are known)."""
+    tokens = None
+    if picked.tokens is not None and turn.tokens is not None:
+        tokens = {key: picked.tokens.get(key, 0) + turn.tokens.get(key, 0) for key in {*picked.tokens, *turn.tokens}}
+    elif picked.calls == 0:
+        tokens = turn.tokens
+    cost = picked.cost + turn.cost if picked.cost is not None and turn.cost is not None else (turn.cost if picked.calls == 0 else None)
+    return replace(turn, calls=turn.calls + picked.calls, tokens=tokens, cost=cost, retries=turn.retries + picked.retries)
+
+
 def transcript_text(session: Session) -> Text:
     """The chat as styled lines. Assembled from `Text(str)` parts only, so
     nothing a person or a model typed is ever parsed as markup."""
@@ -3089,6 +3157,8 @@ def transcript_text(session: Session) -> Text:
             line = Text("error: " + text, style=f"bold {PRIMARY}")
         elif kind == "info":
             line = Text(text, style=SECONDARY)
+        elif kind == "picked":
+            line = Text(text, style=f"bold {BRIGHT}")
         else:
             line = Text(text)
         lines.append(line)
@@ -3892,8 +3962,10 @@ class Bridge:
     the window is gone there is nobody to answer: a question then is end of
     input too."""
 
-    def __init__(self, app: "WatchApp") -> None:
+    def __init__(self, app: "WatchApp", *, budget: bool = True) -> None:
         self._app = app
+        self.budget = budget
+        """False: a paid step asks even within the budget (`Talk.budget`)."""
         self._answers: queue.SimpleQueue[str | None] = queue.SimpleQueue()
 
     def talk(self) -> Talk:
@@ -3902,6 +3974,7 @@ class Bridge:
         unread: a field hands over one line at a time, and what the console
         holds is keys for the window."""
         return Talk(
+            budget=self.budget,
             ask=self.ask,
             say=self.say,
             ask_secret=self.ask_secret,
@@ -4741,6 +4814,7 @@ class WatchApp(App[None]):
         full_run: Callable[..., Run] = full_run,
         recheck: Callable[..., Run] = recheck,
         ask: Callable[..., Turn] = chat_ask,
+        pick: Callable[..., Pick] = chat_pick,
         record: Callable[..., tuple[str, ...]] = record,
         watcher_factory: Callable[[Path, Callable[[], None]], Watcher] = Watcher,
         consent: Consent = DEFAULT,
@@ -4782,6 +4856,7 @@ class WatchApp(App[None]):
         self._full_run = full_run
         self._recheck = recheck
         self._ask = ask
+        self._pick = pick
         self._record = record
         self._candidates = candidates
         self._read = partial(read, health=health)
@@ -5134,6 +5209,88 @@ class WatchApp(App[None]):
             self.call_from_thread(self._changed)
         except RuntimeError:
             pass
+
+    def _turn(self, question: str, history: tuple[tuple[str, str], ...], view: ChatView, *, progress: Callable[[int], None]) -> Turn:
+        """One line typed in the ask field (item 5 of the plan),
+        on the worker: first the pick (`chat.pick`), one call that sees the
+        typed words alone; `answer` goes on to today's turn, byte for byte,
+        its calls counted after the pick's; any other action ends the turn,
+        and the window starts it once the turn is done (`_start_picked`).
+        A pick that could not tell is the turn's error, and nothing starts."""
+        progress(1)
+        picked = self._pick(question, model=self.model)
+        if picked.action == "answer":
+            turn = self._ask(question, history, view, progress=lambda n: progress(n + picked.calls))
+            return merged(picked, turn)
+        if picked.action is None:
+            return Turn(
+                question=question, answer=None, error=picked.error or "could not tell", calls=picked.calls,
+                tools_used=(), tokens=picked.tokens, cost=picked.cost, retries=picked.retries,
+            )
+        known = pick_measured(destination(self.session.root))
+        go = picked.action in FREE_PICKS or self._check_fits(picked.action, known)
+        return Turn(
+            question=question, answer=None, error=None, calls=picked.calls, tools_used=(), tokens=picked.tokens,
+            cost=picked.cost, retries=picked.retries, picked=picked.action, measured=known, go=go,
+        )
+
+    def _check_fits(self, action: str, known: bool) -> bool:
+        """Does a check, picked by the chat, start without a keypress? At
+        once when free (the goal anchored end to end); when it calls a
+        model, only for a destination whose picks are measured (`known`)
+        and within the budget, its most counted as `samt check` counts it
+        (`cli.check_most`). Off the loop, on the worker. Only for the check
+        and the next step's row."""
+        if action not in ("check", "next_step"):
+            return False
+        if self.session.model_needed is False:
+            return True
+        if not known:
+            return False
+        try:
+            return within_budget(self.session.root, check_most(self.session.root))
+        except Exception:
+            return False
+
+    def _start_picked(self, turn: Turn) -> None:
+        """The action the chat picked, started as Enter on its row starts it:
+        its pane, its four items, its question -- or within the budget its
+        starting line, for a destination whose picks are measured; for any
+        other a paid action asks even within the budget (`Talk.budget`)."""
+        action = turn.picked
+        if action == "next_step":
+            step = next_step(home_facts(self.session))
+            runs = step.runs if isinstance(step, Todo) else None
+            action = {"sync": "sync", CHECK_RUNS: "check", AGENTS_RUNS: "agents", NEXT_RUNS: "next", COPY_RUNS: "copy"}.get(runs or "", None)
+            if action is None:
+                return
+        if action == "check":
+            if turn.go:
+                self.action_check()
+            return
+        if action == "look_again":
+            self.action_look()
+        elif action == "sync":
+            self.session.on_open("home")
+            self._opened_pane()
+            self._converse("sync")
+        elif action == "agents":
+            self.session.on_open("agents")
+            self._opened_pane()
+            self._command(
+                *agents_run(self._typed_run_tests, self._typed_timeout, self._checked_from_thread, self._stored_from_thread),
+                budget=turn.measured,
+            )
+        elif action == "next":
+            self.session.on_open("next")
+            self._opened_pane()
+            self._command(*next_run(self._typed_run_tests, self._typed_timeout, self._checked_from_thread), budget=turn.measured)
+        elif action == "copy":
+            self.session.on_open("home")
+            self._opened_pane()
+            self.copy_to_clipboard(FIRST_MESSAGE)
+            self.session.said = copied_words(FIRST_MESSAGE)
+            self._render()
 
     def _chat_progress_from_thread(self, n: int) -> None:
         """The turn's thread → the app's loop: model call `n` is being made,
@@ -5695,14 +5852,16 @@ class WatchApp(App[None]):
         worker with this screen's `Talk`, one conversation at a time."""
         self._command(*COMMANDS[name])
 
-    def _command(self, command: str, body: Callable[[Path, Talk], None]) -> bool:
+    def _command(self, command: str, body: Callable[[Path, Talk], None], *, budget: bool = True) -> bool:
         """`command`'s body as this screen's conversation; False, and a note,
-        while anything is in flight."""
+        while anything is in flight. `budget` False: a paid step asks even
+        within the budget (`Talk.budget`) -- a paid action the chat picked
+        by a model whose picks are not measured."""
         tier = self.session.on_talk(self.session.screen, command)
         if tier is None:
             self._render()
             return False
-        bridge = Bridge(self)
+        bridge = Bridge(self, budget=budget)
         self._bridge = bridge
         breaks = self.session.talks[self.session.talking].breaks
         self._talk_work = partial(_noted, breaks, partial(converse, partial(body, self.session.root), bridge.talk()))
@@ -6119,7 +6278,7 @@ class WatchApp(App[None]):
             work, self._talk_work = self._talk_work, None
         elif tier is Tier.CHAT:
             work = partial(
-                self._ask,
+                self._turn,
                 self.session.chat_pending or "",
                 exchanges(self.session.transcript),
                 self.session.chat_view(self._timeout, self.screen_text()),
@@ -6223,6 +6382,7 @@ class WatchApp(App[None]):
             return
         tier = Tier(event.worker.name)
         said: str | None = None
+        picked: Turn | None = None
         if event.state is WorkerState.SUCCESS:
             if tier is Tier.LOOK:
                 self.session.on_look_done(event.worker.result)
@@ -6237,6 +6397,8 @@ class WatchApp(App[None]):
                 self.session.on_chat_done(event.worker.result)
                 self._spend_chat(event.worker.result)
                 self.session.today = ledger.today(self.session.root)
+                if event.worker.result.picked is not None:
+                    picked = event.worker.result
             elif tier is Tier.COMMAND:
                 said = self._talk_done(event.worker.result)
             else:
@@ -6258,6 +6420,14 @@ class WatchApp(App[None]):
         following = self.session.after(tier)
         self._render()
         self._start(following)
+        if picked is not None:
+            # The action the chat picked, once its turn is over and the
+            # window idle; never over a run already started.
+            if following is None:
+                self._start_picked(picked)
+            else:
+                self.session.transcript += (("info", PICK_BUSY),)
+                self._render()
         if said is not None:
             # After the look that follows has started: a start clears the
             # status line's word, and this one answers the conversation.

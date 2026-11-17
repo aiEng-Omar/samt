@@ -877,6 +877,30 @@ def cost_words(
     )
 
 
+def check_most(root: Path) -> float | None:
+    """The most one check's call can cost, counted as `samt check`'s screen
+    counts it (`check_screen`): the request it would send, at most its
+    output cap back, at the price the provider lists or the one typed. None
+    when no figure can be had. For a check the chat picked (item 5 of
+    the plan); a walk and a list read, no model call."""
+    consent, _ = load_trust(root)
+    inputs = load(root)
+    snapshot = take(root)
+    model = resolution(None, root).model
+    if model == UNNAMED:
+        return None
+    request = build_request(render(snapshot), inputs, model, run_tests=False)
+    usage = ledger.Usage(1, request_tokens(request), int(request["max_tokens"]))
+    return ledger.dollars_for(usage, call_price(root, consent, model))
+
+
+def within_budget(root: Path, most: float | None) -> bool:
+    """Does a step whose most is `most` fit what is left of today's budget
+    (`ledger.within`), the trust file read afresh?"""
+    consent, _ = load_trust(root)
+    return ledger.within(consent, ledger.today(root), most, wire(root))
+
+
 def budgeted(root: Path, consent: Consent, most: float | None, say: Callable[..., None], *, others: bool = True) -> bool:
     """The daily budget before a paid step a person started (item 3 of
     the plan): within it, the line `Within today's budget
@@ -1105,7 +1129,7 @@ def investigator(
             # 3 of the plan); at a terminal the typed flag
             # is the consent and nothing was ever asked.
             most = deep_most(root, consent, model, snapshot, inputs, opened, observing=observing, run_tests=run_tests)
-            if budgeted(root, consent, most, talk.say if talk is not None else say):
+            if budgeted(root, consent, most, talk.say if talk is not None else say, others=talk.budget if talk is not None else True):
                 break
             if talk is not None and talk.pick is not None:
                 # The window draws it as a choice (the plan,
@@ -2574,6 +2598,10 @@ class Talk:
     beside what `--details` would have printed in its place, which the pane
     keeps folded beneath the lines it belongs under for the run that just
     ended. None at a terminal: the flag decides there, and nothing is kept."""
+    budget: bool = True
+    """False: a paid step asks even within the daily budget (`budgeted`) --
+    the window's, for an action the chat picked by a model whose picks are
+    not measured yet (item 5 of the plan)."""
     pick: Callable[[str, tuple[str, ...], int, tuple[str, ...]], str] | None = None
     """The window's (the guide, the plan): a choice
     among `rows` drawn as rows with a mark, ↑↓ moving it, Enter answering the
@@ -8518,7 +8546,7 @@ def agents_body(
     # the specialists' model, or the one code chose on the same row and key
     # because its pair cleared; a judge typed elsewhere keeps the question.
     covered = judging.destination == where or (judging.chosen and not judging.own)
-    if budgeted(root, consent, most, talk.say, others=covered):
+    if budgeted(root, consent, most, talk.say, others=covered and talk.budget):
         answer = "y"
     else:
         try:
@@ -9683,7 +9711,7 @@ def next_body(
     # Within today's budget the first question is skipped (item 3 of
     # the plan); each instruction's approve, edit or delete
     # is still asked -- an instruction is the user's order.
-    skipped = budgeted(root, consent, first_most, talk.say)
+    skipped = budgeted(root, consent, first_most, talk.say, others=talk.budget)
     if skipped:
         answer = "y"
     else:

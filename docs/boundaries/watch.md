@@ -161,12 +161,35 @@ becoming a second judge or a quiet spender:
   from the session's own data — its `report` tool is the report already on
   screen, never a new pipeline run — and `check_claim` is the admission gate
   plus the verifier on the live disk. A turn is at least one model call and at
-  most `chat.MAX_CALLS`, priced in the field's placeholder before, the status
+  most `chat.MAX_CALLS` + 1 (the pick's, below), priced in the field's placeholder before, the status
   line during, and the header's count after. Nothing typed can enable
   `--run-tests` (the launch flag is captured in the frozen `ChatView`;
   `check_claim`'s schema is `models.Claim`'s, so a smuggled key fails the
   schema), no tool writes, and no chat path reaches `propose` — a fresh
-  proposal is still only `shift+c`, or a row a person starts. The echo of a tool-calling turn
+  proposal is still only `shift+c`, or a row a person starts, **or an action
+  picked from what the person typed, by a call that sees nothing else,
+  started through the same row** (since 2026-11-17, item 5 of
+  the plan). Before the narrating turn, one call
+  (`chat.pick`) with strict function calling and one tool whose only field
+  is an enum (`chat.PICK_ACTIONS`: `check`, `look_again`, `agents`, `next`,
+  `sync`, `next_step`, `answer`); its context is a fixed prompt
+  (`chat.PICK_SYSTEM`) and the typed words -- no report, no screen text, no
+  history -- so a planted line in a Done line or a file name cannot pick an
+  action. `answer` goes on to today's turn, byte for byte, with today's
+  history; any other ends the turn, the transcript says `→ <the action>
+  (picked from what you typed; 1 call, <its price>)`, and the window starts
+  it as Enter on its row does (`watch._start_picked`): its pane, its four
+  items, its question. A free action (look again, sync, a check with no
+  model call) starts at once. A paid one asks even within the budget until
+  the destination's recorded picks over `chat.PHRASINGS` are every one
+  right (`chat.PICK_MEASURED`, empty until the user records; `Talk.budget`
+  False carries that to `cli.budgeted`), and the line says `(asks: picks
+  by this model are not measured yet)`; a paid check, which has no
+  question in the window, is not started and the line says `(asks: press
+  shift+c to check, ...)`. A reply outside the enum, no tool call or a
+  provider error starts nothing, and the turn says it could not tell. The
+  pick is a ledger line of kind `chat`, counted in the turn. The pick
+  issues nothing: the chat narrates, and the window still never judges. The echo of a tool-calling turn
   (`chat._assistant_echo`) is rebuilt by hand and carries one extra key
   when the Gemini row's wire set it, `thought_signature`, so the next call
   can hand Google its thought back (the plan,
@@ -363,7 +386,8 @@ becoming a second judge or a quiet spender:
   that applies: on the guide, the guide's own; a key just said at a question
   (a letter in another script); while the ask field has focus, the chat's
   price, rule 5's facts in one line -- the model, the base URL, 1 to
-  `chat.MAX_CALLS` calls, today's spend (`ask_price`), first so that it is
+  `chat.MAX_CALLS` + 1 calls (`1 to 5`, the pick's call included since
+  2026-11-17), today's spend (`ask_price`), first so that it is
   on screen before Enter even while a check runs and the question would
   wait for it (the frame's title said the model and the calls, never the
   base URL or today's spend); what is running (`running_words`), and a

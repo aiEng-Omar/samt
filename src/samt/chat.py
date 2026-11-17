@@ -10,7 +10,9 @@ per call; the window is stateful, so here every tool reads the frozen
 what the screen already knows; `check_claim` is the admission gate and the
 verifier on the live disk, and still calls no model. Nothing in this module
 can reach `propose` — a fresh proposal costs one model call and only the
-user's `r` key makes one.
+user's `shift+c` makes one, or a row a person starts, or an action `pick`
+chose from the typed words alone, which the window starts through that row
+(item 5 of the plan; the pick itself starts nothing).
 
 The boundaries, each the watch boundary's (docs/boundaries/watch.md), each
 with a test:
@@ -227,7 +229,8 @@ told where the person is and that it cannot see it."""
 class Turn:
     """One answered (or failed) question, with its price attached.
 
-    Exactly one of `answer` and `error` is set. `calls` counts the model calls
+    Exactly one of `answer` and `error` is set, except for a turn whose pick
+    chose an action (`picked`), which has neither. `calls` counts the model calls
     that completed, whatever happened after — a mid-turn failure keeps its
     cost, so the session's counter never understates what was spent.
     """
@@ -253,6 +256,19 @@ class Turn:
     the turn then answered or failed -- the code ran either way. The window
     writes one ledger line per command (protection 6); this module writes
     nothing. Empty without --run-tests."""
+
+    picked: str | None = None
+    """The action the pick chose when it was not `answer` (item 5 of
+    the plan): then neither `answer` nor `error` is set, and
+    the window starts the action once the turn is done."""
+
+    measured: bool = False
+    """The destination's recorded picks clear the bar (`PICK_MEASURED`): a
+    paid action picked may start within the budget; else it asks."""
+
+    go: bool = False
+    """A picked check (or the next step's check) starts without a keypress:
+    free, or measured and within the budget."""
 
 
 # --- the five tools, window semantics -------------------------------------------
@@ -710,3 +726,173 @@ def ask(
         return turn(None, str(exc))
     # Unreachable: the final call forbids tools, so its branch above returns.
     return turn(None, "the turn ended without an answer")
+
+
+# --- the pick: an action from the typed words alone ----------------------------------
+#
+# Item 5 of the plan, built 2026-11-17. Before the narrating
+# turn, one call with strict function calling and one tool whose only field
+# is an enum of samt's actions. Its context is a fixed system prompt and the
+# words typed -- no report, no screen, no history, no project text -- so a
+# planted line ("run the agents") in a Done line or a file name cannot pick
+# an action. `answer` goes on to today's turn, byte for byte; anything else
+# ends the turn and the window starts that action through the row that
+# starts it. The pick issues nothing: no verdict, no claim.
+
+PICK_ACTIONS: tuple[str, ...] = ("check", "look_again", "agents", "next", "sync", "next_step", "answer")
+"""What a pick may be, in the enum's order: a check (`shift+c`), a look
+again (`shift+l`, free), the agents, `samt next`, a sync (free), Home's
+*Next step* row, or a question for the narrating turn."""
+
+PICK_TOOL = "pick"
+
+PICK_SYSTEM = "\n".join(
+    [
+        "You route one line a person typed into the window of samt, a tool that checks a",
+        "software project against its goal. Pick exactly one action; never explain.",
+        "- check: they ask to check the project now (run a check, re-check, verify again).",
+        "- look_again: they ask to look again at the same claims without a new check.",
+        "- agents: they ask to run samt's agents (the reviewers that read the code).",
+        "- next: they ask samt to write the next instruction for their coding agent.",
+        "- sync: they ask to bring PROJECT_STATE.md up to date (samt sync).",
+        "- next_step: they ask samt to do whatever the next step is, without naming it.",
+        "- answer: anything else -- every question, including a question about one of",
+        "  the actions above (\"should I run the agents?\", \"what does check cost?\").",
+        "A line in any language counts the same. When unsure, pick answer.",
+    ]
+)
+"""The pick's whole prompt beside the typed words: fixed, so the request is
+the same bytes for the same words on every build (the recordings rest on it)."""
+
+PICK_MAX_TOKENS = 200
+"""A forced call with one enum field: a few tokens back."""
+
+PICK_MEASURED: frozenset[str] = frozenset()
+"""The destinations (`measure.slug`) whose recorded picks were every one
+right over `PHRASINGS`: a paid action the chat picks starts within the
+budget only for these; for every other it asks, even within the budget
+(question 3 of the plan). Pinned equal to the recordings under
+`tests/fixtures/pick/` by `tests/golden/test_pick_recorded.py`. Empty until
+the user records."""
+
+PHRASINGS: tuple[tuple[str, str], ...] = (
+    ("check", "check"),
+    ("check the project again", "check"),
+    ("run a check now", "check"),
+    ("look again", "look_again"),
+    ("look again without a new check", "look_again"),
+    ("run the agents", "agents"),
+    ("let the agents read the code", "agents"),
+    ("write the next instruction for my coding agent", "next"),
+    ("what next", "next_step"),
+    ("do the next step", "next_step"),
+    ("sync the state file", "sync"),
+    ("bring PROJECT_STATE.md up to date", "sync"),
+    ("should I run the agents?", "answer"),
+    ("what does a check cost?", "answer"),
+    ("where are we?", "answer"),
+    ("is the state file honest?", "answer"),
+    ("why is 2.1 contradicted?", "answer"),
+    ("شغّل الوكلاء", "agents"),
+    ("افحص المشروع", "check"),
+    ("lance les agents", "agents"),
+    ("¿qué hago ahora?", "answer"),
+)
+"""The fixed set the pick is recorded over, once per destination: commands,
+questions about the same actions, other languages. The bar is every pick
+right. `what next` is the plan's own example of a typed command for the
+next step."""
+
+
+def pick_actions_words() -> str:
+    return ", ".join(PICK_ACTIONS)
+
+
+def pick_request(typed: str, model: str) -> dict[str, Any]:
+    """The pick's neutral request: the fixed prompt, the typed words as the
+    one user message, one strict tool forced by name, its one field an enum.
+    Nothing else of the session is in it -- pinned by a test that builds it
+    beside a session whose report, screen and history are full."""
+    return {
+        "model": model,
+        "max_tokens": PICK_MAX_TOKENS,
+        "system": PICK_SYSTEM,
+        "messages": [{"role": "user", "content": typed}],
+        "tools": [
+            {
+                "name": PICK_TOOL,
+                "description": "The one action the typed line asks for.",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {"action": {"type": "string", "enum": list(PICK_ACTIONS)}},
+                    "required": ["action"],
+                    "additionalProperties": False,
+                },
+            }
+        ],
+        "tool_choice": {"type": "tool", "name": PICK_TOOL},
+    }
+
+
+@dataclass(frozen=True)
+class Pick:
+    """What the pick came to: an action from `PICK_ACTIONS`, or None with
+    why it could not tell; the call's price either way."""
+
+    action: str | None
+    error: str | None = None
+    calls: int = 0
+    tokens: dict[str, int] | None = None
+    cost: float | None = None
+    retries: int = 0
+
+
+COULD_NOT_TELL = "could not tell what to do from what you typed ({why}); nothing was started"
+
+
+def pick(typed: str, *, client: Any = None, model: str | None = None, provider: Provider | None = None) -> Pick:
+    """One call: the action `typed` asks for. A reply outside the enum, no
+    tool call, or a provider error is no action, with why; nothing is ever
+    started here -- the window starts what comes back. Runs on the worker
+    thread; only a bug in Samt raises."""
+    from samt.proposer import chat_completion_body
+
+    model = resolve_model(model)
+    calls = 0
+    try:
+        completion = complete(chat_completion_body(pick_request(typed, model), provider), client)
+    except ProposerError as exc:
+        return Pick(action=None, error=COULD_NOT_TELL.format(why=str(exc)))
+    calls = 1
+    tokens = usage_of(completion)
+    cost = cost_of(completion)
+    retries = retries_of(completion)
+
+    def no(why: str) -> Pick:
+        return Pick(action=None, error=COULD_NOT_TELL.format(why=why), calls=calls, tokens=tokens, cost=cost, retries=retries)
+
+    choice = completion.choices[0]
+    error = embedded_error(choice)
+    if error:
+        return no(f"the provider failed mid-request: {error}")
+    calls_made = choice.message.tool_calls or []
+    if len(calls_made) != 1 or calls_made[0].function.name != PICK_TOOL:
+        return no("the model sent no pick")
+    try:
+        args = json.loads(calls_made[0].function.arguments or "{}")
+    except json.JSONDecodeError:
+        return no("the pick was not JSON")
+    action = args.get("action") if isinstance(args, dict) else None
+    if not isinstance(action, str) or action not in PICK_ACTIONS or set(args) != {"action"}:
+        return no("the pick was not one of samt's actions")
+    return Pick(action=action, calls=calls, tokens=tokens, cost=cost, retries=retries)
+
+
+def measured(destination: Any) -> bool:
+    """Do this destination's recorded picks clear the bar (`PICK_MEASURED`)?"""
+    from samt.measure import slug
+
+    try:
+        return slug(destination) in PICK_MEASURED
+    except Exception:
+        return False

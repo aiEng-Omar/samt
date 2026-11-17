@@ -45,7 +45,7 @@ import samt.setup
 import samt.vault
 import samt.watch
 from samt import history
-from samt.chat import MAX_CALLS, Turn
+from samt.chat import MAX_CALLS, Pick, Turn
 from samt.cli import EXIT_NO_REPORT, GoalChanged, Run, main, setup_lines, watch_app
 from samt.loader import PROJECT_STATE, load
 from samt.models import Claim, Verdict
@@ -516,7 +516,7 @@ def test_stop_stops_and_joins_with_a_timeout(tmp_path: Path):
 
 
 def test_a_notification_before_the_app_runs_is_swallowed(planted: Path):
-    app = WatchApp(planted, run_tests=False, timeout=5, watcher_factory=lambda r, n: watching(r, n)[0])
+    app = WatchApp(planted, run_tests=False, timeout=5, watcher_factory=lambda r, n: watching(r, n)[0], pick=answering)
     app._changed_from_thread()  # the loop does not exist yet: RuntimeError inside, nothing outside
 
 
@@ -755,6 +755,11 @@ def _no_door_named_in_the_window():
     assert not named, named
 
 
+def answering(typed: str, **kwargs) -> Pick:
+    """A pick that always says `answer` and makes no call."""
+    return Pick(action="answer")
+
+
 def make_app(root: Path, full_run=None, **overrides):
     calls: list[Path] = []
     observer = FakeObserver()
@@ -767,6 +772,10 @@ def make_app(root: Path, full_run=None, **overrides):
         "watcher_factory", lambda r, n: Watcher(r, n, observer_factory=lambda: observer)
     )
     consent = overrides.pop("consent", BALANCED)
+    # The chat's pick (item 5 of the plan) answers `answer`
+    # with no call unless a test hands in its own: no window test reaches a
+    # provider through it, and every turn is today's.
+    overrides.setdefault("pick", answering)
     # On disk too, where the window re-reads it before every automatic action;
     # `saved=False` is a folder never set up, with no entry at all.
     from samt.trust import save
@@ -1313,7 +1322,7 @@ def test_the_header_and_status_price_the_chat(planted: Path):
     assert "2 chat model calls" in "\n".join(header_right(s))
     s.on_started(Tier.CHAT)
     s.chat_call_now = 3
-    assert status(s)[0] == f"Answering · model call 3 of up to {MAX_CALLS}"
+    assert status(s)[0] == "Answering · model call 3 of up to 5"
     queued = session()
     queued.on_started(Tier.LOOK)
     queued.on_ask("q?")
@@ -1341,7 +1350,7 @@ def test_the_price_is_stated_before_it_is_paid(planted: Path):
     s = session(root=planted, asks=samt.watch.asks_words("some/model", "https://openrouter.ai/api/v1/"))
     s.today = samt.watch.ledger.Day(day="2026-11-13", calls=1, commands=0, tokens_in=0, tokens_out=0, spent=0.0123, unknown=0)
     price = status(s, asking=True)[0]
-    assert price == f"Asks some/model (openrouter.ai/api/v1): 1 to {MAX_CALLS} calls; today $0.01"
+    assert price == "Asks some/model (openrouter.ai/api/v1): 1 to 5 calls; today $0.01"
     s.on_started(Tier.CHECK)
     assert status(s, asking=True)[0] == price and status(s)[0].startswith("Checking")
     assert ASK_PLACEHOLDER == "/ to ask about this project"
@@ -3093,7 +3102,7 @@ def test_on_a_goal_code_checks_end_to_end_every_price_of_shift_c_says_no_model_c
     assert status(s)[0].startswith("Checking (no model call)")
     assert not any("1 model call" in line for line in priced(s))
     # The ask field's price does not move: a question always calls the model.
-    assert status(replace(s, asks="some/model"), asking=True)[0].startswith(f"Asks some/model: 1 to {MAX_CALLS} calls")
+    assert status(replace(s, asks="some/model"), asking=True)[0].startswith("Asks some/model: 1 to 5 calls")
 
 
 def test_on_a_goal_left_open_to_a_model_every_price_of_shift_c_says_one_call():
