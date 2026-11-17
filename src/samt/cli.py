@@ -130,6 +130,7 @@ without gaining a say in what Samt runs.
 """
 
 import json
+import math
 import os
 import re
 import shutil
@@ -197,7 +198,7 @@ from samt.trust import key as trust_key
 from samt.trust import unconfirmed as trust_unconfirmed
 from samt.trust import pause as pause_trust
 from samt.trust import resume as resume_trust
-from samt.loader import FINAL_RESULT, PROJECT_STATE, LoaderError, casefolds, load, parse_final_result, read_input
+from samt.loader import FINAL_RESULT, PROJECT_STATE, LoaderError, casefolds, load, parse_final_result, parse_principles, parse_project_state, read_input
 from pydantic import ValidationError
 
 from samt.models import (
@@ -267,7 +268,7 @@ from samt.proposer import (
 from samt.report import build, render_json, render_text
 from samt.snapshot import Stamp, SnapshotError, changed, fingerprint, render, take
 from samt import sync as sync_module
-from samt.sync import KEPT, RETIRED, STALE, SyncError, stale
+from samt.sync import KEPT, RETIRED, SKELETON, STALE, SyncError, stale
 from samt.sync import plan as plan_sync
 from samt.sync import write as write_sync
 from samt.views import Agents as HomeAgents
@@ -875,6 +876,21 @@ def cost_words(
     )
 
 
+def budgeted(root: Path, consent: Consent, most: float | None, say: Callable[..., None], *, others: bool = True) -> bool:
+    """The daily budget before a paid step a person started (item 3 of
+    the plan): within it, the line `Within today's budget
+    ...` is said where the step's question stood and True comes back, so
+    the step starts; past it, `Past today's budget ...` is said above the
+    question and False comes back; with no budget nothing is said, and the
+    screen is today's byte for byte. `most` is the step's most-it-can-cost
+    in dollars; `others` False when another destination of the step is not
+    covered (a judge typed on another model)."""
+    go, line = ledger.budget_line(consent, ledger.today(root), most, wire(root), others=others)
+    if line is not None:
+        say("\n".join(["", *screen.wrap(line)]), file=sys.stderr, flush=True)
+    return go
+
+
 def session_call(root: Path, consent: Consent, model: str, request: Mapping[str, Any], number: int, most: int) -> str:
     """The one line before each call of a session after its first (the
     draft, `samt seal`): the screen that opened the session named the
@@ -1084,6 +1100,12 @@ def investigator(
                 shown.extend(aside)
             if ask is None:
                 break
+            # Within today's budget the window's question is skipped (item
+            # 3 of the plan); at a terminal the typed flag
+            # is the consent and nothing was ever asked.
+            most = deep_most(root, consent, model, snapshot, inputs, opened, observing=observing, run_tests=run_tests)
+            if budgeted(root, consent, most, talk.say if talk is not None else say):
+                break
             if talk is not None and talk.pick is not None:
                 # The window draws it as a choice (the plan,
                 # item 1): its question, then a row for each answer, `o` one
@@ -1168,6 +1190,26 @@ def investigator(
         return found.proposed
 
     return investigate
+
+
+def deep_most(
+    root: Path,
+    consent: Consent,
+    model: str,
+    snapshot: Snapshot,
+    inputs: Inputs,
+    opened: tuple[tuple[int, int], ...],
+    *,
+    observing: deep_module.Observing,
+    run_tests: bool,
+) -> float | None:
+    """The most an investigation can cost, in dollars, as `deep_screen`'s
+    `Cost:` item counts it: every call of the budget carrying all the file
+    text it may read and getting its cap back. None with no price."""
+    budget = deep_module.DEFAULT
+    prompt = request_tokens(build_request(render(snapshot), inputs, model, run_tests=run_tests))
+    cap = output_cap(len(opened), deep_module.MAX_OBSERVATIONS if observing.on else 0)
+    return ledger.dollars_for(ledger.Usage(budget.calls, prompt + measure_module.tokens_of(budget.bytes), cap), call_price(root, consent, model))
 
 
 def deep_screen(
@@ -3772,6 +3814,9 @@ class GuideFacts:
     goal: Literal["missing", "scaffold", "own"]
     phases: int
     set_up: bool
+    priced: bool = False
+    """The provider a call would go to sends a price with its responses
+    (OpenRouter's row): only then does the guide ask the budget (S1)."""
 
 
 def guide_facts(root: Path) -> GuideFacts:
@@ -3800,18 +3845,42 @@ def guide_facts(root: Path) -> GuideFacts:
             phases = len(parse_final_result(text))
         except LoaderError:
             phases = 0
-    return GuideFacts(keyed=keyed, key_words=words, goal=goal, phases=phases, set_up=load_trust(root)[0].set_up)
+    return GuideFacts(
+        keyed=keyed,
+        key_words=words,
+        goal=goal,
+        phases=phases,
+        set_up=load_trust(root)[0].set_up,
+        priced=_priced_now(root, selection),
+    )
+
+
+def _priced_now(root: Path, selection: Selection) -> bool:
+    """Does the provider a call would go to price its calls, and list a price
+    for the model now? Only then can the guide suggest a budget (S1). The
+    list is the one the default model was read from, once per process."""
+    if selection.problem or not selection.provider.priced:
+        return False
+    try:
+        found = resolution(None, root)
+        return found.model != UNNAMED and listed_price(found.model, selection.provider) is not None
+    except Exception:
+        return False
 
 
 def guide_steps(facts: GuideFacts) -> tuple[str, ...]:
     """The screens after the welcome, each only while its fact is missing:
-    `key`, `goal`, and `ready` until the setup is recorded."""
+    `key`, `goal`, and `ready` until the setup is recorded -- the budget
+    (S1, item 3 of the plan) before it where the provider
+    sends a price, since elsewhere the guide asks no price."""
     steps = []
     if not facts.keyed:
         steps.append("key")
     if facts.goal != "own":
         steps.append("goal")
     if not facts.set_up:
+        if facts.priced:
+            steps.append("budget")
         steps.append("ready")
     return tuple(steps)
 
@@ -3933,6 +4002,9 @@ class Guided:
     runner: tuple[str, ...] | None = init_module.CHOSEN[0]
     chosen: bool = False
     said: str = ""
+    budget: float | None = None
+    """The daily budget a yes at S1 chose: one Enter at *Ready* then records
+    Automatic with it as its limit. None: no budget, Balanced as before."""
 
     def told(self, talk: "Talk") -> None:
         """What was said of the screen before, on the status row for a
@@ -3993,6 +4065,8 @@ def _guide(root: Path, talk: Talk, *, start: str, home: bool) -> None:
             went = "next" if _guide_key(root, talk, mark, guided) else "back"
         elif step == "goal":
             went = _guide_goal(root, talk, guided, mark)
+        elif step == "budget":
+            went = _guide_budget(root, talk, mark, guided)
         else:
             went = _guide_ready(root, talk, mark, guided, home=home)
         if went == "back":
@@ -4455,6 +4529,122 @@ def _ready_facts(root: Path) -> tuple[setup_module.ReadyFacts, tuple[Any, ...]]:
     return facts, agents
 
 
+BUDGET_KEYS = "↑↓ enter choose  esc back"
+AMOUNT_KEYS = "enter keep it  esc back"
+BUDGET_LETTERS = ("y", "o", "n")
+BUDGET_PLAIN = "Within it, checks and the agents run when needed; past it, samt asks."
+AMOUNT_QUESTION = "How much a day, at most?"
+AMOUNT_PLAIN = "Every call is still priced, recorded and shown."
+AMOUNT_STATUS = "An amount in dollars above zero, like 0.25"
+BUDGET_ROUNDS = 3
+"""The suggested budget covers this many rounds of a check and a run of the
+agents, each at the most it can cost at the provider's price now."""
+
+
+def budget_title(usd: float) -> str:
+    return f"Let samt spend up to ${usd:.2f} a day without asking?"
+
+
+def budget_rows(usd: float) -> tuple[str, str, str]:
+    return (f"Yes, up to ${usd:.2f} a day", "Another amount", "No, ask me each time")
+
+
+def budget_status(usd: float) -> str:
+    return f"${usd:.2f}: three rounds of a check and the agents, at most · each call recorded"
+
+
+def suggested_budget(root: Path) -> float | None:
+    """The guide's suggested budget (S1): samt's own arithmetic on the
+    provider's live price, never a table -- `BUDGET_ROUNDS` rounds of a
+    check and a run of the agents at the most each can cost now, rounded up
+    to the next 10 cents. None where any figure is missing (no model, no
+    goal to load, no price listed): the screen is then left out."""
+    try:
+        found = resolution(None, root)
+        model = found.model
+        if model == UNNAMED:
+            return None
+        # The goal as written; the state file is written only at Ready, so
+        # the skeleton stands in for it (it adds no Done line to the figure).
+        goal = read_input(root / FINAL_RESULT)
+        inputs = Inputs(
+            phases=parse_final_result(goal),
+            state=parse_project_state("\n".join(SKELETON)),
+            principles=parse_principles(goal),
+        )
+        snapshot = take(root)
+        consent = Consent()  # no typed price here yet: the provider's list prices it
+        selection = selected(root)
+        where = destination(root)
+        judging = judge_wire(root, consent, None, None, specialists=model)
+        judging, _ = default_judge(root, consent, where, judging, specialists=model)
+        _, _, agents_most = agents_cost_item(
+            root, consent, inputs, snapshot, None, None,
+            roles=agents_module.ROLES, model=model, selection=selection, judging=judging, where=where,
+            run_tests=True, checks_model=False,
+        )
+        request = build_request(render(snapshot), inputs, model, run_tests=True)
+        check_most = ledger.dollars_for(ledger.Usage(1, request_tokens(request), request["max_tokens"]), call_price(root, consent, model))
+    except Exception:
+        return None
+    if agents_most is None or check_most is None:
+        return None
+    tenths = math.ceil(round(BUDGET_ROUNDS * (check_most + agents_most) * 10, 6))
+    return max(tenths, 1) / 10
+
+
+def _guide_budget(root: Path, talk: Talk, mark: str, guided: Guided) -> str:
+    """Screen S1 (item 3 of the plan): the daily budget,
+    asked once. The mark rests on `n`, so Enter alone grants nothing; `y`
+    takes the suggested figure, `o` asks for another (S1b). `next` with
+    `guided.budget` set or cleared, `back` on Escape. Where no figure can
+    be suggested the screen is left out."""
+    suggested = suggested_budget(root)
+    if suggested is None:
+        guided.budget = None
+        return "next"
+    while True:
+        guide_screen(talk, BUDGET_KEYS, mark, budget_title(suggested), BUDGET_PLAIN, status=budget_status(suggested))
+        guided.told(talk)
+        try:
+            answer = BUDGET_LETTERS[talk.choose(GUIDE_CHOICE, budget_rows(suggested), 2, BUDGET_LETTERS)]
+        except EOFError as exc:
+            _back(exc)
+            return "back"
+        if answer == "n":
+            guided.budget = None
+            return "next"
+        if answer == "y":
+            guided.budget = suggested
+            return "next"
+        amount = _guide_amount(talk, mark, guided.budget or suggested)
+        if amount is not None:
+            guided.budget = amount
+            return "next"
+
+
+def _guide_amount(talk: Talk, mark: str, default: float) -> float | None:
+    """Screen S1b: another amount, in a field holding the figure to edit;
+    None on Escape (back to S1). Zero, a negative or words are asked again."""
+    while True:
+        guide_screen(talk, AMOUNT_KEYS, mark, AMOUNT_QUESTION, AMOUNT_PLAIN, status=AMOUNT_STATUS)
+        talk.example("", value=f"${default:.2f}")
+        try:
+            answer = talk.ask("> " if talk.page is not None else f"Enter keeps ${default:.2f}: ").strip()
+        except EOFError as exc:
+            _back(exc)
+            return None
+        if not answer:
+            return default
+        try:
+            value = float(answer.lstrip("$"))
+        except ValueError:
+            value = 0.0
+        if value > 0 and math.isfinite(value):
+            return round(value, 2) if value >= 0.01 else value
+        talk.say(f"{screen.INDENT}{AMOUNT_STATUS.lower()}")
+
+
 READY_QUESTION = "Set up this folder like this?"
 READY_ROWS = ("Yes, do all of it", "Choose line by line", "Not now")
 READY_LETTERS = ("y", "c", "n")
@@ -4469,7 +4659,9 @@ def _guide_ready(root: Path, talk: Talk, mark: str, guided: Guided, *, home: boo
     """Screen G4: `done` once Enter (or `c`, line by line) did it, `none`
     after `n`, which writes nothing, `back` on Escape."""
     facts, _ = _ready_facts(root)
-    guide_screen(talk, READY_KEYS, mark, READY_QUESTION, status=READY_STATUS)
+    facts = replace(facts, budget=guided.budget)
+    status = READY_STATUS if guided.budget is None else ready_budget_status(guided.budget)
+    guide_screen(talk, READY_KEYS, mark, READY_QUESTION, status=status)
     guided.told(talk)
     talk.lines(screen.body_lines(tuple(screen.Row(name, words) for name, words in setup_module.ready_lines(facts))))
     talk.say("")
@@ -4488,10 +4680,17 @@ def _guide_ready(root: Path, talk: Talk, mark: str, guided: Guided, *, home: boo
     return "done"
 
 
-def _guide_consent(root: Path) -> Consent:
+def ready_budget_status(usd: float) -> str:
+    """The ready screen's status row with a budget chosen at S1 (S2)."""
+    return f"Spends up to ${usd:.2f} a day on its own; past it, asks"
+
+
+def _guide_consent(root: Path, budget: float | None = None) -> Consent:
     """What one Enter records: balanced, the tests on, the hooks on, and --
     where a model resolves -- where automatic work goes, with the key in use
-    bound to it, as setup records them at a terminal."""
+    bound to it, as setup records them at a terminal. With a `budget` (a yes
+    at S1) and a destination: Automatic with it as its daily limit (item 3
+    of the plan, question 4: one number)."""
     selection = selected(root)
     found = resolution(None, root)
     destination_ = None
@@ -4505,6 +4704,8 @@ def _guide_consent(root: Path) -> Consent:
                     bound = keystore.digest(selection.provider.key_env, in_use.value, create=True)
                 except keystore.KeystoreError:
                     bound = None
+    if budget is not None and destination_ is not None:
+        return Consent(mode="automatic", daily_limit_usd=budget, run_tests=True, hooks=True, destination=destination_, key_digest=bound)
     return Consent(mode=setup_module.GUIDE_MODE, run_tests=True, hooks=True, destination=destination_, key_digest=bound)
 
 
@@ -4604,7 +4805,7 @@ def _guide_do(root: Path, talk: Talk, facts: setup_module.ReadyFacts, *, line_by
         doing.skip("note")
         for row in rows:
             doing.tick(row.label, row.text)
-    consent = _guide_consent(root)
+    consent = _guide_consent(root, facts.budget)
     recorded = False
     try:
         if line_by_line:
@@ -4621,9 +4822,15 @@ def _guide_do(root: Path, talk: Talk, facts: setup_module.ReadyFacts, *, line_by
         recorded = True
         doing.tick("hooks", "installed" if applied.written else "none installed")
         doing.tick("tests", "on" if consent.run_tests else "off")
+        if facts.budget is not None:
+            if consent.mode == "automatic" and consent.daily_limit_usd is not None:
+                doing.tick("budget", f"up to ${consent.daily_limit_usd:.2f} a day")
+            else:
+                doing.tick("budget", f"none: {consent.mode} mode", ok=consent.mode != "automatic")
     except SetupError as exc:
         doing.tick("hooks", str(exc), ok=False)
         doing.skip("tests")
+        doing.skip("budget")
     if wanted(f"Write {PROJECT_STATE}?"):
         try:
             planned = plan_sync(root)
@@ -4752,7 +4959,7 @@ def setup(
             help=(
                 "manual: you run every check yourself. balanced: samt looks again on its own, "
                 "for free; a check that runs your tests or calls the model waits for you. "
-                "automatic: everything runs on its own, within --limit."
+                "automatic: spends up to a daily budget (--limit) without asking; past it, samt asks."
             ),
         ),
     ] = None,
@@ -4775,7 +4982,7 @@ def setup(
         typer.Option(
             "--limit",
             metavar="USD",
-            help="Daily spend limit for automatic work, in USD. Required for --mode automatic.",
+            help="The daily budget, in USD: within it paid steps run without asking; past it, samt asks. Required for --mode automatic.",
         ),
     ] = None,
     timeout: Annotated[
@@ -4841,7 +5048,7 @@ def setup(
     anything stored. 2: the model. 3: the mode. 4: whether to run the
     project's tests (and then how long each test command may take,
     --timeout, which every run here then uses). 5: whether to install the
-    free checks (the hooks). One more where it applies: a daily spend limit
+    free checks (the hooks). One more where it applies: the daily budget
     (required for automatic), and on a provider that sends no price with
     its responses what that model costs, per million input and output
     tokens (--price-in, --price-out), so the limit has something to count;
@@ -7829,7 +8036,7 @@ def agents_body(
     )
     checks_words += _probes_words(probes_ahead(inputs, run_tests))
     log_text = agents_module.git_text(log, found_baseline.commit) if log is not None else ""
-    cost, cost_details = agents_cost_item(root, consent, inputs, snapshot, changes, log, roles=roles, model=model, selection=selection, judging=judging, where=where, run_tests=run_tests, checks_model=checks_model)
+    cost, cost_details, most = agents_cost_item(root, consent, inputs, snapshot, changes, log, roles=roles, model=model, selection=selection, judging=judging, where=where, run_tests=run_tests, checks_model=checks_model)
 
     def opening(full: bool) -> screen.Screen:
         # The screen as it is said, and as `--details` says it (`Talk.either`).
@@ -7891,10 +8098,18 @@ def agents_body(
     question = f"Send this to {selection.label}? [y/N] "
     if judging.own and judging.selection.label != selection.label:
         question = f"Send this to {selection.label}, and the judge's calls to {judging.selection.label}? [y/N] "
-    try:
-        answer = talk.ask(question).strip().lower()
-    except EOFError:
-        answer = ""
+    # Within today's budget the question is skipped and one line says so
+    # (item 3 of the plan). The judge is covered when it is
+    # the specialists' model, or the one code chose on the same row and key
+    # because its pair cleared; a judge typed elsewhere keeps the question.
+    covered = judging.destination == where or (judging.chosen and not judging.own)
+    if budgeted(root, consent, most, talk.say, others=covered):
+        answer = "y"
+    else:
+        try:
+            answer = talk.ask(question).strip().lower()
+        except EOFError:
+            answer = ""
     if answer not in ("y", "yes"):
         talk.say(f"samt: {AGENTS_NOT_RUN}", file=sys.stderr)
         raise typer.Exit(code=EXIT_OK)
@@ -8102,8 +8317,9 @@ def agents_cost_item(
     where: Destination,
     run_tests: bool,
     checks_model: bool,
-) -> tuple[str, tuple[str, ...]]:
-    """`samt agents`' `Cost:` item and, for `--details`, how it was counted.
+) -> tuple[str, tuple[str, ...], float | None]:
+    """`samt agents`' `Cost:` item, for `--details` how it was counted, and
+    the most in dollars (None with no price), which the budget holds.
     The figures (2026-10-18; arranged as the item on 2026-10-24): typically
     what the recorded agents runs shipped with samt spent on one project,
     at most the ceiling over this project -- the words code puts in each
@@ -8167,7 +8383,7 @@ def agents_cost_item(
         judge_source=judge_source,
         judge_apart=judge_apart,
     )
-    return line, counted
+    return line, counted, most
 
 
 def agents_result(
@@ -8639,6 +8855,9 @@ NEXT_DELETED = "deleted; not proposed again while its fact stands"
 NEXT_STOPPED = "stopped: nothing after this is written; the facts stay, and `samt next` runs the checks again"
 NEXT_QUESTION = "Run the checks and write? [y/N] "
 NEXT_ANSWER = "Approve, edit, delete, or Enter to stop [a/e/d]: "
+NEXT_MORE_QUESTION = "Write them? [y/N] "
+"""Asked after the checks only when the first question was skipped within
+today's budget and the instructions they found no longer fit it."""
 NEXT_EDIT = "type the replacement text after the > and press Enter; Enter with nothing typed keeps the shown text"
 NEXT_CONFIRM_BOUNDS = "Confirm these bounds? [y/N] "
 NEXT_COPY_BEGIN = "---- the instruction, to copy by hand: from here ----"
@@ -8990,9 +9209,11 @@ def next_body(
         request = build_request(render(snapshot), inputs, model, run_tests=run_tests)
         checks_size = (len(json.dumps(request)), request["max_tokens"])
     day = ledger.today(root)
+    first_most: float | None = None
     if total and model is not None:
         tokens_in, tokens_out, _ = _next_ceiling(picture_chars=picture_chars, facts_chars=[NEXT_FACTS_GUESS] * early, checks=checks_size)
         cost = cost_words(wire(root), consent, day, price=price, most=ledger.Usage(1, tokens_in, tokens_out))
+        first_most = ledger.dollars_for(ledger.Usage(1, tokens_in, tokens_out), price)
     else:
         cost = f"nothing: no model call; today {screen.money(day.spent)} so far"
     hooked = stop_hook_installed(root)
@@ -9023,10 +9244,17 @@ def next_body(
             talk.say(f"samt: no model call: {exc}", file=sys.stderr)
             raise typer.Exit(code=EXIT_NO_REPORT) from None
     talk.either(details, opening(False).render(), opening(True).render(), file=sys.stderr, flush=True)
-    try:
-        answer = talk.ask(NEXT_QUESTION).strip().lower()
-    except EOFError:
-        answer = ""
+    # Within today's budget the first question is skipped (item 3 of
+    # the plan); each instruction's approve, edit or delete
+    # is still asked -- an instruction is the user's order.
+    skipped = budgeted(root, consent, first_most, talk.say)
+    if skipped:
+        answer = "y"
+    else:
+        try:
+            answer = talk.ask(NEXT_QUESTION).strip().lower()
+        except EOFError:
+            answer = ""
     if answer not in ("y", "yes"):
         talk.say(f"samt: {NEXT_NOT_RUN}", file=sys.stderr)
         raise typer.Exit(code=EXIT_OK)
@@ -9134,6 +9362,7 @@ def next_body(
         both(f"set aside: {line}")
     if skipped_deleted:
         both(f"{skipped_deleted} candidate{'s' if skipped_deleted != 1 else ''} you deleted earlier stand{'s' if skipped_deleted == 1 else ''} unchanged and {'is' if skipped_deleted == 1 else 'are'} not proposed again")
+    kept_most: float | None | Literal[False] = False  # the instructions' calls at most; False: none paid
     if kept:
         count = screen.plural(len(kept), "instruction")
         if template or model is None:
@@ -9146,6 +9375,7 @@ def next_body(
             each = "one model call each" if len(kept) != 1 else "one model call"
             both(f"{count}, {each}, {most}; the first is written now.")
             full.append(_next_cost_line(calls=len(kept), picture_chars=len(picture_text), facts_chars=facts_chars, checks=None, price=price, source=source))
+            kept_most = dollars
     talk.either(
         details,
         "\n".join(["To write", *to_write, *screen.body_lines(tuple(said))]),
@@ -9153,6 +9383,22 @@ def next_body(
         file=sys.stderr,
         flush=True,
     )
+    if skipped and kept_most is not False:
+        # The first question was skipped on a figure that counted only the
+        # instructions known then; the checks may have found more. Where
+        # what they now cost no longer fits, samt asks before writing them
+        # (never overrun without asking; found building step 2).
+        go, line = ledger.budget_line(consent, ledger.today(root), kept_most, wire(root))
+        if not go:
+            if line is not None:
+                talk.say("\n".join(["", *screen.wrap(line)]), file=sys.stderr, flush=True)
+            try:
+                more = talk.ask(NEXT_MORE_QUESTION).strip().lower()
+            except EOFError:
+                more = ""
+            if more not in ("y", "yes"):
+                talk.say(f"samt: {NEXT_NOT_RUN}", file=sys.stderr)
+                raise typer.Exit(code=EXIT_OK)
 
     # One instruction at a time: its title, the writer, code's checks, the text, the question.
     shelf = deep_module.reads.shelf(root, snapshot)

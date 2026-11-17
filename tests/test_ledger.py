@@ -730,3 +730,63 @@ def test_a_retried_call_counts_every_attempt_toward_the_limit_and_the_view_says_
     del old["retries"]
     assert Call.model_validate_json(json.dumps(old)).retries == 0
     assert retried_words(1) == "retried once" and retried_words(2) == "retried twice" and retried_words(3) == "retried 3 times"
+
+
+# --- the daily budget (item 3 of the plan) ------------------------
+
+
+def spent(usd: float, *, unknown: int = 0) -> Day:
+    return Day(day="2026-11-16", calls=1, commands=0, tokens_in=0, tokens_out=0, spent=usd, unknown=unknown)
+
+
+def test_within_is_automatic_unpaused_the_confirmed_destination_and_the_most_fitting():
+    budget = automatic(0.40, destination=OPENROUTER)
+    assert ledger.within(budget, spent(0.07), 0.11, OPENROUTER_WIRE)
+    # Manual and Balanced never; paused never.
+    assert not ledger.within(Consent(mode="balanced", daily_limit_usd=0.40, destination=OPENROUTER), spent(0), 0.01, OPENROUTER_WIRE)
+    assert not ledger.within(Consent(mode="manual", daily_limit_usd=0.40, destination=OPENROUTER), spent(0), 0.01, OPENROUTER_WIRE)
+    assert not ledger.within(automatic(0.40, destination=OPENROUTER, paused=True), spent(0), 0.01, OPENROUTER_WIRE)
+    # Another destination never, and none confirmed never.
+    assert not ledger.within(budget, spent(0), 0.01, Wire("openrouter", "another/model", "https://openrouter.ai/api/v1", True))
+    assert not ledger.within(automatic(0.40), spent(0), 0.01, OPENROUTER_WIRE)
+    # An unpriced call today never: a total that might be short is not a total.
+    assert not ledger.within(budget, spent(0.0, unknown=1), 0.01, OPENROUTER_WIRE)
+    # No figure never.
+    assert not ledger.within(budget, spent(0), None, OPENROUTER_WIRE)
+
+
+def test_spend_plus_the_most_equal_to_the_budget_fits_and_a_cent_over_does_not():
+    budget = automatic(0.40, destination=OPENROUTER)
+    assert ledger.within(budget, spent(0.29), 0.11, OPENROUTER_WIRE)
+    assert not ledger.within(budget, spent(0.30), 0.11, OPENROUTER_WIRE)
+    # The most is rounded up to the cent as the screen says it: $0.1101 is $0.12.
+    assert ledger.within(budget, spent(0.29), 0.1101, OPENROUTER_WIRE) is False
+    assert ledger.within(budget, spent(0.28), 0.1101, OPENROUTER_WIRE)
+
+
+def test_the_most_is_what_is_held_never_the_typical_figure():
+    # A step whose typical cost fits and whose most does not asks: the gate
+    # is handed the most alone, and the callers hand it nothing else (a test
+    # in test_cli_agents pins what `samt agents` hands it).
+    budget = automatic(0.40, destination=OPENROUTER)
+    typical, most = 0.03, 0.45
+    assert ledger.within(budget, spent(0), typical, OPENROUTER_WIRE)
+    assert not ledger.within(budget, spent(0), most, OPENROUTER_WIRE)
+
+
+def test_the_budget_line_within_past_and_none():
+    budget = automatic(0.40, destination=OPENROUTER)
+    assert ledger.budget_line(budget, spent(0.07), 0.11, OPENROUTER_WIRE) == (
+        True,
+        "Within today's budget: $0.07 of $0.40 spent, at most $0.11 more. Starting.",
+    )
+    assert ledger.budget_line(budget, spent(0.35), 0.11, OPENROUTER_WIRE) == (
+        False,
+        "Past today's budget: $0.35 of $0.40 spent, at most $0.11 more.",
+    )
+    # No budget, or a reason that is not money: nothing said, today's screen.
+    assert ledger.budget_line(Consent(mode="balanced"), spent(0), 0.11, OPENROUTER_WIRE) == (False, None)
+    assert ledger.budget_line(automatic(0.40, destination=OPENROUTER, paused=True), spent(0), 0.11, OPENROUTER_WIRE) == (False, None)
+    assert ledger.budget_line(budget, spent(0, unknown=1), 0.11, OPENROUTER_WIRE) == (False, None)
+    assert ledger.budget_line(budget, spent(0), None, OPENROUTER_WIRE) == (False, None)
+    assert ledger.budget_line(budget, spent(0), 0.11, OPENROUTER_WIRE, others=False) == (False, None)

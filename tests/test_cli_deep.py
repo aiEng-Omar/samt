@@ -13,6 +13,7 @@ prose, so all three are open, and a Done line naming a file that is not there.
 """
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -827,3 +828,48 @@ def test_the_run_carries_them_and_a_recheck_keeps_them_unread(monkeypatch, plant
     again = recheck(run, planted, run_tests=False, timeout=5)
     assert again.proposed.observations == run.proposed.observations
     assert again.report == run.report
+
+
+# --- the daily budget (item 3 of the plan) ----------------------------
+
+
+def test_in_the_window_within_the_budget_the_question_is_a_line_and_it_runs(monkeypatch, planted: Path):
+    from samt.trust import Price
+
+    monkeypatch.setattr(samt.cli, "listed_price", lambda model, provider, client=None: Price(input_per_million=0.1, output_per_million=0.4))
+    use_client(monkeypatch, ScriptedClient(*SCRIPT))
+    budget = Consent(mode="automatic", daily_limit_usd=10.0, destination=samt.cli.destination(planted))
+    said: list[str] = []
+
+    def never(question: str) -> str:
+        raise AssertionError(f"asked within the budget: {question}")
+
+    run = full_run(
+        planted,
+        run_tests=False,
+        timeout=5,
+        warn=lambda line: None,
+        investigate=investigator(
+            planted, budget, run_tests=False, tell=lambda line: None, warn=lambda line: None,
+            say=lambda text="", **kw: said.append(text), ask=never,
+        ),
+    )
+    assert run.investigated
+    text = " ".join(" ".join(said).split())
+    assert re.search(r"Within today's budget: \$0\.00 of \$10\.00 spent, at most \$\d+\.\d\d more\. Starting\.", text)
+
+
+def test_in_the_window_with_no_budget_the_question_is_asked_as_before(monkeypatch, planted: Path):
+    use_client(monkeypatch, ScriptedClient())
+    asked: list[str] = []
+
+    def no(question: str) -> str:
+        asked.append(question)
+        return "n"
+
+    with pytest.raises(samt.cli.NotRun):
+        full_run(
+            planted, run_tests=False, timeout=5, warn=lambda line: None,
+            investigate=investigator(planted, Consent(), run_tests=False, tell=lambda line: None, warn=lambda line: None, say=lambda *a, **k: None, ask=no),
+        )
+    assert asked == [samt.cli.ASK_FIRST]

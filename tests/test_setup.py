@@ -205,7 +205,7 @@ def test_automatic_with_a_limit_is_recorded_and_a_zero_limit_refused(tty, tmp_pa
     good = runner.invoke(setup_app, [str(root), "--mode", "automatic", "--no-run-tests", "--no-hooks", "--limit", "2.50"])
     assert good.exit_code == EXIT_OK, good.stderr
     assert load(root)[0].daily_limit_usd == 2.5
-    assert "spend limit $2.50 per day" in good.stdout
+    assert "budget      $2.50 a day without asking; past it, samt asks" in good.stdout
 
 
 def test_hooks_with_manual_is_refused_and_manual_needs_no_hooks_answer(no_tty, tmp_path):
@@ -257,7 +257,7 @@ def test_the_wizard_asks_the_five_questions_in_the_order_the_opening_promises(tt
         "4 of 5  Your tests",
         "4 of 5  How long each test command may take",
         "5 of 5  Automatic checks",
-        "one more: Daily spend limit",
+        "one more: The daily budget",
         "Automatic work goes to ",
         f"{root.resolve()}: set up ",
     ]
@@ -308,7 +308,7 @@ def test_the_wizard_skips_hooks_in_manual_and_the_limit_outside_automatic(tty, t
     result = runner.invoke(setup_app, [str(root)], input="\nmanual\nn\n")
     assert result.exit_code == EXIT_OK, result.stderr
     assert "5 of 5  Automatic checks\n  Not asked in manual mode: these checks run on their own." in result.stdout
-    assert "Daily spend limit" not in result.stdout
+    assert "The daily budget" not in result.stdout
     assert load(root)[0].mode == "manual"
 
 
@@ -1972,3 +1972,33 @@ def test_show_says_the_timeout_on_the_run_tests_row(no_tty, tmp_path):
 # The questions as asked on a folder already set up: a folder not set up
 # opens on the guide at a terminal (tests/test_guide.py).
 pytestmark = pytest.mark.usefixtures("asked_as_before")
+
+
+def test_automatic_is_said_as_a_daily_budget_and_its_follow_up_asks_it_in_those_words(tty, tmp_path):
+    # Screen S3 of the plan: the limit Automatic always had,
+    # said as a budget; the answers recorded are the same as before.
+    root = git_dir(project(tmp_path))
+    result = runner.invoke(setup_app, [str(root)], input="\nautomatic\ny\n\nn\n0.40\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    out = result.stdout
+    assert "automatic  spends up to a daily budget without asking" in out
+    assert (
+        "one more: The daily budget\n"
+        "  Within it, paid steps run without asking; past it, samt asks. Every call is\n"
+        "  still priced, recorded and shown.\n"
+        "  An amount in dollars, like 0.40.\n"
+        "Let samt spend up to how much a day without asking? "
+    ) in out
+    assert "budget      $0.40 a day without asking; past it, samt asks" in out
+    consent, _ = load(root)
+    assert consent.mode == "automatic" and consent.daily_limit_usd == 0.40
+    # Again: Enter keeps the budget recorded, and the question says so.
+    again = runner.invoke(setup_app, [str(root)], input="\n\n\n\n\n\n\nn\n")
+    assert "  Enter keeps $0.40; or type an amount in dollars.\nLet samt spend up to how much a day without asking? " in again.stdout
+    assert load(root)[0].daily_limit_usd == 0.40
+
+
+def test_the_summary_and_show_say_the_budget_row():
+    assert samt_setup.budget_words(0.4) == "$0.40 a day without asking; past it, samt asks"
+    assert samt_setup.budget_words(None) == "none"
+    assert samt_setup.MODE_CHOICES["automatic"] == "spends up to a daily budget without asking"

@@ -9,7 +9,19 @@ command reads it. Three modes, chosen once and changed by re-running setup:
 - **Balanced** — samt looks again on its own, for free (the window on save
   and at launch, the hooks); a check that runs code or costs money waits for
   you.
-- **Automatic** — everything runs on its own, within a daily spend limit.
+- **Automatic** — spends up to a daily budget without asking (said so on
+  every screen since 2026-11-16, item 3 of the plan: the
+  budget is the daily limit Automatic always had, renamed on screen only,
+  `--limit` keeping its name). Within it, work samt starts on its own runs
+  as before, and a paid step a person starts -- `samt agents`, `samt
+  next`'s first question, `samt check --deep` in the window -- says its four
+  items and then, where its most fits what is left of today's budget, one
+  line in place of its question (`ledger.within`: Automatic, not paused,
+  the destination confirmed at a terminal, no unpriced call today, today's
+  spend plus the step's most -- never its typical figure -- at or under the
+  budget); past it, one line above today's question. Never covered, always
+  asked: `samt measure`, `samt seal`, the goal draft, setup's probe, and
+  each instruction's approve, edit or delete in `samt next`.
 
 **On a folder not set up, one screen of defaults** (decided 2026-11-10,
 the plan, item 1). `samt setup` at a terminal with
@@ -23,7 +35,17 @@ where automatic work goes. Since 2026-11-12 (the plan,
 item 2) it has no mode line: the mode is said on its status row (`All
 free: nothing paid runs on its own`), on Home's status line once the
 folder is set up, until the first check, and on Settings' Setup tab,
-and recorded as before (`setup.GUIDE_MODE`). Where automatic work goes: the measured default on the
+and recorded as before (`setup.GUIDE_MODE`). Since 2026-11-16 (item 3 of
+the plan) one screen comes before that last one where the
+provider prices its calls and lists a price for the model now
+(`cli._priced_now`; elsewhere the guide asks no price): `Let samt spend up
+to $0.40 a day without asking?`, the figure samt's own arithmetic on the
+live price (`cli.suggested_budget`: three rounds of a check and a run of
+the agents at the most each can cost, rounded up to the next 10 cents),
+the mark on `n` so that Enter alone grants nothing, `y` the figure, `o`
+another amount. A yes records Automatic with it as the daily limit, said
+on the last screen's `budget` line and its status row; `n` leaves that
+screen and what it records as they were. Where automatic work goes: the measured default on the
 provider the key is for, said and not asked, the key in use bound to it.
 `c` asks the questions below line by line, each with that screen's answer
 as its default; `n` records nothing. The probe is not offered on this
@@ -113,7 +135,7 @@ resume`. What each mode does:
 
 | action | Manual | Balanced | Automatic |
 |---|---|---|---|
-| typed at a terminal: `samt check` (`samt .`), `shift+c` (check), `shift+l` (look again), `samt doctor`'s probe | runs, price announced, recorded | same | same; a notice when the day's limit is reached, never a block |
+| typed at a terminal: `samt check` (`samt .`), `shift+c` (check), `shift+l` (look again), `samt doctor`'s probe | runs, price announced, recorded | same | same; the step's question (where it has one: `samt agents`, `samt next`'s first, `--deep` in the window) is skipped while its most fits today's budget, the four items said; past it, asked as in the other modes; never a block |
 | a model call from a process with no terminal: `samt check` in a script or an agent's shell, MCP `report`, doctor's probe off a tty | refused, exit 2, nothing spent, the reason and how to allow it on stderr | refused the same way | runs when the ledger allows, and only to the destination confirmed at a terminal; held with the reason otherwise |
 | `test_passes` on a typed run | `--run-tests` typed or the setup answer | same | same |
 | load-bearing probes | on a check where commands may run, for each paired line whose command came out VERIFIED; the extra runs are said before they start | same | same |

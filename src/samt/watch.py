@@ -2985,7 +2985,21 @@ def idle_words(session: Session) -> str:
     noted = check_notes(session)
     if noted:
         parts.append(f"{len(noted)} note{'' if len(noted) == 1 else 's'} from the check: Phases, Report")
+    spent = budget_words(session)
+    if spent:
+        parts.append(spent)
     return " · ".join(parts)
+
+
+def budget_words(session: Session) -> str:
+    """`today $0.07 of $0.40`: today's spend against the daily budget, on
+    the idle status row wherever a budget is set (item 3 of
+    the plan); nothing without one, or while today's spend
+    is unread."""
+    limit = session.consent.daily_limit_usd if session.consent.mode == "automatic" else None
+    if limit is None or session.today is None:
+        return ""
+    return f"today ${session.today.spent:.2f} of ${limit:.2f}"
 
 
 def _minute(at: datetime | None) -> str:

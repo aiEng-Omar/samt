@@ -623,3 +623,37 @@ def test_no_other_entry_point_knows_the_instructions(monkeypatch, planted: Path)
         assert "--next" not in text and "instruction" not in text
     assert not any("instruction" in name or "next" in name and name != "next_criterion" for name in Report.model_fields)
     assert "instruction" not in history.Entry.model_fields
+
+
+# --- the daily budget (item 3 of the plan) ----------------------------
+
+
+def budgeted_project(monkeypatch, root: Path, limit: float) -> None:
+    from samt.trust import Consent, save
+
+    monkeypatch.setattr(samt.cli, "listed_price", lambda model, provider, client=None: LISTED)
+    save(root, Consent(mode="automatic", daily_limit_usd=limit, destination=samt.cli.destination(root)))
+
+
+def test_within_the_budget_the_first_question_is_a_line_and_each_approval_is_still_asked(monkeypatch, planted: Path):
+    budgeted_project(monkeypatch, planted, 10.0)
+    result = next_run(monkeypatch, planted, answers="a\na\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert samt.cli.NEXT_QUESTION not in result.stdout
+    assert re.search(r"Within today's budget: \$0\.00 of \$10\.00 spent, at most \$\d+\.\d\d more\. Starting\.", flat(result))
+    # Approve, edit or delete is the user's order: asked for each, as before.
+    assert result.stdout.count(samt.cli.NEXT_ANSWER) == 2
+    assert [each.state for each in stored(planted)] == ["pending", "pending"]  # approved, waiting for the stop hook
+
+
+def test_instructions_the_first_figure_did_not_count_ask_before_they_are_written(monkeypatch, planted: Path):
+    # The first figure counted the checks alone (no run recorded, no
+    # findings stored); the checks then find two instructions, and what
+    # they cost no longer fits: samt asks before writing them.
+    budgeted_project(monkeypatch, planted, 0.01)
+    result = next_run(monkeypatch, planted, answers="n\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert "Within today's budget" in flat(result)
+    assert samt.cli.NEXT_MORE_QUESTION in result.stdout and samt.cli.NEXT_ANSWER not in result.stdout
+    assert result.stderr.splitlines()[-1] == f"samt: {NEXT_NOT_RUN}"
+    assert stored(planted) == [] and "next" not in kinds(planted)

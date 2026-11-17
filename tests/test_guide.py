@@ -863,3 +863,89 @@ def test_after_the_description_the_drafts_progress_is_said_at_once_and_each_call
     assert scripted.went[:2] == [f"{samt.cli.DRAFTING} · reading the files", f"{samt.cli.DRAFTING} · call 1 of up to {most}"]
     second = scripted.went[2]
     assert second.startswith(f"{samt.cli.DRAFTING} · calling openai/gpt-6-luna: call 2 of at most {most}; ")
+
+
+# --- the budget, asked once (S1 to S2 of the plan, item 3) -------------------
+
+
+@pytest.fixture
+def priced(monkeypatch):
+    """OpenRouter lists a price for the model, and the suggested figure is
+    $0.40 (its arithmetic is pinned on its own below)."""
+    monkeypatch.setattr(samt.cli, "listed_price", lambda model, provider, client=None: trust.Price(input_per_million=0.1, output_per_million=0.4))
+    monkeypatch.setattr(samt.cli, "suggested_budget", lambda root: 0.40)
+
+
+def test_with_a_priced_destination_the_budget_is_asked_before_ready_and_enter_grants_nothing(tmp_path: Path, keyed, no_git, priced):
+    own_goal(tmp_path)
+    assert guide_steps(guide_facts(tmp_path)) == ("budget", "ready")
+    scripted = run(tmp_path, ["", "", ""], window=True, home=True)
+    shown = scripted.screen_of("Let samt spend up to $0.40 a day without asking?")
+    assert shown[:4] == [
+        "Let samt spend up to $0.40 a day without asking?",
+        "",
+        "  Within it, checks and the agents run when needed; past it, samt asks.",
+        "",
+    ]
+    assert [line for line in shown if line[1:3] in ("  ", " y", " o", " n") and line[:1] in "▸ "][-3:] == [
+        "  y  Yes, up to $0.40 a day",
+        "  o  Another amount",
+        "▸ n  No, ask me each time",
+    ]
+    assert "$0.40: three rounds of a check and the agents, at most · each call recorded" in scripted.statuses
+    assert "step 1 of 2" in scripted.marks and "step 2 of 2" in scripted.marks
+    # Enter alone at S1: no budget, Balanced as before, and G4 is today's.
+    assert samt.cli.READY_STATUS in scripted.statuses
+    assert "budget" not in flat(scripted.screen_of(samt.cli.READY_QUESTION)).split()
+    consent = trust.load(tmp_path)[0]
+    assert consent.mode == "balanced" and consent.daily_limit_usd is None
+
+
+def test_y_records_automatic_with_the_suggested_figure_and_ready_says_it(tmp_path: Path, keyed, no_git, priced):
+    own_goal(tmp_path)
+    scripted = run(tmp_path, ["", "y", ""], window=True, home=True)
+    ready = flat(scripted.screen_of(samt.cli.READY_QUESTION))
+    assert "budget up to $0.40 a day without asking; past it, samt asks" in ready
+    assert ready.index("tests") < ready.index("budget") < ready.index("state")
+    assert "Spends up to $0.40 a day on its own; past it, asks" in scripted.statuses
+    assert "✓ budget up to $0.40 a day" in flat(scripted.screens()[-1])
+    consent = trust.load(tmp_path)[0]
+    assert consent.mode == "automatic" and consent.daily_limit_usd == 0.40 and consent.destination is not None
+
+
+def test_o_reads_another_amount_and_refuses_zero_and_words(tmp_path: Path, keyed, no_git, priced):
+    own_goal(tmp_path)
+    scripted = run(tmp_path, ["", "o", "0", "words", "$0.25", ""], window=True, home=True)
+    amount = scripted.screen_of(samt.cli.AMOUNT_QUESTION)
+    assert amount[:3] == [samt.cli.AMOUNT_QUESTION, "", "  Every call is still priced, recorded and shown."]
+    assert ("", "$0.40") in scripted.examples
+    assert samt.cli.AMOUNT_STATUS in scripted.statuses
+    assert flat(scripted.lines).count("an amount in dollars above zero, like 0.25") == 2
+    consent = trust.load(tmp_path)[0]
+    assert consent.mode == "automatic" and consent.daily_limit_usd == 0.25
+
+
+def test_escape_at_another_amount_goes_back_to_the_budget(tmp_path: Path, keyed, no_git, priced):
+    own_goal(tmp_path)
+    scripted = run(tmp_path, ["", "o", None, "n", "n"], window=True, home=True)
+    titles = [shown[0] for shown in scripted.screens() if shown]
+    at = titles.index(samt.cli.AMOUNT_QUESTION)
+    assert titles[at + 1] == "Let samt spend up to $0.40 a day without asking?"
+    assert trust.load(tmp_path)[0].set_at is None  # `n` at Ready: nothing recorded
+
+
+def test_without_a_listed_price_there_is_no_budget_screen(tmp_path: Path, keyed):
+    own_goal(tmp_path)
+    assert guide_steps(guide_facts(tmp_path)) == ("ready",)  # offline: no list read, no price
+
+
+def test_the_suggested_figure_is_three_rounds_at_the_live_price_rounded_up_to_ten_cents(tmp_path: Path, keyed, monkeypatch):
+    own_goal(tmp_path)
+    monkeypatch.setattr(samt.cli, "listed_price", lambda model, provider, client=None: trust.Price(input_per_million=0.1, output_per_million=0.4))
+    cheap = samt.cli.suggested_budget(tmp_path)
+    assert cheap is not None and round(cheap * 10) == cheap * 10 and cheap >= 0.1
+    monkeypatch.setattr(samt.cli, "listed_price", lambda model, provider, client=None: trust.Price(input_per_million=10.0, output_per_million=40.0))
+    dear = samt.cli.suggested_budget(tmp_path)
+    assert dear is not None and dear > cheap and round(dear * 10) == round(dear * 10, 6)
+    monkeypatch.setattr(samt.cli, "listed_price", lambda model, provider, client=None: None)
+    assert samt.cli.suggested_budget(tmp_path) is None

@@ -565,6 +565,54 @@ def allowed(consent: Consent, day: Day, *, wire: Wire | None = None) -> tuple[bo
     return True, None
 
 
+def _cents_up(usd: float) -> int:
+    """A most-it-can-cost figure in whole cents, rounded up as
+    `screen.ceiling` shows it, so the words and the gate never disagree."""
+    return max(-(-int(round(usd * 100_000)) // 1_000), 1 if usd > 0 else 0)
+
+
+def within(consent: Consent, day: Day, most: float | None, wire: Wire | None) -> bool:
+    """May a paid step a person started go without its question? (item 3
+    of the plan: the daily budget.) Yes only when nothing
+    could overrun: Automatic, not paused, a budget set, the call to the
+    destination confirmed at a terminal (`refusal` is None), no unpriced
+    call today, and today's spend plus the step's *most* -- never its
+    typical figure, and rounded up to the cent as the screen says it -- at
+    or under the budget. A step with no figure (`most` None) always asks."""
+    if most is None or wire is None:
+        return False
+    if consent.paused or consent.mode != "automatic":
+        return False
+    limit = consent.daily_limit_usd
+    if limit is None or refusal(wire, consent) is not None or day.unknown:
+        return False
+    return round(day.spent * 1_000_000) + _cents_up(most) * 10_000 <= round(limit * 1_000_000)
+
+
+WITHIN = "Within today's budget: ${spent:.2f} of ${limit:.2f} spent, at most {most} more. Starting."
+"""Said where the question stood, when the step fits (screens rule 3, the
+budget's line)."""
+
+PAST = "Past today's budget: ${spent:.2f} of ${limit:.2f} spent, at most {most} more."
+"""Said above the question, when the step's most does not fit what is left."""
+
+
+def budget_line(consent: Consent, day: Day, most: float | None, wire: Wire | None, *, others: bool = True) -> tuple[bool, str | None]:
+    """(go without the question, the line to say) for a paid step a person
+    started. `others` is False when another destination of the step (a
+    judge on another model, typed) is not covered. No budget, or a reason
+    that is not money (paused, another destination, an unpriced call, no
+    figure): (False, None), and the screen is today's, byte for byte."""
+    if consent.mode != "automatic" or consent.daily_limit_usd is None or most is None:
+        return False, None
+    limit = consent.daily_limit_usd
+    if others and within(consent, day, most, wire):
+        return True, WITHIN.format(spent=day.spent, limit=limit, most=f"${_cents_up(most) / 100:.2f}")
+    if consent.paused or not others or wire is None or refusal(wire, consent) is not None or day.unknown:
+        return False, None
+    return False, PAST.format(spent=day.spent, limit=limit, most=f"${_cents_up(most) / 100:.2f}")
+
+
 NO_TERMINAL = "no terminal, so this model call is an automatic action"
 HOW_TO_ALLOW = "run it at a terminal, or choose Automatic mode with a daily limit there (samt setup)"
 

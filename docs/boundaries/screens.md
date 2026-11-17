@@ -91,7 +91,12 @@ old screen stands; the ratchets below make sure it gets no worse.
    `test_the_drift_finding_comes_before_goal_reached_and_the_result_is_last`
    (the `drift_module` golden's recorded run);
    `test_the_result_of_samt_next_is_last_and_ends_on_the_checks_line`.
-3. **Four items before a question.** Between a before-the-run title and
+3. **Four items before a question.** (Since 2026-11-16, item 3 of
+   the plan: within the daily budget, the line `Within
+   today's budget: $0.07 of $0.40 spent, at most $0.11 more. Starting.`
+   stands where the question stood, after the same four items; past it,
+   `Past today's budget: ...` stands above today's question;
+   `ledger.budget_line`, `cli.budgeted`.) Between a before-the-run title and
    its question there are exactly four items with fixed labels, `Does:`,
    `Model:`, `Sent:`, `Cost:` (`screen.LABELS`, `screen.Item`): what will
    happen and how many model calls; the model, the provider and its base

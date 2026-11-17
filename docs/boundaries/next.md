@@ -153,7 +153,15 @@ Its rules:
   hook is installed, `NEXT_NO_HOOK` where none is;
   `hooks.stop_hook_installed`); under `--details` the picture in tokens and
   how the most was counted (`measure.ceiling_words`). Then the question
-  `Run the checks and write? [y/N]`. After the checks, their one line; then
+  `Run the checks and write? [y/N]` -- or, within today's budget, the line
+  that it starts (`cli.budgeted`, since 2026-11-16, item 3 of
+  the plan). That first figure counts only the
+  instructions known before the checks; where the checks find more and
+  what they cost no longer fits, `Write them? [y/N]` is asked before the
+  first is written (`NEXT_MORE_QUESTION`), so a skipped question never
+  overruns the budget. Each instruction's approve, edit or delete is never
+  covered by the budget: an instruction is the user's order. After the
+  checks, their one line; then
   `To write`: the candidates in the plan's order, each its kind in the
   user's words (`instructions.screen_kind`; `kind_words` keeps serving the
   writer's facts, on the wire) and its criterion, under a line per
@@ -185,7 +193,9 @@ Its rules:
   anything is spent, exit 2, the refusals in `screen.SAID`'s words. Every
   writer call is one ledger line of the new kind `next` (`ledger.KIND_WORDS`:
   `next instruction call`); the checks' is `propose`. Automatic mode changes
-  nothing: there is no automatic `samt next`.
+  nothing: there is no automatic `samt next`. (Nothing runs `samt next` on
+  its own; only its first question is skipped within today's budget, for a
+  person who started it.)
 - **The store is code's, sealed, outside the repo** (`instructions.write`,
   `read`, `pending`, `mark`): one file per approved or deleted instruction
   under `<config>/samt/next/<project key>/`, sealed as the findings store is

@@ -146,7 +146,13 @@ The command adds no evidence type, no claim and no verdict word. Its rules:
   since the baseline, and how the cost was counted
   (`measure.agents_cost_details`). Then one question, `Send this to
   <provider>? [y/N]`, answered once for the whole run (`N` or Enter:
-  `samt: not run; nothing spent`, exit 0). After it
+  `samt: not run; nothing spent`, exit 0) -- or, within today's budget, the
+  line that it starts (`cli.budgeted`, since 2026-11-16, item 3 of
+  the plan): Automatic, not paused, the specialists' call
+  to the destination confirmed at a terminal, the judge the same model or
+  the one code chose on the same row and key because its pair cleared (a
+  judge typed elsewhere keeps the question), no unpriced call today, and
+  today's spend plus the run's most at or under the budget. After it
   `hold_reason` is asked before every call with the trust file read afresh,
   so a limit reached or a `samt pause` typed elsewhere stops the run at the
   next call. Every model call is one ledger line of kind `investigate` with

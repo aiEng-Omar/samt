@@ -1209,7 +1209,14 @@ samt resume
 Three modes. **Manual**: you run every check yourself; only the built-in
 protections are on. **Balanced**: free checks run on their own (on save, on
 commit); running your tests or spending money waits for you. **Automatic**:
-everything runs on its own, within a daily spend limit you set.
+spends up to a daily budget you set without asking. Within it, work samt
+starts on its own runs, and a paid step you start (`samt agents`, `samt
+next`, `--deep` in the window) says what it does and costs and then starts
+instead of asking, when the most it can cost fits what is left of today's
+budget; past it, samt asks as in the other modes. `samt measure`, `samt
+seal`, the goal draft, setup's probe and approving an instruction always
+ask. The guide offers the budget on its own screen where the provider
+prices its calls; Enter alone grants nothing.
 
 At a terminal setup opens with one screen naming its five questions, then
 asks them in that order, each under its mark (`1 of 5  Where model calls
@@ -1220,7 +1227,7 @@ as it always did), and after a yes how long each test command may take
 answer unless `--timeout` is typed on it); and, outside Manual, whether to
 install the automatic checks -- one before each git commit, one when your
 coding agent says it is done: the hooks below. Two more questions come only where
-they apply, marked `one more:`: the daily limit, for Automatic, and on a
+they apply, marked `one more:`: the daily budget, for Automatic, and on a
 provider that sends no price with its responses, what the selected model
 costs per million input and output tokens (`--price-in`, `--price-out`), so
 the limit has something to count — required for Automatic there, free by

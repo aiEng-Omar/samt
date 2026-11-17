@@ -8901,3 +8901,18 @@ async def test_on_an_arabic_layout_ctrl_c_copies_the_mouse_selection_and_every_b
         assert field.value == "are weل"
         assert app.is_running
     assert calls == []
+
+
+def test_the_idle_status_row_says_todays_spend_against_the_budget_wherever_one_is_set():
+    # Item 3 of the plan: `· today $0.07 of $0.40`.
+    from samt.ledger import Day
+
+    today = Day(day="2026-11-16", calls=2, commands=0, tokens_in=0, tokens_out=0, spent=0.07, unknown=0)
+    budget = Consent(mode="automatic", daily_limit_usd=0.40)
+    s = session(consent=budget, today=today)
+    s.on_open("phases")
+    assert samt.watch.idle_words(s) == f"{samt.watch.NOT_CHECKED} · today $0.07 of $0.40"
+    # No budget: the row is today's.
+    plain = session(today=today)
+    plain.on_open("phases")
+    assert samt.watch.idle_words(plain) == samt.watch.NOT_CHECKED

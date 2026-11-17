@@ -843,3 +843,63 @@ def test_samt_agents_says_where_it_is_the_checks_each_role_its_rounds_and_the_ju
     assert any(each.startswith("conformance, 1 of 3, round ") for each in roles)
     # Nothing it is told is printed: the command's lines say none of it.
     assert not any(each in line for each in told for line in with_it)
+
+
+# --- the daily budget (item 3 of the plan) ----------------------------
+
+
+def budgeted_project(monkeypatch, root: Path, limit: float, *, spent: float = 0.0) -> None:
+    """Automatic with `limit` as its budget, the destination a call goes to
+    confirmed, OpenRouter listing a price, and `spent` already in today's
+    ledger."""
+    monkeypatch.setattr(samt.cli, "listed_price", lambda model, provider, client=None: LISTED)
+    save(root, Consent(mode="automatic", daily_limit_usd=limit, destination=samt.cli.destination(root)))
+    if spent:
+        ledger.append(root, ledger.call(root, "propose", source="cli", model="m", tokens={"prompt_tokens": 1, "completion_tokens": 1}, cost=spent))
+
+
+def test_within_the_budget_the_four_items_are_said_then_the_line_and_it_runs_without_the_question(monkeypatch, planted: Path):
+    budgeted_project(monkeypatch, planted, 10.0)
+    result = agents_run(monkeypatch, planted, answer="")  # Enter alone would be no, were it asked
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert "Send this to" not in result.stdout
+    text = flat(result.stderr.splitlines())
+    assert "Cost: " in text and "today $0.00 so far of $10.00" in text
+    assert re.search(r"Within today's budget: \$0\.00 of \$10\.00 spent, at most \$\d+\.\d\d more\. Starting\.", text)
+    assert text.index("Cost: ") < text.index("Within today's budget")
+    assert "investigate" in [entry.kind for entry in ledger.read(planted)[0]]
+
+
+def test_past_the_budget_the_line_comes_above_todays_question(monkeypatch, planted: Path):
+    budgeted_project(monkeypatch, planted, 0.40, spent=0.39)
+    result = agents_run(monkeypatch, planted, client=ScriptedClient(), answer="n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert "Send this to OpenRouter? [y/N]" in result.stdout
+    text = flat(result.stderr.splitlines())
+    assert re.search(r"Past today's budget: \$0\.39 of \$0\.40 spent, at most \$\d+\.\d\d more\.", text)
+    assert "Within today's budget" not in text
+    assert result.stderr.splitlines()[-1] == f"samt: {AGENTS_NOT_RUN}"
+
+
+def test_with_no_budget_the_screen_is_todays_byte_for_byte(monkeypatch, planted: Path, tmp_path: Path):
+    monkeypatch.setattr(samt.cli, "listed_price", lambda model, provider, client=None: LISTED)
+    plain = agents_run(monkeypatch, planted, client=ScriptedClient(), answer="n")
+    assert "budget" not in plain.stderr and "Send this to OpenRouter? [y/N]" in plain.stdout
+
+
+def test_a_judge_typed_on_another_model_keeps_the_question_within_the_budget(monkeypatch, planted: Path):
+    budgeted_project(monkeypatch, planted, 10.0)
+    result = agents_run(monkeypatch, planted, "--judge-model", "openai/gpt-4.1", client=ScriptedClient(), answer="n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert "Send this to OpenRouter? [y/N]" in result.stdout and "Within today's budget" not in result.stderr
+
+
+def test_only_the_three_paid_steps_a_person_starts_may_skip_their_question():
+    # `samt measure`, `samt seal`, the goal draft, setup's probe and each of
+    # `samt next`'s approve, edit or delete are never covered by the budget:
+    # the one door that skips a question is `budgeted`, called from these.
+    import inspect
+
+    source = inspect.getsource(samt.cli)
+    callers = [name for name, body in re.findall(r"\ndef (\w+)\((.*?)(?=\ndef |\Z)", source, re.S) if "budgeted(" in body and name != "budgeted"]
+    assert sorted(callers) == ["agents_body", "investigator", "next_body"]

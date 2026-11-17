@@ -10,7 +10,10 @@ for the answer key. Thirteen rules:
 
 - **Typed, and only typed.** `samt check --deep` on the command line, or
   chosen in the window by a person: the Report tab's row, behind the four
-  items and a `[y/N]` (step 10 of the plan) -- a row in
+  items and a `[y/N]` (step 10 of the plan) -- or,
+  within today's budget, the line that it starts (`cli.budgeted`, since
+  2026-11-16, item 3 of the plan; at a terminal the typed
+  flag is the consent and nothing is asked) -- a row in
   the window is a person's act at a terminal. No setup answer, no
   environment variable, no file in the repo, no MCP parameter, no hook,
   never Automatic: a repo must not opt itself in (layer 1 of "Command

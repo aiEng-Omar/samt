@@ -219,14 +219,14 @@ EXPERT = (
 MODE_CHOICES: dict[Mode, str] = {
     "manual": "you run every check yourself",
     "balanced": "samt looks again on its own, for free (on save, on commit); a check that runs your tests or calls the model waits for you",
-    "automatic": "everything runs on its own, within a daily spend limit (asks one more question: the limit)",
+    "automatic": "spends up to a daily budget without asking",
 }
 """Each mode as the question offers it."""
 
 MODE_SUMMARY: dict[Mode, str] = {
     "manual": "you run every check yourself; only the built-in protections are on",
     "balanced": "samt looks again on its own, for free; a check that runs your tests or calls the model waits for you",
-    "automatic": "everything runs on its own, within the daily spend limit",
+    "automatic": "spends up to a daily budget without asking; past it, samt asks",
 }
 """Each mode as the summary and `--show` say it, after the answer."""
 
@@ -562,9 +562,8 @@ def resolve(
         if given.limit is not None:
             limit = given.limit
         elif tty:
-            say(one_more("Daily spend limit"))
-            say("  The most automatic work may spend per day, in USD. Automatic mode")
-            say("  needs one. Work you type at a terminal is never blocked by it.")
+            say(one_more(BUDGET_TITLE))
+            say(wrap(BUDGET_PLAIN))
             limit = _ask_limit(ask, say, current.daily_limit_usd)
         else:
             limit = current.daily_limit_usd
@@ -780,8 +779,7 @@ def render(
     else:
         row("run tests", "no")
     row("hooks", _hooks_words(consent, applied))
-    limit = f"${consent.daily_limit_usd:.2f} per day" if consent.daily_limit_usd is not None else "none"
-    row("spend limit", limit)
+    row("budget", budget_words(consent.daily_limit_usd))
     row("price", _price_words(consent))
     if key is not None:
         row("key", key, whole=True)
@@ -1434,10 +1432,34 @@ def _ask_yes_no(ask, say, question: str, default: bool) -> bool:
         say("  y or n")
 
 
+BUDGET_TITLE = "The daily budget"
+BUDGET_PLAIN = "Within it, paid steps run without asking; past it, samt asks. Every call is still priced, recorded and shown."
+"""The budget's follow-up to Automatic (screen S3 of the plan):
+the limit Automatic has always had, said as a budget."""
+
+
+def budget_words(limit: float | None) -> str:
+    """The `budget` row of the summary, `--show` and Settings' Setup tab:
+    `$0.40 a day without asking; past it, samt asks`, or `none`."""
+    return f"${limit:.2f} a day without asking; past it, samt asks" if limit is not None else "none"
+
+
+BUDGET_QUESTION = "Let samt spend up to how much a day without asking? "
+"""S3's question, on a line of its own (screens rule 1: the question last,
+one line); what Enter does is the body line above it (`budget_enter`)."""
+
+
+def budget_enter(default: float | None) -> str:
+    """The line above S3's question: what Enter keeps, or the shape of an answer."""
+    if default is not None:
+        return f"  Enter keeps ${default:.2f}; or type an amount in dollars."
+    return "  An amount in dollars, like 0.40."
+
+
 def _ask_limit(ask, say, default: float | None) -> float:
-    shown = f"Enter keeps {default:.2f}; or a number" if default is not None else "a number, for example 5"
+    say(budget_enter(default))
     while True:
-        answer = _read(ask, f"Limit in USD per day? {shown}: ").strip().lstrip("$")
+        answer = _read(ask, BUDGET_QUESTION).strip().lstrip("$")
         if not answer and default is not None:
             return default
         try:
@@ -1585,6 +1607,10 @@ class ReadyFacts:
     pre_commit: bool = False
     """A `.git` is here or the git line creates one: a pre-commit can go in."""
 
+    budget: float | None = None
+    """The daily budget a yes at the guide's budget screen chose (S1 of
+    the plan): its line, and Automatic recorded with it."""
+
 
 
 
@@ -1612,6 +1638,8 @@ def ready_lines(facts: ReadyFacts) -> tuple[tuple[str, str], ...]:
         lines.append(("tests", f"RUNS YOUR TESTS: your goal's {commands}, on each check"))
     else:
         lines.append(("tests", "RUNS YOUR TESTS once your goal names a test command"))
+    if facts.budget is not None:
+        lines.append(("budget", f"up to ${facts.budget:.2f} a day without asking; past it, samt asks"))
     lines.append(("state", "write PROJECT_STATE.md"))
     lines.append(("snapshot", "note the files as they are, to see what changes later"))
     return tuple(lines)
