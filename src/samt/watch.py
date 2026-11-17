@@ -6205,7 +6205,10 @@ class WatchApp(App[None]):
         if event.worker.group == "steps":
             if event.state is WorkerState.SUCCESS and event.worker.result is not None:
                 self.session.steps = event.worker.result
-                self._render()
+                # Home alone: the step's facts feed nothing else, and a full
+                # render here, at whatever moment the worker ends, rebuilt the
+                # Phases pane's rows under a person (or a test) reading them.
+                self._render_home()
             return
         if event.worker.group != "pipeline":
             return

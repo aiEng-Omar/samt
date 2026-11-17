@@ -8956,3 +8956,26 @@ async def test_home_s_next_step_row_runs_what_its_pane_runs_and_moves_on(planted
         # Checked, the agents never ran: they are the step, with their pane's own row's command.
         assert first().todo.words == samt.views.AGENTS_FIRST_STEP and first().todo.runs == samt.views.AGENTS_RUNS
         assert calls == [planted]
+
+
+@pytest.mark.anyio
+async def test_the_next_step_facts_read_after_a_check_redraw_home_and_leave_the_phases_rows_alone(planted: Path):
+    # Regression (step 3 of the plan): the worker that reads
+    # Home's *Next step* facts after a check ended in a full render, at no
+    # fixed moment, and the State tab's rows were rebuilt under whoever was
+    # reading them -- a heading not mounted yet had no Static to query.
+    app, _, _ = make_app(planted, consent=Consent(mode="balanced", set_at="2026-11-16T10:00:00Z"))
+    async with app.run_test(size=(120, 30)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await pilot.press("C")
+        await pilot.press("S")
+        await settle(app, pilot, lambda: app.session.runs == 1 and app.session.screen == "state")
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        before = [id(item) for item in row_items(app)]
+        app.session.steps = None
+        app._read_steps()
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        assert app.session.steps is not None  # read again
+        assert [id(item) for item in row_items(app)] == before  # and the rows not rebuilt
