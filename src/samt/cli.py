@@ -272,7 +272,7 @@ from samt.sync import KEPT, RETIRED, SKELETON, STALE, SyncError, stale
 from samt.sync import plan as plan_sync
 from samt.sync import write as write_sync
 from samt.views import Agents as HomeAgents
-from samt.views import NO_HISTORY, KeptInstruction, Named, NextStore, Opinion, Runs
+from samt.views import NO_HISTORY, KeptInstruction, Named, NextStore, Opinion, Runs, StepFacts
 from samt.views import Recorded as RecordedRun
 from samt.verifier import (
     COMMAND_TIMEOUT,
@@ -4578,7 +4578,7 @@ def suggested_budget(root: Path) -> float | None:
         where = destination(root)
         judging = judge_wire(root, consent, None, None, specialists=model)
         judging, _ = default_judge(root, consent, where, judging, specialists=model)
-        _, _, agents_most = agents_cost_item(
+        _, _, (_, agents_most) = agents_cost_item(
             root, consent, inputs, snapshot, None, None,
             roles=agents_module.ROLES, model=model, selection=selection, judging=judging, where=where,
             run_tests=True, checks_model=False,
@@ -7766,6 +7766,214 @@ def agents_lines(root: Path) -> tuple[str, ...]:
         return ()
 
 
+def walked_stamps(root: Path, snapshot: Snapshot) -> dict[str, str]:
+    """The stamp of each file a walk listed, by the record of work's rule
+    (`baseline.stamp_of`, its digest as `reads` serves it): what a stored
+    run of `samt agents` keeps (`findings.Result.looked`) so Home can count
+    the files changed since. Never raises: a file not read stamps `UNKNOWN`."""
+    try:
+        shelf = deep_module.reads.shelf(root, snapshot)
+        listing = [entry.path for entry in snapshot.files]
+
+        def digest_of(path: str) -> str | None:
+            found = deep_module.reads.digest(shelf, path)
+            return found[0] if found else None
+
+        return {path: baseline.stamp_of(path, listing, digest_of) for path in listing}
+    except Exception:
+        return {}
+
+
+def changed_since_stamps(root: Path, snapshot: Snapshot, looked: Mapping[str, str], at: str) -> int:
+    """How many files differ from `looked` (a stored run's stamps): new,
+    gone, or written since `at` (the run's UTC instant) with another stamp.
+    A file not written since is not read again: its stamp stands."""
+    listing = [entry.path for entry in snapshot.files]
+    since = datetime.strptime(at, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
+    shelf = None
+    changed = len(set(looked) - set(listing))
+    for path in listing:
+        if path not in looked:
+            changed += 1
+            continue
+        try:
+            written = (root / path).stat().st_mtime
+        except OSError:
+            changed += 1
+            continue
+        if written <= since:
+            continue
+        if shelf is None:
+            shelf = deep_module.reads.shelf(root, snapshot)
+        found = deep_module.reads.digest(shelf, path)
+        if (found[0] if found else baseline.UNKNOWN) != looked[path]:
+            changed += 1
+    return changed
+
+
+def changed_since_check(root: Path, listing: Sequence[str], walked: Sequence[str], at: datetime) -> int:
+    """How many files changed since a check whose walk listed `walked` at
+    `at` (local): new, gone, or written after it (their stat, never a read)."""
+    then = at.timestamp()
+    now = set(listing)
+    changed = len(set(walked) - now)
+    known = set(walked)
+    for path in listing:
+        if known and path not in known:
+            # A check whose walk is not known (none kept) counts by stat alone.
+            changed += 1
+            continue
+        try:
+            if (root / path).stat().st_mtime > then:
+                changed += 1
+        except OSError:
+            changed += 1
+    return changed
+
+
+def budget_words(root: Path, consent: Consent, most: float | None, *, covered: bool = True) -> str:
+    """What Enter on Home's *Next step* row will do about the money:
+    `fits today's budget` (it starts at once), `past today's budget, so it
+    asks`, or `asks first` (no budget, or no figure)."""
+    go, line = ledger.budget_line(consent, ledger.today(root), most, wire(root), others=covered)
+    if go:
+        return "fits today's budget"
+    if line is not None:
+        return "past today's budget, so it asks"
+    return "asks first"
+
+
+def figures_words(typical: float | None, most: float | None) -> str:
+    """`about $0.03, at most $0.11`; one of them where the other is missing;
+    `no price to estimate with` with neither."""
+    parts = []
+    if typical is not None:
+        parts.append("under a cent" if typical < 0.005 else f"about {screen.money(typical)}")
+    if most is not None:
+        parts.append(f"at most {screen.ceiling(most)}")
+    return ", ".join(parts) or "no price to estimate with"
+
+
+def agents_figures(root: Path, consent: Consent, inputs: Inputs, snapshot: Snapshot) -> str:
+    """The agents' row's second line on Home (screen H1): their two figures
+    as `samt agents`' `Cost:` item counts them now -- the same model and
+    judge, the same baseline, changes and commit subjects -- and what Enter
+    does about the money. Empty where no model resolves. Never raises."""
+    try:
+        model = resolution(None, root).model
+        if model == UNNAMED:
+            return ""
+        _, run_tests = consent_for(root, False)
+        selection = selected(root)
+        where = destination(root)
+        judging = judge_wire(root, consent, None, None, specialists=model)
+        judging, _ = default_judge(root, consent, where, judging, specialists=model)
+        found, _ = baseline.read(root)
+        changes = baseline.diff(root, snapshot, found) if found is not None else None
+        log = agents_module.git_log(root, found.commit) if found is not None else None
+        excluded = agents_module.scope_excluded(inputs, changes.paths if changes is not None else ())
+        roles = [role for role in agents_module.ROLES if not (role == "scope" and excluded)]
+        listed = [entry.path for entry in snapshot.files]
+        checks_model = needs_a_model(root, inputs, run_tests=run_tests, listed=listed, truncated=snapshot.truncated)
+        _, _, (typical, most) = agents_cost_item(
+            root, consent, inputs, snapshot, changes, log,
+            roles=roles, model=model, selection=selection, judging=judging, where=where,
+            run_tests=run_tests, checks_model=checks_model,
+        )
+        covered = judging.destination == where or (judging.chosen and not judging.own)
+        return f"{figures_words(typical, most)} · {budget_words(root, consent, most, covered=covered)}"
+    except Exception:
+        return ""
+
+
+def next_figure(root: Path, consent: Consent, inputs: Inputs, snapshot: Snapshot, report: Report | None, count: int) -> str:
+    """`samt next`'s row's second line on Home: the most its calls can cost
+    as its first question counts it -- the writer's picture and `count`
+    instructions, the checks' call where the goal needs one -- and what
+    Enter does about the money. Empty where no model resolves. Never raises."""
+    try:
+        model = resolution(None, root).model
+        if model == UNNAMED:
+            return ""
+        _, run_tests = consent_for(root, False)
+        newest = findings.newest(root)
+        result = newest[1] if newest is not None and newest[1].complete else None
+        pair, standing_words, _ = _pair_facts(result)
+        picture_chars = len(
+            instructions_module.picture(
+                inputs,
+                render_text(report) if report is not None else None,
+                report_at=instructions_module.now_at(),
+                checks_why="not run yet",
+                result=result,
+                pair=pair,
+                standing=standing_words,
+            )
+        )
+        listed = [entry.path for entry in snapshot.files]
+        checks_size = None
+        if needs_a_model(root, inputs, run_tests=run_tests, listed=listed, truncated=snapshot.truncated):
+            request = build_request(render(snapshot), inputs, model, run_tests=run_tests)
+            checks_size = (len(json.dumps(request)), request["max_tokens"])
+        tokens_in, tokens_out, _ = _next_ceiling(picture_chars=picture_chars, facts_chars=[NEXT_FACTS_GUESS] * count, checks=checks_size)
+        most = ledger.dollars_for(ledger.Usage(1, tokens_in, tokens_out), call_price(root, consent, model))
+        return f"{figures_words(None, most)} · {budget_words(root, consent, most)}"
+    except Exception:
+        return ""
+
+
+def step_facts(
+    root: Path,
+    snapshot: Snapshot | None,
+    inputs: Inputs | None,
+    report: Report | None,
+    *,
+    behind: bool,
+    checked_walk: Sequence[str] = (),
+    checked_at: datetime | None = None,
+) -> StepFacts | None:
+    """What Home's *Next step* row needs beyond the session's own facts
+    (`views.next_step`), read by code on the window's worker: the files
+    changed since this session's check and since the agents last looked,
+    and the price words of the row that will show -- the agents' and `samt
+    next`'s figures are counted only when theirs is the row, since the
+    first of `next_step`'s rules that applies wins. Display only; never
+    raises (None)."""
+    try:
+        snapshot = snapshot if snapshot is not None else take(root)
+        listing = [entry.path for entry in snapshot.files]
+        since_check = changed_since_check(root, listing, checked_walk, checked_at) if checked_at is not None else 0
+        clock = checked_at.strftime("%H:%M") if checked_at is not None else ""
+        latest = findings.latest(root)
+        agents_since: int | None = None
+        agents_at = ""
+        if latest is not None:
+            moment = screen.moment(latest.at)
+            agents_at = moment[11:] if moment[:10] == datetime.now().strftime("%Y-%m-%d") else moment
+            if latest.looked:
+                agents_since = changed_since_stamps(root, snapshot, latest.looked, latest.at)
+        agents_cost = next_cost = ""
+        earlier = behind or report is None or since_check > 0 or inputs is None
+        if not earlier:
+            consent = load_trust(root)[0]
+            if latest is None or agents_since is None or agents_since > 0:
+                agents_cost = agents_figures(root, consent, inputs, snapshot)
+            else:
+                named = next_candidates(root, inputs, report)
+                if named:
+                    next_cost = next_figure(root, consent, inputs, snapshot, report, len(named))
+        return StepFacts(
+            since_check=since_check,
+            checked_at=clock,
+            agents_since=agents_since,
+            agents_at=agents_at,
+            agents_cost=agents_cost,
+            next_cost=next_cost,
+        )
+    except Exception:
+        return None
+
+
 def agents_summary(root: Path) -> HomeAgents | None:
     """The newest stored result of `samt agents` for the window's Home: its
     moment and standing in `findings.window_lines`' words, and each kept
@@ -8036,7 +8244,7 @@ def agents_body(
     )
     checks_words += _probes_words(probes_ahead(inputs, run_tests))
     log_text = agents_module.git_text(log, found_baseline.commit) if log is not None else ""
-    cost, cost_details, most = agents_cost_item(root, consent, inputs, snapshot, changes, log, roles=roles, model=model, selection=selection, judging=judging, where=where, run_tests=run_tests, checks_model=checks_model)
+    cost, cost_details, (_, most) = agents_cost_item(root, consent, inputs, snapshot, changes, log, roles=roles, model=model, selection=selection, judging=judging, where=where, run_tests=run_tests, checks_model=checks_model)
 
     def opening(full: bool) -> screen.Screen:
         # The screen as it is said, and as `--details` says it (`Talk.either`).
@@ -8249,6 +8457,7 @@ def agents_body(
         git_sent=log is not None and bool(log.entries),
         dropped=len(dropped),
         findings=tuple(findings.stored(each, inputs) for each in kept),
+        looked=walked_stamps(root, snapshot),
     )
     written = True
     try:
@@ -8317,9 +8526,10 @@ def agents_cost_item(
     where: Destination,
     run_tests: bool,
     checks_model: bool,
-) -> tuple[str, tuple[str, ...], float | None]:
+) -> tuple[str, tuple[str, ...], tuple[float | None, float | None]]:
     """`samt agents`' `Cost:` item, for `--details` how it was counted, and
-    the most in dollars (None with no price), which the budget holds.
+    its two figures in dollars, typical and most (None with no price): the
+    budget holds the most, Home's *Next step* row says both.
     The figures (2026-10-18; arranged as the item on 2026-10-24): typically
     what the recorded agents runs shipped with samt spent on one project,
     at most the ceiling over this project -- the words code puts in each
@@ -8383,7 +8593,7 @@ def agents_cost_item(
         judge_source=judge_source,
         judge_apart=judge_apart,
     )
-    return line, counted, most
+    return line, counted, (typical, most)
 
 
 def agents_result(

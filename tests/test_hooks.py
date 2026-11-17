@@ -889,7 +889,7 @@ def test_a_working_file_that_cannot_be_written_still_lets_the_commit_carry_the_b
     before_working = state(root)
 
     def refuse(planned):
-        raise SyncError(f"{planned.path} could not be written: [Errno 13] Permission denied")
+        raise hooks.SyncError(f"{planned.path} could not be written: [Errno 13] Permission denied")
 
     monkeypatch.setattr(hooks, "write_sync", refuse)
     code, lines = pre_commit_check(root)

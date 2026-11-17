@@ -207,7 +207,13 @@ The command adds no evidence type, no claim and no verdict word. Its rules:
   anything but Samt reads as no result. Each finding is stored as (kind,
   criterion, path) plus its line, concern, role, goal version and how many
   times it was delivered; never a verdict, never file text beyond the cited
-  line. The triple is what the measure reads and, since 2026-10-19, what
+  line. Since 2026-11-16 (item 2 of the plan) each result
+  also keeps the stamp of each file the run walked (`findings.Result.looked`,
+  by the record of work's rule, `baseline.stamp_of`), written by code and
+  read only for Home's count of files changed since the agents last looked
+  (`cli.changed_since_stamps`): display only, never an input to a finding,
+  a delivery or a verdict; a result stored before it has none, and Home
+  says when the agents last looked, without a count. The triple is what the measure reads and, since 2026-10-19, what
   `samt next` builds a raised error's or a drift's instruction from
   (`instructions.candidates`). **Each finding stores its goal version**: the sha256 of its
   criterion's text, or for a drift the digest of every criterion's and

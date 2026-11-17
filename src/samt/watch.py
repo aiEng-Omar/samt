@@ -255,6 +255,7 @@ from samt.cli import (
     spend_commands,
     spend_sealed,
     staleness,
+    step_facts,
     agents_lines,
     agents_summary,
     health_lines,
@@ -317,6 +318,7 @@ from samt.trust import load as load_trust
 from samt.tree import build as build_tree
 from samt.views import (
     FROM_THE_AGENTS,
+    StepFacts,
     MODEL_CALL,
     NO_HISTORY,
     NO_MODEL_CALL,
@@ -994,6 +996,10 @@ class View:
     run: Run | None
     inputs: Inputs | None
     snapshot: Snapshot | None
+    checked_walk: tuple[str, ...] = ()
+    """What this session's last check walked, for Home's count of files
+    changed since (`cli.step_facts`)."""
+    checked_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -1055,6 +1061,10 @@ class Looked:
     """For Home's *Next* once the folder is set up (`cli.home_next`): the
     command that starts the one coding agent found here, and which of samt's
     hooks are installed, in the user's words."""
+
+    steps: StepFacts | None = None
+    """What Home's *Next step* row is chosen from beyond the session's facts
+    (`cli.step_facts`). Display: no tier and no verdict reads it."""
 
 
 @dataclass
@@ -1170,6 +1180,13 @@ class Session:
 
     changed_at: datetime | None = None
     changes: int = 0
+    checked_walk: tuple[str, ...] = ()
+    """The files this session's last check walked (`Run.walked`), kept apart
+    from `run`, which a look's re-check replaces with one that walked nothing."""
+
+    steps: StepFacts | None = None
+    """Home's *Next step* facts (`cli.step_facts`), as last read: by a look,
+    or right after a check."""
     crashes: list[str] = field(default_factory=list)
     """Tracebacks of bugs, printed to stderr once the screen is released."""
 
@@ -1285,7 +1302,7 @@ class Session:
         return None if self.run is None else self.run.report
 
     def view(self) -> View:
-        return View(run=self.run, inputs=self.inputs, snapshot=self.snapshot)
+        return View(run=self.run, inputs=self.inputs, snapshot=self.snapshot, checked_walk=self.checked_walk, checked_at=self.run_at if self.checked_walk else None)
 
     def chat_view(self, timeout: float, screen_text: str = "") -> ChatView:
         """What one chat turn may read, frozen so the thread never touches the
@@ -1650,6 +1667,8 @@ class Session:
             self.note_answered, self.note_pending = looked.no_note, False
         self.on_record = looked.on_record
         self.upcoming = looked.upcoming
+        if looked.steps is not None:
+            self.steps = looked.steps
         if looked.run is not None:
             self.run = looked.run
             self.rechecked_at = looked.at
@@ -1668,6 +1687,11 @@ class Session:
             self.auto_pending = False
         self.run = run
         self.run_at = at or datetime.now()
+        self.checked_walk = run.walked
+        if self.steps is not None:
+            # Nothing has changed since the check just made; the rest of the
+            # step's facts are read again on a worker (`WatchApp._read_steps`).
+            self.steps = replace(self.steps, since_check=0, checked_at=self.run_at.strftime("%H:%M"), agents_cost="", next_cost="")
         self.rechecked_at = None
         self.moved = None  # the last full run is this one
         self.inputs = run.inputs
@@ -1754,6 +1778,7 @@ def look(
     keyed: Callable[[], bool] = has_key,
     no_note: Callable[[Path], tuple[str, ...] | None] = note_wanted,
     upcoming: Callable[[Path], tuple[str | None, str, str]] = home_next,
+    steps: Callable[..., StepFacts | None] = step_facts,
 ) -> Looked:
     """The free tier, on a worker thread: never raises, never calls a model.
     With `rerun_commands` off the second look spawns nothing (`cli.ReplayRunner`).
@@ -1814,9 +1839,15 @@ def look(
                 )
             except GoalChanged:
                 goal_changed = True
+    shown = run if run is not None else view.run
+    stepped = steps(
+        root, snapshot, inputs, shown.report if shown is not None and not goal_changed else None,
+        behind=behind, checked_walk=view.checked_walk, checked_at=view.checked_at,
+    )
     return Looked(
         at, inputs, None, snapshot, behind, run, goal_changed, moved, model_needed,
         findings=found, agents=summary, stored=kept, scaffold=scaffold, keyed=keyed() if scaffold else True, no_note=wanted, on_record=recorded, upcoming=following,
+        steps=stepped,
     )
 
 
@@ -2284,6 +2315,7 @@ def home_facts(session: Session) -> Facts:
         hooks=session.upcoming[1],
         agent_title=session.upcoming[2],
         guided=session.guided,
+        steps=session.steps,
     )
 
 
@@ -2690,10 +2722,11 @@ def mode_words(session: Session) -> str:
     if consent.mode == "balanced":
         commands = ", without the test commands" if session.run_tests else ""
         return f"balanced: looks again on save, for free{commands}; a check waits for shift+c"
+    # Said as a budget since item 3 of the plan (screen H1);
+    # today's spend against it is the idle status row's (`budget_words`).
     limit = consent.daily_limit_usd or 0.0
-    spent = f"today ${ledger.dollars(session.today.spent)}" if session.today is not None else "today unknown"
-    unpriced = f", {session.today.unknown} unpriced" if session.today is not None and session.today.unknown else ""
-    return f"automatic: checks on its own, {spent} of ${limit:.2f}{unpriced}"
+    unpriced = f"; {session.today.unknown} unpriced today" if session.today is not None and session.today.unknown else ""
+    return f"automatic, up to ${limit:.2f} a day{unpriced}"
 
 
 def guide_status(session: "Session") -> str:
@@ -6169,6 +6202,11 @@ class WatchApp(App[None]):
         if event.worker.group == "display":
             self._read_done(event)
             return
+        if event.worker.group == "steps":
+            if event.state is WorkerState.SUCCESS and event.worker.result is not None:
+                self.session.steps = event.worker.result
+                self._render()
+            return
         if event.worker.group != "pipeline":
             return
         tier = Tier(event.worker.name)
@@ -6193,6 +6231,7 @@ class WatchApp(App[None]):
                 self.session.on_check_done(event.worker.result)
                 self.session.today = ledger.today(self.session.root)
                 self._count_instructions()
+                self._read_steps()
                 # The check left a history entry and ledger lines: an open
                 # History tab reads them again; an open Sealed tab, the goal
                 # the check read.
@@ -6212,6 +6251,26 @@ class WatchApp(App[None]):
             # status line's word, and this one answers the conversation.
             self.session.said = said
             self._render()
+
+    def _read_steps(self) -> None:
+        """Home's *Next step* facts read again after a check (`cli.step_facts`),
+        on a worker of their own: a look reads them otherwise, and none
+        follows a check. Free: a walk and a stat, the agents' figures only
+        where theirs is the row. Never a verdict."""
+        session = self.session
+        if not self.is_running:
+            return
+        work = partial(
+            step_facts,
+            session.root,
+            None,
+            session.inputs,
+            session.report,
+            behind=session.behind,
+            checked_walk=session.checked_walk,
+            checked_at=session.run_at,
+        )
+        self.run_worker(work, name="steps", group="steps", thread=True, exclusive=True, exit_on_error=False)
 
     def _talk_done(self, code: int | None) -> str | None:
         """A conversation ended -- its exit code, or None for a bug, which
@@ -6763,6 +6822,13 @@ class WatchApp(App[None]):
         words, status, items = home(home_facts(self.session))
         self.query_one("#home", Static).update(status_renderable(words, status))
         if items == self._home:
+            # A highlight that landed before its row was laid out leaves the
+            # row unlit (a race, seen in test_keyboard since before 2026-11-16):
+            # light it on the next render rather than never.
+            widget = self.query_one("#todo", ListView)
+            current = widget.highlighted_child
+            if isinstance(current, TodoItem) and current.todo.press() and not current._lit:
+                self._relit(widget)
             return
         self._home = items
         widget = self.query_one("#todo", ListView)

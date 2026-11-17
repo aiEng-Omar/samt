@@ -1324,6 +1324,35 @@ class Agents:
 
 
 @dataclass(frozen=True)
+class StepFacts:
+    """The facts Home's *Next step* row needs that the session does not
+    already hold (item 2 of the plan), each read by code:
+    display only, never an input to a finding, a delivery or a verdict."""
+
+    since_check: int = 0
+    """Files changed since this session's last check: new, gone, or written
+    after it (their stat)."""
+
+    checked_at: str = ""
+    """That check's clock, `14:02`; empty before one."""
+
+    agents_since: int | None = None
+    """Files changed since the agents last looked, by the stamps their
+    stored result keeps (`findings.Result.looked`); None for a result
+    stored before it kept them, or none stored."""
+
+    agents_at: str = ""
+    """When the agents last looked, `11:40` (a date before it when not today)."""
+
+    agents_cost: str = ""
+    """The agents' row's second line: `about $0.03, at most $0.11 · fits
+    today's budget` (`cli.agents_figures`, `ledger.budget_line`)."""
+
+    next_cost: str = ""
+    """`samt next`'s row's second line: `at most $0.01 · asks first`."""
+
+
+@dataclass(frozen=True)
 class Facts:
     """What Home is drawn from, gathered by the window: the session's goal and
     report, and the status it already holds."""
@@ -1383,6 +1412,11 @@ class Facts:
 
     guided: bool = False
     """The guide set this folder up in this window."""
+
+    steps: "StepFacts | None" = None
+    """What Home's *Next step* row is chosen from beyond the facts above
+    (`cli.step_facts`, read on each look and after a check): counts of files
+    changed and the price words of the paid steps. None until first read."""
 
     @property
     def fresh(self) -> bool:
@@ -1998,11 +2032,67 @@ def start_here(facts: Facts) -> list[Todo]:
     else:
         if draft is not None:
             rows.append(draft)
-        if facts.report is None:
+        # Once the folder is set up with a goal of its own, the check and the
+        # agents fold into the *Next step* row (`next_step`).
+        if facts.report is None and next_step(facts) is None:
             rows.append(Todo(number="", words=f"check the project against the goal ({facts.price})", does="check", runs=CHECK_RUNS))
             if facts.agents is None:
                 rows.append(Todo(number="", words=AGENTS_START_WORDS, does="open Agents", opens="agents"))
     return [replace(row, number=str(number)) for number, row in enumerate(rows, start=1)]
+
+
+NEXT_STEP = "Next step"
+SYNC_STEP = "Bring PROJECT_STATE.md up to date (free)"
+CHECK_STEP = "Check where the project stands ({price})"
+CHECK_AGAIN_STEP = "Check again: {files} changed since {clock} ({price})"
+AGENTS_FIRST_STEP = "Run the agents: they have not looked yet"
+AGENTS_AGAIN_STEP = "Run the agents: {files} changed since they last looked"
+AGENTS_OLDER_STEP = "Run the agents: they last looked at {clock}"
+WRITE_STEP = "Write the next instruction for your coding agent: {words}"
+NOTHING_STEP = "Nothing to do now: checked {checked}, the agents looked at {agents}, nothing for samt next to write."
+"""Home's first row once the folder is set up with a goal (screen H1 of
+the plan): the one step that makes sense now, its price,
+and what Enter does."""
+
+
+def next_step(facts: Facts) -> Todo | str | None:
+    """The one step that makes sense now (item 2 of the plan),
+    chosen by code, the first of these that applies: None while the folder
+    is not set up, the goal is missing or still the scaffold, or the guide
+    just set it up (Start here and *Next* as before); the state file behind
+    the disk; no check this session, or files changed since it; the agents
+    never ran, or files changed since they last looked (or a result too old
+    to say); an instruction `samt next` could write; else the one line that
+    there is nothing to do. It suggests and requires nothing (the agent
+    layer's rule 6): Start here after the guide and *Needs you* stay."""
+    if facts.missing or facts.scaffold or not facts.set_up or facts.fresh or facts.inputs is None:
+        return None
+    steps = facts.steps or StepFacts()
+    if facts.behind:
+        return Todo(number="", words=SYNC_STEP, does="sync it", runs="sync")
+    if facts.report is None:
+        return Todo(number="", words=CHECK_STEP.format(price=facts.price), does="check", runs=CHECK_RUNS)
+    if steps.since_check:
+        words = CHECK_AGAIN_STEP.format(files=_count(steps.since_check, "file"), clock=steps.checked_at, price=facts.price)
+        return Todo(number="", words=words, does="check", runs=CHECK_RUNS)
+    agents = None
+    if facts.agents is None:
+        agents = AGENTS_FIRST_STEP
+    elif steps.agents_since is None:
+        agents = AGENTS_OLDER_STEP.format(clock=steps.agents_at or facts.agents.moment)
+    elif steps.agents_since:
+        agents = AGENTS_AGAIN_STEP.format(files=_count(steps.agents_since, "file"))
+    if agents is not None:
+        more = (f"  {steps.agents_cost}",) if steps.agents_cost else ()
+        return Todo(number="", words=agents, more=more, does="run them", runs=AGENTS_RUNS)
+    if facts.named:
+        more = (f"  {steps.next_cost}",) if steps.next_cost else ()
+        return Todo(number="", words=WRITE_STEP.format(words=facts.named[0].words), more=more, does="write it", runs=NEXT_RUNS)
+    return NOTHING_STEP.format(checked=steps.checked_at or "--:--", agents=steps.agents_at or facts.agents.moment)
+
+
+def _count(number: int, noun: str) -> str:
+    return f"{number} {noun}{'' if number == 1 else 's'}"
 
 
 def from_the_checks(report: Report | None) -> list[Todo]:
@@ -2147,6 +2237,12 @@ def home(facts: Facts) -> tuple[list[str], list[tuple[str, tuple[str, ...]]], li
     words = no_goal_words(facts.missing) if facts.missing else []
     status = [] if facts.missing else home_status(facts)
     items: list[HomeItem] = []
+    step = next_step(facts)
+    if step is not None:
+        # The first row Enter reaches on Home (screen H1): the step, or the
+        # one line that there is nothing to do, which Enter does nothing on.
+        items.append(Title(NEXT_STEP))
+        items.append(step if isinstance(step, Todo) else Todo(number="", words=step))
     started = start_here(facts)
     if started:
         items.append(Title(START_HERE))

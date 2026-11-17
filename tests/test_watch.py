@@ -2879,13 +2879,13 @@ def test_the_mode_line_says_what_runs_on_its_own_and_what_today_cost(planted: Pa
         "mode balanced: looks again on save, for free, without the test commands; a check waits for shift+c"
     )
     automatic = session(consent=Consent(mode="automatic", daily_limit_usd=2.0, destination=OPENROUTER), today=Day("2026-09-26", 3, 0, 0, 0, 0.25, 1))
-    assert mode_line(automatic) == "mode automatic: checks on its own, today $0.25 of $2.00, 1 unpriced"
+    assert mode_line(automatic) == "mode automatic, up to $2.00 a day; 1 unpriced today"
     assert mode_line(session(consent=Consent(mode="balanced", paused=True))).startswith("paused: nothing runs on its own")
     s = session(consent=Consent(mode="automatic", daily_limit_usd=2.0, destination=OPENROUTER))
     s.auto_pending = True
     s.on_check_done(paid(judged(planted)))
     assert "1 check this session (1 model call, 1 automatic)" in header_right(s)
-    assert dict(home_status(home_facts(s)))["Mode"][0].startswith("automatic: checks on its own")
+    assert dict(home_status(home_facts(s)))["Mode"][0] == "automatic, up to $2.00 a day"
     for word in ("VERIFIED", "CONTRADICTED"):
         assert word not in mode_line(automatic)
 
@@ -2897,7 +2897,7 @@ async def test_in_automatic_mode_the_launch_look_is_followed_by_one_proposal(pla
         await settle(app, pilot, lambda: app.session.runs == 1)
         assert calls == [planted] and app.session.runs == 1 and app.session.auto_runs == 1
         assert "1 automatic" in shown(app, "#right")
-        assert "Mode        automatic: checks on its own" in shown(app, "#home") and "today $" in shown(app, "#home")
+        assert "Mode        automatic, up to $1.00 a day" in shown(app, "#home")
         # No second proposal on the heels of the first: the interval holds.
         await pilot.press("L")
         await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 2)
@@ -8916,3 +8916,43 @@ def test_the_idle_status_row_says_todays_spend_against_the_budget_wherever_one_i
     plain = session(today=today)
     plain.on_open("phases")
     assert samt.watch.idle_words(plain) == samt.watch.NOT_CHECKED
+
+
+@pytest.mark.anyio
+async def test_home_s_next_step_row_runs_what_its_pane_runs_and_moves_on(planted: Path):
+    # Item 2 of the plan, at 80 by 24: the first row on Home
+    # is the one step that makes sense now; Enter on it runs the same body
+    # its own row runs, and when it ends Home recomputes and the row moves on.
+    from samt.sync import stale
+
+    behind_on_disk(planted)
+    set_up = Consent(mode="balanced", set_at="2026-11-16T10:00:00Z")
+    app, calls, _ = make_app(planted, consent=set_up)
+    async with app.run_test(size=(80, 24)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await pilot.press("H")
+        await pilot.pause()
+        todo = app.query_one("#todo", ListView)
+
+        def first() -> samt.watch.TodoItem:
+            return next(item for item in todo.children if isinstance(item, samt.watch.TodoItem))
+
+        assert first().todo.words == samt.views.SYNC_STEP and first().todo.runs == "sync"
+        assert samt.views.NEXT_STEP in app.screen_text().splitlines()
+        todo.index = list(todo.children).index(first())
+        await pilot.press("enter")
+        await settle(app, pilot, lambda: app.session.talks["home"].code is not None and finished(app, Tier.LOOK) == 2)
+        assert app.session.talks["home"].code == 0 and not stale(planted)
+        await pilot.press("H")
+        await pilot.pause()
+        # Synced: the check is the step now, as `shift+c` would start it.
+        assert first().todo.words.startswith("Check where the project stands (") and first().todo.runs == samt.views.CHECK_RUNS
+        todo.index = list(todo.children).index(first())
+        await pilot.press("enter")
+        await settle(app, pilot, lambda: app.session.runs == 1)
+        await settle(app, pilot, lambda: app.session.steps is not None and app.session.steps.checked_at != "")
+        await pilot.press("H")
+        await pilot.pause()
+        # Checked, the agents never ran: they are the step, with their pane's own row's command.
+        assert first().todo.words == samt.views.AGENTS_FIRST_STEP and first().todo.runs == samt.views.AGENTS_RUNS
+        assert calls == [planted]

@@ -158,6 +158,13 @@ class Result(BaseModel):
     findings: tuple[Stored, ...] = ()
     """What the judge kept and code's drops left, in the specialists' order."""
 
+    looked: dict[str, str] = {}
+    """The stamp of each file the run walked, by the record of work's rule
+    (`baseline.stamp_of`), written by code: read only for Home's count of
+    files changed since the agents last looked (item 2 of
+    the plan). Display only, never an input to a finding, a
+    delivery or a verdict; empty in a result stored before it was kept."""
+
 
 # --- versions ---------------------------------------------------------------------
 

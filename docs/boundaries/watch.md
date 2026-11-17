@@ -93,8 +93,24 @@ becoming a second judge or a quiet spender:
   starts after its own question (the investigator's) — makes a new proposal,
   and the header counts them; `shift+r`, the check's key until step 0c of
   the plan, says `shift+r is now shift+c: check` and
-  starts nothing. Every place the window prices `shift+c` (the hints, Home's
-  Start here, the status line while it runs, the line every screen shows
+  starts nothing. **Home's first row, once the folder is set up with a goal
+  of its own, is the one step `views.next_step` chose** (since 2026-11-16,
+  item 2 of the plan; screen H1): the first of -- the state
+  file behind the disk (sync, free); no check this session, or files
+  changed since it (the check, at `shift+c`'s price); the agents never ran,
+  or files changed since they last looked (their typical and most figures
+  and what Enter does about the money: `fits today's budget`, `asks first`,
+  `past today's budget, so it asks`); an instruction `samt next` could
+  write (its most); else one line that there is nothing to do. The counts
+  and figures are read by code on the look's worker, and on a worker of
+  their own after a check (`cli.step_facts`, `views.StepFacts`). Enter on it
+  runs the same body its pane's row runs, through `watch.COMMANDS` (the
+  four items, then the question or, within the budget, the line that it
+  starts); when it ends, the look that follows recomputes it. Start here's
+  check and agents rows fold into it; Start here before the guide, the
+  guide's *Next*, and *Needs you* stay as they were: the row suggests and
+  requires nothing (the agent layer's rule 6). Every place the window prices `shift+c` (the hints, Home's
+  Start here and *Next step*, the status line while it runs, the line every screen shows
   before the first check) says what that check will cost by the rule
   `full_run` follows (`cli.needs_a_model`): `no model call` on a goal code
   checks end to end, `1 model call` otherwise and while it is not known

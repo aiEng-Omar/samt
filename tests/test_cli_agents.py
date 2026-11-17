@@ -42,6 +42,7 @@ from samt.cli import (
     main,
 )
 from samt.proposer import MODEL_ENV, ProposerError
+from samt.loader import load as load_inputs
 from samt.trust import Consent, Price, save
 
 runner = CliRunner()
@@ -903,3 +904,70 @@ def test_only_the_three_paid_steps_a_person_starts_may_skip_their_question():
     source = inspect.getsource(samt.cli)
     callers = [name for name, body in re.findall(r"\ndef (\w+)\((.*?)(?=\ndef |\Z)", source, re.S) if "budgeted(" in body and name != "budgeted"]
     assert sorted(callers) == ["agents_body", "investigator", "next_body"]
+
+
+# --- Home's one step: the stamps a run keeps (item 2 of the plan) -----
+
+
+def test_a_stored_run_keeps_the_stamps_of_the_files_it_walked_and_home_counts_from_them(monkeypatch, planted: Path):
+    import os
+    import time
+
+    result = agents_run(monkeypatch, planted)
+    assert result.exit_code == EXIT_OK, result.stderr
+    stored = findings.latest(planted)
+    assert stored is not None and "src/app/models.py" in stored.looked
+    snapshot = samt.cli.take(planted)
+    assert set(stored.looked) == {entry.path for entry in snapshot.files}
+    assert samt.cli.changed_since_stamps(planted, snapshot, stored.looked, stored.at) == 0
+    # A file written since with other bytes counts; one touched with the same bytes does not.
+    later = time.time() + 5
+    write(planted, "src/app/models.py", "class Claim:\n    pass\n")
+    readme = planted / "README.md"
+    os.utime(planted / "src/app/models.py", (later, later))
+    os.utime(readme, (later, later))
+    write(planted, "src/app/new.py", "")
+    snapshot = samt.cli.take(planted)
+    assert samt.cli.changed_since_stamps(planted, snapshot, stored.looked, stored.at) == 2
+    facts = samt.cli.step_facts(planted, snapshot, load_inputs(planted), None, behind=False)
+    assert facts is not None and facts.agents_since == 2 and facts.agents_at
+
+
+def test_a_result_stored_before_the_stamps_has_no_count(monkeypatch, planted: Path):
+    agents_run(monkeypatch, planted)
+    stored = findings.latest(planted)
+    monkeypatch.setattr(samt.cli.findings, "latest", lambda root: stored.model_copy(update={"looked": {}}))
+    facts = samt.cli.step_facts(planted, None, load_inputs(planted), None, behind=False)
+    assert facts is not None and facts.agents_since is None and facts.agents_at
+
+
+def test_the_files_changed_since_a_check_are_new_gone_or_written_after_it(tmp_path: Path):
+    from datetime import datetime, timedelta
+
+    root = tmp_path
+    for name in ("a.py", "b.py", "c.py"):
+        (root / name).write_text("", encoding="utf-8")
+    at = datetime.now() + timedelta(seconds=30)
+    # Nothing written after it: only the new and the gone count.
+    assert samt.cli.changed_since_check(root, ["a.py", "b.py", "d.py"], ["a.py", "b.py", "c.py"], at) == 2
+    before = datetime.now() - timedelta(seconds=30)
+    assert samt.cli.changed_since_check(root, ["a.py", "b.py"], ["a.py", "b.py"], before) == 2
+    # A check whose walk is not kept counts by stat alone.
+    assert samt.cli.changed_since_check(root, ["a.py", "b.py"], [], at) == 0
+
+
+def test_the_rows_money_words_fit_ask_first_and_past(monkeypatch, planted: Path):
+    monkeypatch.setattr(samt.cli, "listed_price", lambda model, provider, client=None: LISTED)
+    assert samt.cli.figures_words(0.03, 0.105) == "about $0.03, at most $0.11"
+    assert samt.cli.figures_words(None, 0.004) == "at most $0.01"
+    assert samt.cli.figures_words(None, None) == "no price to estimate with"
+    assert samt.cli.budget_words(planted, Consent(), 0.11) == "asks first"
+    save(planted, Consent(mode="automatic", daily_limit_usd=0.40, destination=samt.cli.destination(planted)))
+    budget = trust.load(planted)[0]
+    assert samt.cli.budget_words(planted, budget, 0.11) == "fits today's budget"
+    assert samt.cli.budget_words(planted, budget, 0.45) == "past today's budget, so it asks"
+    assert samt.cli.budget_words(planted, budget, None) == "asks first"
+    # The agents' second line counts their figures as `samt agents`' Cost: item does.
+    line = samt.cli.agents_figures(planted, budget, load_inputs(planted), samt.cli.take(planted))
+    assert re.fullmatch(r"(about \$\d+\.\d\d|under a cent), at most \$\d+\.\d\d · (fits today's budget|past today's budget, so it asks)", line)
+    assert samt.cli.figures_words(0.001, 0.02) == "under a cent, at most $0.02"

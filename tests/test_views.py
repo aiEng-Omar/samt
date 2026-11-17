@@ -881,10 +881,20 @@ def test_first_open_shows_the_goal_its_principles_and_starts_with_the_check(plan
     assert dict(status)["Agents"] == (home_views.NEVER_RUN,)
     assert dict(status)["State file"] == ("PROJECT_STATE.md in step with the disk",)
     assert dict(status)["Mode"] == ("manual: nothing on save",)
-    rows = home_views.start_here(facts)
+    # Set up with a goal of its own: the check and the agents fold into the
+    # *Next step* row (item 2 of the plan), the check first.
+    assert home_views.start_here(facts) == []
+    step = home_views.next_step(facts)
+    assert (step.words, step.press(), step.runs) == (
+        f"Check where the project stands ({NO_MODEL_CALL_PRICE})",
+        "Press shift+c or Enter to check.",
+        home_views.CHECK_RUNS,
+    )
+    # Not set up: Start here as before.
+    rows = home_views.start_here(replace(facts, set_up=False))[1:]
     assert [(row.number, row.press(), row.words) for row in rows] == [
-        ("1", "Press shift+c or Enter to check.", f"check the project against the goal ({NO_MODEL_CALL_PRICE})"),
-        ("2", "Press Enter to open Agents.", "the agents read the code against the goal (paid; asks first)"),
+        ("2", "Press shift+c or Enter to check.", f"check the project against the goal ({NO_MODEL_CALL_PRICE})"),
+        ("3", "Press Enter to open Agents.", "the agents read the code against the goal (paid; asks first)"),
     ]
     # The check row is the key's own row: Enter on it checks, opening nothing. The
     # agents' row opens their pane, whose own line runs them (step 8), and
@@ -933,8 +943,10 @@ def test_before_the_first_check_a_run_on_record_is_labelled_as_issued_then(plant
         line,
         "3 commits since the last full run (a1b2c3d)",
     )
-    # Start here stays beneath: the recorded run is display, never this session's.
-    assert home_views.start_here(facts)[0].runs == home_views.CHECK_RUNS
+    # The check is still the step: the recorded run is display, never this
+    # session's (since item 2 of the plan, the *Next step*
+    # row, where Start here's check row stood).
+    assert home_views.next_step(facts).runs == home_views.CHECK_RUNS
 
 
 @pytest.mark.parametrize("name", GOLDEN_NAMES)
@@ -1273,3 +1285,75 @@ def test_what_samt_next_could_write_is_said_by_kind_and_every_kind_has_its_words
     assert set(home_views.NAMED_KINDS) == set(instructions.KINDS)
     for one, more in home_views.NAMED_KINDS.values():
         assert not banned(one) and not banned(more)
+
+
+# --- Home's one step (item 2 of the plan) -----------------------------
+
+
+def stepped(planted: Path, **fields) -> home_views.Facts:
+    """A folder set up with a goal of its own, checked this session, the
+    agents run once and nothing changed since either: no step but the line."""
+    base = dict(
+        inputs=load(planted),
+        report=judged(planted).report,
+        price=NO_MODEL_CALL_PRICE,
+        agents=home_views.Agents(moment="2026-11-16 14:05", standing="1 finding"),
+        steps=home_views.StepFacts(checked_at="14:02", agents_since=0, agents_at="14:05"),
+    )
+    base.update(fields)
+    return home_views.Facts(**base)
+
+
+def test_next_step_is_the_first_of_six_that_applies_in_their_order(planted: Path):
+    named = (home_views.Named(kind="contradicted", phase=2, words="a Done line the disk disproves, 2.1"),)
+    steps = home_views.StepFacts(since_check=4, checked_at="14:02", agents_since=7, agents_at="11:40", agents_cost="about $0.03, at most $0.11 · fits today's budget", next_cost="at most $0.01 · asks first")
+    # 1: not set up, the goal missing or the scaffold, or just set up by the guide: no step.
+    assert home_views.next_step(stepped(planted, set_up=False)) is None
+    assert home_views.next_step(stepped(planted, scaffold=True)) is None
+    assert home_views.next_step(stepped(planted, missing=("FINAL_RESULT.md",))) is None
+    assert home_views.next_step(stepped(planted, guided=True, report=None)) is None
+    # 2: behind, before everything else.
+    every = stepped(planted, behind=True, report=None, agents=None, named=named, steps=steps)
+    assert home_views.next_step(every).words == "Bring PROJECT_STATE.md up to date (free)"
+    assert home_views.next_step(every).runs == "sync" and home_views.next_step(every).press() == "Press Enter to sync it."
+    # 3: no check this session, then files changed since it.
+    assert home_views.next_step(replace(every, behind=False)).words == "Check where the project stands (no model call)"
+    again = home_views.next_step(replace(every, behind=False, report=judged(planted).report, price="1 model call"))
+    assert again.words == "Check again: 4 files changed since 14:02 (1 model call)"
+    assert again.press() == "Press shift+c or Enter to check."
+    # 4: the agents never ran, or files changed since they last looked; their figures beneath.
+    checked = replace(every, behind=False, report=judged(planted).report, steps=replace(steps, since_check=0))
+    first = home_views.next_step(checked)
+    assert (first.words, first.more, first.press(), first.runs) == (
+        "Run the agents: they have not looked yet",
+        ("  about $0.03, at most $0.11 · fits today's budget",),
+        "Press Enter to run them.",
+        home_views.AGENTS_RUNS,
+    )
+    looked = replace(checked, agents=home_views.Agents(moment="2026-11-16 11:40", standing="1 finding"))
+    assert home_views.next_step(looked).words == "Run the agents: 7 files changed since they last looked"
+    older = replace(looked, steps=replace(looked.steps, agents_since=None))
+    assert home_views.next_step(older).words == "Run the agents: they last looked at 11:40"
+    # 5: an instruction samt next could write.
+    written = home_views.next_step(replace(looked, steps=replace(looked.steps, agents_since=0)))
+    assert (written.words, written.more, written.press(), written.runs) == (
+        "Write the next instruction for your coding agent: a Done line the disk disproves, 2.1",
+        ("  at most $0.01 · asks first",),
+        "Press Enter to write it.",
+        home_views.NEXT_RUNS,
+    )
+    # 6: nothing to do, one line.
+    assert home_views.next_step(stepped(planted)) == (
+        "Nothing to do now: checked 14:02, the agents looked at 14:05, nothing for samt next to write."
+    )
+
+
+def test_home_puts_the_step_first_and_the_chat_is_shown_it(planted: Path):
+    facts = stepped(planted, behind=True)
+    _, _, items = home_views.home(facts)
+    assert items[0] == home_views.Title(home_views.NEXT_STEP) and items[1].words == home_views.SYNC_STEP
+    text = home_views.home_text(facts)
+    assert home_views.NEXT_STEP in text and home_views.SYNC_STEP in text
+    # The line that there is nothing to do is a row Enter does nothing on.
+    _, _, quiet = home_views.home(stepped(planted))
+    assert quiet[1].runs is None and quiet[1].opens is None and quiet[1].press() == ""
