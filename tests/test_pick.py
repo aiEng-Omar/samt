@@ -93,9 +93,13 @@ def test_the_phrasings_cover_every_action_and_other_languages():
     assert ("should I run the agents?", "answer") in chat.PHRASINGS
 
 
-def test_no_destination_is_measured_until_the_user_records():
-    assert chat.PICK_MEASURED == frozenset()
-    assert not chat.measured(samt.cli.Destination(provider="openrouter", model=MODEL, base_url="https://openrouter.ai/api/v1"))
+def test_only_a_destination_whose_picks_were_recorded_all_right_is_measured():
+    # Recorded by the user on 2026-11-19: 21 of 21 right.
+    assert chat.PICK_MEASURED == frozenset({"openrouter--openai--gpt-6-luna"})
+    luna = samt.cli.Destination(provider="openrouter", model="openai/gpt-6-luna", base_url="https://openrouter.ai/api/v1")
+    assert chat.measured(luna)
+    assert not chat.measured(luna.model_copy(update={"model": "openai/gpt-4.1"}))
+    assert not chat.measured(luna.model_copy(update={"provider": "local", "base_url": "http://localhost:11434/v1"}))
 
 
 # --- the window ------------------------------------------------------------------------
@@ -169,6 +173,7 @@ def started_commands(monkeypatch) -> list[tuple[str, bool]]:
 @pytest.mark.parametrize("action", ["agents", "next"])
 async def test_a_paid_action_picked_by_an_unmeasured_model_starts_its_row_and_asks(monkeypatch, planted: Path, action):
     seen = started_commands(monkeypatch)
+    monkeypatch.setattr(samt.watch, "pick_measured", lambda destination: False)
     client = ScriptedClient(picked(action))
     app, _, _ = make_app(planted, pick=scripted_pick(client, []), consent=Consent(mode="automatic", daily_limit_usd=10.0))
     async with app.run_test(size=(100, 30)) as pilot:
@@ -214,6 +219,7 @@ async def test_free_picks_start_at_once(planted: Path):
 
 @pytest.mark.anyio
 async def test_a_check_picked_starts_when_free_and_asks_for_shift_c_when_paid(monkeypatch, planted: Path):
+    monkeypatch.setattr(samt.watch, "pick_measured", lambda destination: False)
     client = ScriptedClient(picked("check"), picked("check"))
     app, calls, _ = make_app(planted, pick=scripted_pick(client, []))
     async with app.run_test(size=(100, 30)) as pilot:
@@ -228,6 +234,30 @@ async def test_a_check_picked_starts_when_free_and_asks_for_shift_c_when_paid(mo
         await pilot.pause()
         assert app.session.runs == 1 and calls == [planted]
         assert app.session.transcript[-1][1].endswith("(asks: press shift+c to check, 1 model call)")
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("fits", [True, False])
+async def test_a_measured_model_s_paid_check_starts_within_the_budget_and_asks_past_it(monkeypatch, planted: Path, fits):
+    # The check's most is faked: the real figure reads the provider's list.
+    monkeypatch.setattr(samt.watch, "pick_measured", lambda destination: True)
+    monkeypatch.setattr(samt.watch, "check_most", lambda root: 0.01)
+    monkeypatch.setattr(samt.watch, "within_budget", lambda root, most: fits and most == 0.01)
+    client = ScriptedClient(picked("check"))
+    app, calls, _ = make_app(planted, pick=scripted_pick(client, []))
+    async with app.run_test(size=(100, 30)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        app.session.model_needed = True
+        await type_and_enter(app, pilot, "check")
+        await settle(app, pilot, lambda: finished(app, Tier.CHAT) == 1)
+        if fits:
+            await settle(app, pilot, lambda: app.session.runs == 1)
+            assert "asks" not in app.session.transcript[-1][1]
+        else:
+            await pilot.pause()
+            assert app.session.runs == 0
+            assert app.session.transcript[-1][1].endswith("(asks: press shift+c to check, 1 model call)")
+    assert calls == ([planted] if fits else [])
 
 
 @pytest.mark.anyio

@@ -767,13 +767,14 @@ the same bytes for the same words on every build (the recordings rest on it)."""
 PICK_MAX_TOKENS = 200
 """A forced call with one enum field: a few tokens back."""
 
-PICK_MEASURED: frozenset[str] = frozenset()
+PICK_MEASURED: frozenset[str] = frozenset({"openrouter--openai--gpt-6-luna"})
 """The destinations (`measure.slug`) whose recorded picks were every one
 right over `PHRASINGS`: a paid action the chat picks starts within the
 budget only for these; for every other it asks, even within the budget
 (question 3 of the plan). Pinned equal to the recordings under
-`tests/fixtures/pick/` by `tests/golden/test_pick_recorded.py`. Empty until
-the user records."""
+`tests/fixtures/pick/` by `tests/golden/test_pick_recorded.py`. The first,
+recorded by the user on 2026-11-19: `openai/gpt-6-luna` on OpenRouter, 21 of
+21 right, $0.00075."""
 
 PHRASINGS: tuple[tuple[str, str], ...] = (
     ("check", "check"),
