@@ -927,18 +927,21 @@ def transcripts() -> dict[tuple[str, str], list[dict[str, Any]]]:
 
 LUNA = "openrouter--openai--gpt-6-luna"
 SCORED: dict[tuple[str, str], Metrics] = {
-    # The fix-round runs of step 4 of the plan,
-    # recorded 2026-11-11 on the prompt at 99aacda: below the bar, kept
-    # (decided 2026-11-11) over step 4's first prompt (3165f73: 5/16 on the
-    # eight older cases on both runs, inverted rules 1 and 2). On those
-    # eight: run1 7/16, run2 10/16, no inverted rule. What stays short --
-    # behaviours on one `def main`, principle leaks -- is in the ideas list.
+    # Recorded 2026-11-21 on the prompt of fix/trials-draft-next-window (a
+    # line to reach is false today; one behaviour, one symbol; a principle
+    # never a behaviour). Up from the 2026-11-11 runs on the prompt at
+    # 99aacda (run1 7/19, run2 10/19, tested 3/9 on both, leaks 2 on both,
+    # one existence-only line in run2). run1 17/19, tested 5/9, leaks 1;
+    # run2 13/19, tested 0/9, leaks 2; no inverted rule on either. Both
+    # stay below the bar: behaviour recall under 0.9 (17/19 is 0.89) and a
+    # principle leaked into a criterion on each run (the ideas list, "What
+    # the draft's recordings still miss").
     (LUNA, "run1"): Metrics(
-        named=19, covered=7, tested_named=9, tested=3, existence_only=0, principles=6, placed=5,
-        leaks=2, text_drops=0, padded=(), vague_asked=True, rules=1, ruled=1, described=0, inverted=0,
+        named=19, covered=17, tested_named=9, tested=5, existence_only=0, principles=6, placed=5,
+        leaks=1, text_drops=0, padded=(), vague_asked=True, rules=1, ruled=1, described=0, inverted=0,
     ),
     (LUNA, "run2"): Metrics(
-        named=19, covered=10, tested_named=9, tested=3, existence_only=1, principles=6, placed=5,
+        named=19, covered=13, tested_named=9, tested=0, existence_only=0, principles=6, placed=5,
         leaks=2, text_drops=0, padded=(), vague_asked=True, rules=1, ruled=1, described=0, inverted=0,
     ),
 }
