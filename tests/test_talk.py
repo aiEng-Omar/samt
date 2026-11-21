@@ -355,7 +355,10 @@ def test_samt_next_s_edit_reads_the_pane_s_waiting_never_the_terminal_s_buffer(m
     from samt import instructions, screen
     from samt.watch import Bridge
 
-    monkeypatch.setattr(screen, "typed_ahead", lambda: True)
+    # A paste of two lines then Enter: waiting after each line of the paste,
+    # nothing after it (an empty line with more waiting is kept since 2026-11-21).
+    left = [True, True, False]
+    monkeypatch.setattr(screen, "typed_ahead", lambda: left.pop(0) if left else False)
     prompts: list[str] = []
     typed = iter(["first", "second", ""])
 

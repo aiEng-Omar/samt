@@ -627,14 +627,15 @@ def test_the_body_is_report_py_lines_and_nothing_else(planted: Path):
     for phase in run.report.phases:
         if expected:
             expected.append("")
-        expected.extend(phase_lines(phase, current=phase.number == run.report.current_phase))
+        # Each failed check's wording once under its claim (2026-11-21).
+        expected.extend(phase_lines(phase, current=phase.number == run.report.current_phase, once=True))
     assert body(s) == expected
     # The headline first, the `!` bars that frame it on paper left out, every
     # other line as report.py printed it.
     assert banner(s)[0] == HEADLINE and "> src/app/report.py" in "\n".join(banner(s))
     from samt.report import BANNER, contradiction_lines
 
-    assert banner(s) == [line for line in contradiction_lines(run.report.contradictions) if line != BANNER]
+    assert banner(s) == [line for line in contradiction_lines(run.report.contradictions, once=True) if line != BANNER]
 
 
 def test_the_header_states_the_cost_before_and_after_a_run(planted: Path):
