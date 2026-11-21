@@ -127,8 +127,8 @@ def prompt_digest() -> str:
 
 
 STALE = (
-    "recorded on an earlier prompt (principles as a name and a rule, step 4 of "
-    "the plan); paid to re-record: "
+    "recorded on an earlier prompt (a line to reach is false today, 2026-11-21); "
+    "paid to re-record: "
     "SAMT_RECORD=1 uv run pytest tests/test_draft.py -k test_record_fixture -s"
 )
 needs_fixture = pytest.mark.skipif(
@@ -573,11 +573,11 @@ def test_an_outcome_is_one_line_in_the_persons_words_and_never_a_verdict(tmp_pat
             criterion("the store is VERIFIED to work"),
             criterion("   "),
             criterion("works with tox installed"),  # a file criterion that reads as a command result
-            criterion("works with tox installed", kind="test_passes", argv=["uv", "run", "pytest"]),
+            criterion("works with tox installed", kind="test_passes", argv=["uv", "run", "pytest", "tests/test_tox.py"]),
         ]),
     )
     admitted = admit(shapes, root=root, snapshot_text=outline(root), runner=UV_PYTEST)
-    assert admitted.phases == (Kept("Words", ("`uv run pytest` passes: works with tox installed",)),)
+    assert admitted.phases == (Kept("Words", ("`uv run pytest tests/test_tox.py` passes: works with tox installed",)),)
     reasons = [line.split(": ", 1)[1] for line in admitted.dropped[:5]]
     assert reasons == [
         "outcome spans more than one line",
@@ -1149,9 +1149,9 @@ def test_a_paired_line_needs_the_projects_own_command_like_any_command(tmp_path:
     assert none.dropped[0] == f"1.1: {NO_RUNNER}"
 
 
-def test_a_paired_line_is_never_a_guard_even_when_its_symbol_is_already_there(tmp_path: Path):
-    # `class Store` is in src/app.py today. Whether the command passes is not
-    # something the listing can say, so the line is something to reach.
+def test_a_paired_line_naming_a_new_test_file_is_never_a_guard_even_when_its_symbol_is_already_there(tmp_path: Path):
+    # `class Store` is in src/app.py today, but tests/test_store.py is not:
+    # the line is false until the work adds it, so it is something to reach.
     root = project(tmp_path)
     admitted = admit(
         a_draft(("Storage", [paired(path="src/app.py", symbol="class Store")])),
@@ -1161,6 +1161,79 @@ def test_a_paired_line_is_never_a_guard_even_when_its_symbol_is_already_there(tm
     )
     [line] = admitted.phases[0].lines
     assert not guard(line) and admitted.guards == () and admitted.checks == 1
+
+
+def command_line(argv: list[str], outcome: str = "search ignores letter case") -> DraftCriterion:
+    return DraftCriterion(covers=NAMED, outcome=outcome, anchor=CommandAnchor(kind="test_passes", argv=argv))
+
+
+def admitted_of(root: Path, *lines: DraftCriterion) -> Admitted:
+    return admit(a_draft(("Fix", list(lines))), root=root, snapshot_text=outline(root), runner=UV_PYTEST)
+
+
+def test_a_test_line_that_names_nothing_the_work_adds_on_a_folder_with_code_is_a_guard(tmp_path: Path):
+    """The trial of 2026-11-21: on a folder with code the draft wrote
+    "`uv run pytest` passes" lines that already held, and the check had the
+    goal reached at once. A line to reach is false today."""
+    root = project(tmp_path)
+    (root / "tests" / "test_store.py").write_text("def test_save():\n    pass\n", encoding="utf-8")
+    for argv in (
+        ["uv", "run", "pytest"],
+        ["uv", "run", "pytest", "tests/test_store.py"],
+        ["uv", "run", "pytest", "tests/test_store.py::test_save"],
+        ["uv", "run", "pytest", "-k", "search_ignores_case"],
+    ):
+        admitted = admitted_of(root, command_line(argv))
+        [line] = admitted.phases[0].lines
+        assert guard(line) and admitted.checks == 0, argv
+        assert admitted.reasons == (f"`{' '.join(argv)}` {draft.MAY_PASS}",)
+    # A paired line whose symbol is already declared, on the command alone.
+    admitted = admitted_of(root, paired(argv=["uv", "run", "pytest"], path="src/app.py", symbol="class Store"))
+    assert guard(admitted.phases[0].lines[0]) and admitted.checks == 0
+
+
+def test_a_test_line_naming_a_new_test_file_function_or_symbol_is_work_to_reach(tmp_path: Path):
+    root = project(tmp_path)
+    (root / "tests" / "test_store.py").write_text("def test_save():\n    pass\n", encoding="utf-8")
+    for line in (
+        command_line(["uv", "run", "pytest", "tests/test_search.py"]),
+        command_line(["uv", "run", "pytest", "tests/test_store.py::test_search_ignores_case"]),
+        paired(argv=["uv", "run", "pytest"], path="src/app.py", symbol="def search"),
+    ):
+        admitted = admitted_of(root, line)
+        assert not guard(admitted.phases[0].lines[0]) and admitted.checks == 1, line
+    # A folder with no code yet: nothing there a test could already pass on.
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    (empty / "pyproject.toml").write_text('[project]\nname = "app"\n', encoding="utf-8")
+    admitted = admitted_of(empty, command_line(["uv", "run", "pytest"]))
+    assert not guard(admitted.phases[0].lines[0]) and admitted.checks == 1
+
+
+def test_a_draft_whose_lines_may_all_already_pass_is_refused_as_nothing_new_and_says_why(tmp_path: Path):
+    root = project(tmp_path)
+    held = drafted({"title": "Fix", "criteria": [
+        {"outcome": "search ignores letter case", "anchor": {"kind": "test_passes", "argv": ["pytest"]}},
+    ]})
+    client = ScriptedClient(held, drafted())
+    approved, terminal = session(root, client, "fix the search", "c", "add a test for it", "y")
+    assert approved is not None
+    assert draft.REFUSED_TITLES[draft.NOTHING_NEW] in terminal.said
+    assert draft.REFUSED_TITLES[ALL_GUARDS] not in terminal.said
+    told = client.calls[1]["messages"][2]["content"]
+    assert draft.NOTHING_NEW in told and "kept as a guard (it may already pass, not progress): 1.1" in told
+    # Beside lines to reach, the guard is said as one that may pass, never as working.
+    mixed = admitted_of(root, command_line(["uv", "run", "pytest"]), command_line(["uv", "run", "pytest", "tests/test_new.py"], "a new test"))
+    said = draft.guard_lines(mixed)
+    assert " ".join(said[:2]) == draft.may_pass_head(1) and "  - search ignores letter case" in said
+    assert not any("already work" in line for line in said)
+
+
+def test_the_prompt_says_a_line_to_reach_is_false_today():
+    system = build_request("x", (), "", model=MODEL, runner=UV_PYTEST, questions_left=True)["system"]
+    assert "A criterion to reach is false today" in system
+    assert "tests/test_store.py::test_search_ignores_case" in system
+    assert "names something not there yet" in system
 
 
 def test_the_prompt_offers_the_paired_anchor_only_with_a_runner_and_the_files_document_the_shape(tmp_path: Path):

@@ -34,7 +34,21 @@ or discards. It draws the agent layer's rules into code:
   more call or Enter to stop). The listing shapes the questions; it never
   becomes the answer. A test feeds a draft made of existing files and
   symbols and pins that every line comes back as a guard and the draft is
-  refused as a goal.
+  refused as a goal. **A line to reach is false today, a test line too**
+  (moved 2026-11-21, from a trial: on a folder with code the draft wrote
+  "`uv run pytest` passes" lines that already held, and the check had the
+  goal reached at once). A command line, paired or not, is a guard when it
+  names nothing the work adds on a folder whose outline lists any symbol
+  (`draft._names_new`: a test file not on disk, a `path::name` test
+  function the outline does not list in that file, or, for a paired line,
+  a subject the outline does not declare); on a folder with no code it
+  stays a line to reach. Whether it passes is still not something the
+  listing can say, so it is never said to work: its summary is "N test
+  lines name nothing the work adds, so they may already pass"
+  (`draft.may_pass_head`), and a draft of such guards alone is refused as
+  `draft.NOTHING_NEW` ("Nothing in this draft is new work"), not as one
+  that already works. The prompt says it: a bug fix is reached by a new
+  test file, a test function the work adds, or a symbol the work adds.
 - **A guard is watched, never counted.** `models.guard` — the line starts
   with `guard:`, the `TODO` placeholder's mechanism, so the loader does not
   change; delete the word and it is a criterion to reach, delete the line
@@ -86,8 +100,9 @@ or discards. It draws the agent layer's rules into code:
   without importing the module that works on a copy) fails its checks
   too (`draft.NOT_PROBEABLE`): a pair the probe cannot ask about would
   read `not probed` on every run, and the command alone is the honest
-  line. A paired line is never a guard: whether its command passes is not
-  something the listing can say.
+  line. A paired line is a guard only as any command line is (above):
+  when its subject is already declared and its command names nothing the
+  work adds.
 - **Commands are quoted from the manifest.** The `test_passes` anchor is on
   the wire only when `init.detect_runner` found a runner (the proposer's
   `askable` idea: a capability that is off is not offered) and its argv must

@@ -74,12 +74,14 @@ from samt.languages import PROBED, for_path, probeable
 from samt.loader import FINAL_RESULT, PROJECT_STATE
 from samt.models import (
     GUARD,
+    WRAPPER,
     ContainsEvidence,
     FileExistsEvidence,
     TestPassesEvidence,
     Verdict,
     command_shaped,
     placeholder,
+    runner_of,
     symbol_anchors,
 )
 from samt.proposer import (
@@ -288,7 +290,11 @@ not what is true today. Never derive a criterion from the listing: a criterion \
 that already holds because a file or symbol already exists is not progress — \
 the checker keeps such a line only as a guard that must stay true, and refuses \
 a draft made of nothing else. Use the listing to ask sharper questions and to \
-name where new things will go.
+name where new things will go. A criterion to reach is false today: a test \
+command alone, or a test file that is already there, may already pass, so the \
+checker keeps such a line only as a guard. A bug fix is reached by a line that \
+is false until the work is done: a new test file, a test function the work adds \
+(tests/test_store.py::test_search_ignores_case), or a symbol the work adds.
 
 Answer by calling the tool with one of two turns:
 
@@ -356,10 +362,15 @@ thing, a test that it works. The checker then also confirms that the test \
 really depends on that symbol, so a test that was emptied to make it pass is \
 caught. In a file of any other language the checker cannot confirm that yet, \
 so a behaviour there keeps its contains line.
-- test_passes: the command alone, as a list of tokens, optionally followed by \
-one test path — {example}. The tokens must start with exactly {argv}; any \
-other runner is discarded. Use it when a test shows an outcome no one symbol \
-does.
+- test_passes: the command, as a list of tokens, followed by one test path — \
+{example} — or one test function as path::name. The tokens must start with \
+exactly {argv}; any other runner is discarded. Use it when a test shows an \
+outcome no one symbol does.
+
+A test line counts as work to reach only when it names something not there \
+yet: a test file that does not exist, a test function the file does not \
+define, or, for test_checks, a symbol the code does not declare. The command \
+alone may already pass on code that exists.
 """
 
 TOOL_DESCRIPTION = (
@@ -1020,14 +1031,26 @@ def _already(
 ) -> str | None:
     """Why the line is a guard, or None when it is something to reach: a
     `file_exists` anchor whose path is on disk, a `contains` anchor whose
-    symbol the outline already lists (the proposer's own `quotable` rule). A
-    command anchor, paired or not, is never asked: whether a command passes
-    is not something the listing can say.
+    symbol the outline already lists (the proposer's own `quotable` rule),
+    and -- since 2026-11-21 -- a command, paired or not, that names nothing
+    the work adds on a folder that already has code (`_names_new`): whether
+    it passes is not something the listing can say, but it may pass today,
+    and a line that may already hold is not progress (a trial's draft wrote
+    "`uv run pytest` passes" on a folder with code, and the check had the
+    goal reached at once).
     Asked only after `_problem` said nothing, so a guard passes every other
     rule a criterion passes."""
     anchor = criterion.anchor
     if isinstance(anchor, (CommandAnchor, PairedAnchor)):
-        return None
+        if isinstance(anchor, PairedAnchor) and anchor.symbol.strip() not in quotable(
+            outline.get(_normalise(anchor.path), frozenset())
+        ):
+            return None  # a symbol the work adds: the line is false until it is there
+        if _names_new(anchor.argv, root, outline) or not any(outline.values()):
+            # Something the work adds, or no code at all yet: nothing here
+            # that a test could already pass on.
+            return None
+        return f"`{' '.join(anchor.argv)}` {MAY_PASS}"
     path = _normalise(anchor.path)
     if isinstance(anchor, FileAnchor):
         return f"`{path}` {EXISTS}" if (root / path).exists() else None
@@ -1035,6 +1058,36 @@ def _already(
     if symbol in quotable(outline.get(path, frozenset())):
         return f"`{symbol}` in `{path}` {DECLARED}"
     return None
+
+
+MAY_PASS = "names no test file, test function or symbol the work adds, so it may already pass"
+
+
+def _names_new(argv: Sequence[str], root: Path, outline: dict[str, frozenset[str]]) -> bool:
+    """Does the command name something the work adds -- a test file not on
+    disk, or a test function (`path::name`) the outline does not list in
+    that file? Read from the tokens after the runner that are not options
+    and read as a path (a slash or a suffix): a `-k` expression or a
+    runner's filter word says nothing the disk can answer, so it names
+    nothing new."""
+    argv = tuple(argv)
+    runner = runner_of(argv)
+    if runner is None:
+        return False
+    start = (len(WRAPPER) if argv[: len(WRAPPER)] == WRAPPER else 0) + len(runner)
+    for token in argv[start:]:
+        if token.startswith("-"):
+            continue
+        path, *names = token.split("::")
+        path = _normalise(path)
+        if not path or not ("/" in path or PurePosixPath(path).suffix):
+            continue
+        if not (root / path).exists():
+            return True
+        heads = outline.get(path, frozenset())
+        if any(not any(re.search(rf"\b{re.escape(name)}\b", head) for head in heads) for name in names if name):
+            return True
+    return False
 
 
 def _subject_problem(criterion: DraftCriterion) -> str | None:
@@ -1209,7 +1262,19 @@ ALL_GUARDS = (
 )
 """What the model is told after a refused draft (the checker's notes, sent
 with the change): unchanged by the screens, which say `REFUSED_TITLES`."""
-REFUSED_TITLES = {NOTHING_SURVIVED: "Nothing in this draft could be checked", ALL_GUARDS: "All of this already works here"}
+NOTHING_NEW = (
+    "Nothing in this draft is false today: every line already holds, or quotes a test "
+    "command that names no test file, test function or symbol the work adds, so it may already pass.\n"
+    "A goal with nothing left to reach checks nothing: name the new test file, the new "
+    "test function (path::name) or the symbol the work adds."
+)
+"""`ALL_GUARDS` where a test line is among the guards: "already works" is
+not something the listing can say of a command (2026-11-21)."""
+REFUSED_TITLES = {
+    NOTHING_SURVIVED: "Nothing in this draft could be checked",
+    ALL_GUARDS: "All of this already works here",
+    NOTHING_NEW: "Nothing in this draft is new work",
+}
 REFUSED_PLAIN = "A goal needs something still to build."
 REFUSED_ROWS = ("Say what is still to build", "Back to the description")
 REFUSED_LETTERS = (CHANGE_KEY, "n")
@@ -1231,17 +1296,29 @@ def guards_head(count: int) -> str:
     return f"{count} things in your goal already work today; samt will keep watching them:"
 
 
+def may_pass_head(count: int) -> str:
+    """The head of the test lines kept as guards: they may pass today, which
+    the listing cannot say, so never "already works"."""
+    if count == 1:
+        return "1 test line names nothing the work adds, so it may already pass; samt watches it and never counts it as progress:"
+    return f"{count} test lines name nothing the work adds, so they may already pass; samt watches them and never counts them as progress:"
+
+
 def guard_lines(admitted: Admitted) -> list[str]:
     """The summary shown after the draft: how many lines already hold, each
     as its outcome sentence — never a path or a symbol, which the person may
-    not be able to judge — and how to remove one. Empty without a guard."""
+    not be able to judge — then the test lines that may already pass, and
+    how to remove one. Empty without a guard."""
     if not admitted.guards:
         return []
-    return [
-        guards_head(len(admitted.guards)),
-        *(f"  - {outcome}" for _, outcome in admitted.guards),
-        GUARDS_TAIL,
-    ]
+    held = [outcome for (_, outcome), reason in zip(admitted.guards, admitted.reasons) if not reason.endswith(MAY_PASS)]
+    may = [outcome for (_, outcome), reason in zip(admitted.guards, admitted.reasons) if reason.endswith(MAY_PASS)]
+    lines: list[str] = []
+    if held:
+        lines += [guards_head(len(held)), *(f"  - {outcome}" for outcome in held)]
+    if may:
+        lines += [*screen.wrap(may_pass_head(len(may)), indent="", first=""), *(f"  - {outcome}" for outcome in may)]
+    return [*lines, GUARDS_TAIL]
 
 
 @dataclass(frozen=True)
@@ -1431,7 +1508,13 @@ def run(
         # A draft with nothing to reach is not a goal: nothing survived, or
         # everything that did already holds. Either way: say why, then one
         # more call or back to the description.
-        refused = NOTHING_SURVIVED if not admitted.phases else ALL_GUARDS if not admitted.checks else None
+        refused = (
+            NOTHING_SURVIVED
+            if not admitted.phases
+            else (NOTHING_NEW if any(reason.endswith(MAY_PASS) for reason in admitted.reasons) else ALL_GUARDS)
+            if not admitted.checks
+            else None
+        )
 
         def review() -> None:
             """The draft and what the checks said of it: the review's screen."""
@@ -1539,7 +1622,7 @@ def run(
                 for where, path in admitted.existence
             ),
             *(
-                f"kept as a guard (already true today, not progress): {where} {outcome} — {reason}"
+                f"kept as a guard ({'it may already pass' if reason.endswith(MAY_PASS) else 'already true today'}, not progress): {where} {outcome} — {reason}"
                 for (where, outcome), reason in zip(admitted.guards, admitted.reasons)
             ),
             *([refused] if refused else []),

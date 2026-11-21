@@ -957,8 +957,8 @@ def on_this_prompt() -> bool:
 needs_transcripts = pytest.mark.skipif(
     not transcripts() or not on_this_prompt(),
     reason=(
-        "recorded on an earlier prompt, or not yet (principles as a name and a rule, step 4 of "
-        f"the plan); paid to re-record: {RECORD_COMMAND}, then run2"
+        "recorded on an earlier prompt, or not yet (a line to reach is false today, 2026-11-21); "
+        f"paid to re-record: {RECORD_COMMAND}, then run2"
     ),
 )
 
