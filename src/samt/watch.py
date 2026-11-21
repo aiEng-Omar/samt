@@ -282,6 +282,7 @@ from samt.loader import FINAL_RESULT, PROJECT_STATE, LoaderError, casefolds, loa
 from samt.models import Inputs, Snapshot, Verdict
 from samt.proposer import ProposerError, resolve_model, selected
 from samt.screen import (
+    PASTE_BREAK,
     WIDTH,
     YES_NO,
     Breaks,
@@ -293,6 +294,7 @@ from samt.screen import (
     other_script,
     money,
     plural,
+    unbroken,
 )
 from samt.screen import door
 from samt.screen import doors as screen_doors
@@ -4306,11 +4308,20 @@ class AnswerField(Input):
     def _on_paste(self, event: Paste) -> None:
         """A paragraph pasted arrives whole (screens rule 9): the field holds
         one line and `Input` would keep the first, so its lines are joined
-        with a space. Never split into answers, as a terminal's buffer would
-        split them: a line of a paste must not answer a question not yet on
-        screen. A key is not a paragraph, and keeps `Input`'s rule."""
+        with `screen.PASTE_BREAK`, which the answer gives back as line breaks
+        (`WatchApp.on_input_submitted`): a pasted issue keeps its paragraphs
+        and its code's lines and indents (a trial of 2026-11-21; until then
+        the lines were joined with a space). Never split into answers, as a
+        terminal's buffer would split them: a line of a paste must not answer
+        a question not yet on screen. A key is not a paragraph, and keeps
+        `Input`'s rule."""
         if not self.password:
-            event.text = " ".join(line.strip() for line in event.text.splitlines() if line.strip())
+            lines = [line.rstrip() for line in event.text.replace(PASTE_BREAK, " ").splitlines()]
+            while lines and not lines[0].strip():
+                lines.pop(0)
+            while lines and not lines[-1].strip():
+                lines.pop()
+            event.text = PASTE_BREAK.join(lines)
 
 
 class HiddenField(AnswerField):
@@ -5970,8 +5981,8 @@ class WatchApp(App[None]):
     def on_input_submitted(self, event: Input.Submitted) -> None:
         if isinstance(event.input, AnswerField):
             # Cleared before anything else: a hidden answer is handed to the
-            # command and kept by no widget.
-            line = event.value
+            # command and kept by no widget. A paste's line breaks come back.
+            line = event.value if event.input.password else unbroken(event.value)
             event.input.value = ""
             waiting = self.session.waiting
             if waiting is not None and waiting.choices and not line.strip():

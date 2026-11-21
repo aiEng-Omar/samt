@@ -1245,8 +1245,12 @@ def test_one_enter_answers_a_paragraph_and_a_paste_waiting_is_read_whole():
     text, prompts = reading("line one", "line two", "line three", "the next answer", waiting=(True, True, False))
     assert text == "line one\nline two\nline three"
     assert prompts == ["> ", "", ""]
-    # An empty line still ends it, waiting or not.
-    assert reading("line one", "", "line three", waiting=(True, True)) == ("line one", ["> ", ""])
+    # An empty line inside a paste -- more of it still waiting -- is kept, so
+    # a pasted issue's paragraphs arrive as one answer (2026-11-21); an empty
+    # line with nothing waiting ends it.
+    assert reading("line one", "", "line three", "next", waiting=(True, True, False)) == ("line one\n\nline three", ["> ", "", ""])
+    assert reading("line one", "", "line three", waiting=(True, False)) == ("line one", ["> ", ""])
+    assert reading("", "line two", waiting=(True,)) == ("", ["> "])
     # Enter at the first line is the empty answer; end of input ends it too.
     assert reading("") == ("", ["> "])
     assert reading() == ("", ["> "])

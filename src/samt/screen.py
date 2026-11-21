@@ -327,11 +327,19 @@ def paragraph(ask: Callable[[str], str], waiting: Callable[[], bool] | None = No
     each caller reads as before. `Cancelled` is raised through: what was
     typed before it is not an answer, and would be sent as one.
 
+    An empty line inside a paste -- one with more of the paste still waiting
+    -- is kept, so a pasted issue's paragraphs and code arrive as one answer
+    (a trial of 2026-11-21: the first blank line of a GitHub issue ended the
+    description and the rest answered the questions after it); an empty line
+    with nothing waiting ends it.
+
     In the window nothing is ever waiting (`Bridge.talk`) and the field
-    joins a pasted paragraph into its one line (`AnswerField._on_paste`), so
-    the first line is the answer. At a terminal, a paste that arrives slower
-    than its first line is read ends at the lines that had arrived, and the
-    rest is read by the next question, as a terminal's buffer always has it."""
+    keeps a pasted paragraph's line breaks in its one line as `PASTE_BREAK`,
+    given back as line breaks when it is answered (`AnswerField._on_paste`),
+    so the first line is the answer. At a terminal, a paste that arrives
+    slower than its first line is read ends at the lines that had arrived,
+    and the rest is read by the next question, as a terminal's buffer always
+    has it."""
     waiting = waiting or typed_ahead
     lines: list[str] = []
     prompt = "> "
@@ -343,12 +351,27 @@ def paragraph(ask: Callable[[str], str], waiting: Callable[[], bool] | None = No
         except EOFError:
             break
         if not line.strip():
+            if lines and waiting():
+                lines.append("")
+                prompt = ""
+                continue
             break
         lines.append(line.rstrip())
         if not waiting():
             break
         prompt = ""
     return "\n".join(lines).strip()
+
+
+PASTE_BREAK = "⏎"
+"""A pasted line break as the window's one-line field holds it: shown
+between the paste's lines, and a line break again in the answer."""
+
+
+def unbroken(line: str) -> str:
+    """An answer typed in the window's field with its pasted line breaks
+    given back (`PASTE_BREAK`)."""
+    return line.replace(PASTE_BREAK, "\n")
 
 
 def typed_ahead() -> bool:

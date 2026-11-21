@@ -5339,7 +5339,9 @@ async def test_a_note_edited_by_hand_is_said_where_the_closing_steps_were(tmp_pa
 @pytest.mark.anyio
 async def test_a_paragraph_pasted_at_the_description_arrives_whole(tmp_path: Path, first_minute):
     """`Input` keeps a paste's first line; the description is a paragraph, and
-    a person pastes one. Joined in the field, nothing answered by it."""
+    a person pastes one. Joined in the field with its line breaks shown,
+    nothing answered by it, and given back whole: a pasted issue keeps its
+    paragraphs and its code's indents (2026-11-21)."""
     from textual.events import Paste
 
     root = scaffold_folder(tmp_path / "notes")
@@ -5351,15 +5353,15 @@ async def test_a_paragraph_pasted_at_the_description_arrives_whole(tmp_path: Pat
         await reached(app, pilot, lambda: app.session.waiting is not None and app.session.waiting.asking == "> ")
         field = app.focused
         count = len(app.session.talks["home"].lines)
-        field.post_message(Paste("a todo app\r\n\r\nthat keeps items\nacross restarts\n"))
-        await reached(app, pilot, lambda: field.value == "a todo app that keeps items across restarts")
+        field.post_message(Paste("a todo app\r\n\r\nthat keeps items\n    across restarts\n"))
+        await reached(app, pilot, lambda: field.value == "a todo app⏎⏎that keeps items⏎    across restarts")
         # It answered nothing: the same question waits, until Enter.
         assert app.session.waiting.asking == "> " and len(app.session.talks["home"].lines) == count
         await pilot.press("enter")
         await answer_setup(app, pilot, ["", "n", "none"], screen="home")
         assert app.session.talks["home"].code == 0
     [call] = first_minute.calls
-    assert "a todo app that keeps items across restarts" in str(call)
+    assert repr("a todo app\n\nthat keeps items\n    across restarts")[1:-1] in str(call)
 
 
 @pytest.mark.anyio
@@ -8051,7 +8053,7 @@ async def test_ctrl_q_quits_from_inside_an_answer_field_asked_first_and_ctrl_q_a
 @pytest.mark.anyio
 async def test_a_pasted_paragraph_from_the_log_arrives_once_with_one_enter(planted: Path):
     """Item 5: the paste logger on 2026-11-04 showed one `Paste` event, then one
-    Enter key. The answer is the paragraph, joined, once."""
+    Enter key. The answer is the paragraph, its line break kept, once."""
     from textual import events
 
     gate, answers = threading.Event(), []
@@ -8067,7 +8069,7 @@ async def test_a_pasted_paragraph_from_the_log_arrives_once_with_one_enter(plant
         await reached(app, pilot, lambda: len(answers) == 1)
         await pilot.press("escape")
         await settle(app, pilot, lambda: app.session.busy is None)
-    assert answers == ["A CLI to manage a small shop's stock. Works offline.", None]
+    assert answers == ["A CLI to manage a small shop's stock.\nWorks offline.", None]
 
 
 def test_the_copy_block_is_the_latest_whole_one():

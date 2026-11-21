@@ -3679,6 +3679,7 @@ cannot be contradicted by a failing command.
 - 2026-11-21 -- fix 2 of the trials (one behaviour, one symbol; offline, no model called), on the `fix/trials-draft-next-window` branch: `src/samt/draft.py` -- `admit` leaves out a line whose symbol an earlier kept line already checks (`SAME_SYMBOL`, `_plain_same`, `_subject_of`), a paired one kept as its command, and the prompt's contains anchor says one behaviour, one symbol with the example; `tests/test_draft.py` -- a test of four `def main` lines and a paired one; `docs/boundaries/draft.md` -- the rule.
 - 2026-11-21 -- fix 3 of the trials (a principle is not a behaviour; offline, no model called), on the `fix/trials-draft-next-window` branch: `src/samt/draft.py` -- `admit`'s uncovered list leaves out a behaviour that says a principle again (`_a_principle`, `_content` moved out of `_principle_problem`), and the prompt says a principle is listed in principles alone; `tests/test_draft.py` -- a test of four principle-like behaviours and one missing; `docs/boundaries/draft.md` -- the rule.
 - 2026-11-21 -- fix 4 of the trials (`samt next`'s bounds allow the tests its instruction needs; offline, no model called), on the `fix/trials-draft-next-window` branch: `src/samt/instructions.py` -- `bounds_of` adds where a quoted command's tests go when the command names no test file and the criterion has a bound (`test_places`, `TESTS`, `TEST_DIRS`, `BESIDE`); `tests/test_instructions.py` -- a test of the widened bounds, the bound line, the template's check and the places per runner; `docs/boundaries/next.md` -- the bounds rule.
+- 2026-11-21 -- fix 5 of the trials (a multi-line paste is one description; offline, no model called), on the `fix/trials-draft-next-window` branch: `src/samt/screen.py` -- `paragraph` keeps an empty line while more of a paste waits, `PASTE_BREAK`, `unbroken`; `src/samt/watch.py` -- `AnswerField._on_paste` keeps the paste's lines and indents joined by `PASTE_BREAK`, `on_input_submitted` gives them back as line breaks (never for the hidden field); `tests/test_screens.py` -- a blank line inside a paste kept, one with nothing waiting ending it; `tests/test_watch.py` -- the description paste and the logged paste keep their line breaks; `docs/boundaries/screens.md` -- rule 9's paragraph.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -3844,8 +3845,8 @@ Observations, not claims: nothing here says an acceptance criterion is met.
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 43 files; 2 subdirectories: boundaries; 2 files here: launch-notes.md
 - `docs/boundaries/` — 20 files
-- `src/` — 334 files, 25 test functions; 1 subdirectory: samt (1880 top-level symbols)
-- `src/samt/` — 334 files, 25 test functions; 2 subdirectories: agent_baselines, goldens; 42 files here (1880 top-level symbols)
+- `src/` — 334 files, 25 test functions; 1 subdirectory: samt (1881 top-level symbols)
+- `src/samt/` — 334 files, 25 test functions; 2 subdirectories: agent_baselines, goldens; 42 files here (1881 top-level symbols)
 - `tests/` — 380 files, 3012 test functions; 2 subdirectories: fixtures, golden; 59 files here (3754 top-level symbols)
 - `tests/fixtures/` — 234 files; 11 subdirectories: agents, deep, draft, gemini, golden, hooks, next, observe, pick, plain, probe; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 87 files, 117 test functions; 1 subdirectory: expected; 8 files here: __init__.py, test_agent_goldens.py, test_agents_measured.py, test_golden.py, test_investigated.py, test_next_recorded.py, test_observed.py, test_pick_recorded.py (200 top-level symbols)

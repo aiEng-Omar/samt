@@ -314,9 +314,14 @@ old screen stands; the ratchets below make sure it gets no worse.
    2026-10-26's lines until an empty one): the first line after `> `, then,
    with no prompt, only the lines already waiting (the rest of a paste,
    `screen.typed_ahead`), so a pasted paragraph arrives whole; it ends when
-   nothing waits or at an empty line. No mark is printed after the first
-   line, and the intros say Enter. In the window nothing waits and the field
-   joins a pasted paragraph into its one line. A paste that reaches a
+   nothing waits, or at an empty line with nothing waiting -- an empty line
+   inside a paste is kept (moved 2026-11-21, from a trial: a GitHub issue's
+   first blank line ended the description and its rest answered the
+   questions after it). No mark is printed after the first line, and the
+   intros say Enter. In the window nothing waits and the field keeps a
+   pasted paragraph in its one line with its line breaks shown as
+   `screen.PASTE_BREAK`, given back as line breaks in the answer (until
+   2026-11-21 joined with a space, which broke a pasted issue's code). A paste that reaches a
    terminal slower than its first line is read ends at the lines that had
    arrived, and the next question reads the rest, as a terminal's buffer
    always has it: a line of prose at a `[y/N]` question is a no.
