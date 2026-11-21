@@ -58,7 +58,19 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from samt import baseline, findings, screen, trust
 from samt.findings import Result, Stored
 from samt.loader import FINAL_RESULT, PROJECT_STATE
-from samt.models import PATH_TOKEN, CriterionReport, Inputs, Report, Verdict, guard, placeholder, same_tail
+from samt.models import (
+    PATH_TOKEN,
+    CriterionReport,
+    Inputs,
+    Report,
+    Verdict,
+    argv_paths,
+    guard,
+    placeholder,
+    quoted_commands,
+    runner_of,
+    same_tail,
+)
 from samt.report import GUARD_BROKEN, NOT_MET, tag, trim_title
 from samt.trust import Destination
 
@@ -235,7 +247,63 @@ def bounds_of(item: CriterionReport, *, cited: str | None = None) -> tuple[str, 
     paths = [normalized(path) for path in baseline.attributed(item)]
     if cited is not None and normalized(cited) not in paths:
         paths.append(normalized(cited))
-    return tuple(path for path in paths if path)
+    paths = [path for path in paths if path]
+    if paths:
+        # A quoted command that names no test file needs a test the bounds
+        # must allow (a trial of 2026-11-21: "change only notes/cli.py;
+        # touch nothing else" under an instruction that `uv run pytest`
+        # pass). A criterion that names no file still has no bound.
+        for argv in quoted_commands(item.text):
+            if not argv_paths(argv):
+                paths.extend(place for place in test_places(argv, paths) if place not in paths)
+    return tuple(paths)
+
+
+TESTS = "tests"
+"""Where a command's tests go when its runner keeps them in a directory of
+their own and none is named: the convention of pytest, unittest, tox,
+cargo, PHPUnit, dotnet and make alike."""
+TEST_DIRS: dict[tuple[str, ...], str] = {
+    ("rspec",): "spec",
+    ("bundle", "exec", "rspec"): "spec",
+    ("rake", "test"): "test",
+    ("bundle", "exec", "rake", "test"): "test",
+    ("mvn", "test"): "src/test",
+    ("gradle", "test"): "src/test",
+    ("./gradlew", "test"): "src/test",
+    ("swift", "test"): "Tests",
+}
+"""The runners whose tests live in another directory by convention."""
+_SCRIPTS = (".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs")
+BESIDE: dict[tuple[str, ...], tuple[str, tuple[str, ...]]] = {
+    ("go", "test"): ("_test", (".go",)),
+    ("npm", "test"): (".test", _SCRIPTS),
+    ("pnpm", "test"): (".test", _SCRIPTS),
+    ("yarn", "test"): (".test", _SCRIPTS),
+}
+"""The runners whose tests sit beside the source file they test, and that
+file's suffixes: `store.go` and `store_test.go`, `auth.ts` and
+`auth.test.ts`."""
+
+
+def test_places(argv: Sequence[str], beside: Sequence[str]) -> list[str]:
+    """Where the tests a command needs go, for a command that names none:
+    beside each bound source file for a runner that keeps them there, else
+    its directory (`TEST_DIRS`, `TESTS`). Words, not files: whether one is
+    there is the disk's to say, and the stamp of one that is not is
+    `ABSENT`."""
+    runner = runner_of(tuple(argv)) or ()
+    if runner in BESIDE:
+        mark, suffixes = BESIDE[runner]
+        files = [PurePosixPath(path) for path in beside]
+        placed = [
+            path.with_name(f"{path.stem}{mark}{path.suffix}").as_posix()
+            for path in files
+            if path.suffix in suffixes and not path.stem.endswith(mark)
+        ]
+        if placed:
+            return placed
+    return [TEST_DIRS.get(runner, TESTS)]
 
 
 def goal_version(inputs: Inputs, phase: int | None, criterion: int | None) -> str:

@@ -59,7 +59,14 @@ Its rules:
   it), the cited path of a finding among them; a directory covers the files
   under it (`baseline._within`). A criterion that names no file and whose
   evidence named none has no bound, gets no instruction, and is said
-  (`instructions.NO_BOUNDS`). A TODO placeholder is never a candidate; a
+  (`instructions.NO_BOUNDS`). A criterion with a bound that quotes a test
+  command naming no test file is also bounded to where its tests go
+  (moved 2026-11-21, from a trial: "change only notes/cli.py; touch nothing
+  else" under an instruction that `uv run pytest` pass, which needs a test
+  file): `instructions.test_places`, beside each bound source file for a
+  runner that keeps tests there (`BESIDE`: `go test`, `npm test`), else its
+  directory (`TEST_DIRS`, else `tests`) -- words, stamped `ABSENT` when
+  nothing is there yet. A TODO placeholder is never a candidate; a
   `guard:` line only when BROKEN. The user may widen the bounds at an edit,
   shown and confirmed (below).
 - **A pair's standing does not exclude a finding** (decided 2026-10-19,

@@ -137,6 +137,41 @@ def test_a_drift_is_bounded_to_its_cited_path_alone_and_unclear_untouched_and_ol
     assert aside == ["an unclear finding on 2.2 is on an older goal: 2.2 was reworded since this was raised"]
 
 
+def test_a_quoted_command_that_names_no_test_file_widens_the_bounds_to_the_tests_it_needs():
+    """The trial of 2026-11-21: "change only notes/cli.py; touch nothing
+    else" under an instruction that `uv run pytest` pass, which needs a test
+    file. A command that names its test file is bounded to it already."""
+    from samt.models import ClaimResult, ContainsEvidence, EvidenceCheck, Verdict
+
+    root, report = golden("planted")
+    inputs = load(root)
+    text = "`uv run pytest` passes and `notes/cli.py` defines `def add`"
+    inputs = inputs.model_copy(update={"phases": [inputs.phases[0], inputs.phases[1].model_copy(update={"criteria": [text, inputs.phases[1].criteria[1]]})]})
+    old = report.phases[1].criteria[0]
+    evidence = ContainsEvidence(type="contains", path="notes/cli.py", text="def add")
+    failing = ClaimResult(
+        claim=old.results[0].claim.model_copy(update={"statement": "cli defines add", "evidence": [evidence]}),
+        verdict=Verdict.UNVERIFIED,
+        checks=[EvidenceCheck(evidence=evidence, ok=False, detail="notes/cli.py does not exist")],
+    )
+    item = old.model_copy(update={"text": text, "results": [failing]})
+    assert instructions.bounds_of(item) == ("notes/cli.py", "tests")
+    phase = report.phases[1].model_copy(update={"criteria": [item, report.phases[1].criteria[1]]})
+    moved = report.model_copy(update={"phases": [report.phases[0], phase], "contradictions": []})
+    cands, _ = instructions.candidates(inputs, moved, report_at=AT, result=None, warning=None, pair=None)
+    [first] = [each for each in cands if each.fact.criterion == 1 and each.fact.phase == 2]
+    assert first.bounds == ("notes/cli.py", "tests")
+    assert instructions.bound_line(first.fact.kind, first.bounds) == "-- change only notes/cli.py and tests; touch nothing else"
+    checked = check(template(first), first, listing_of(root), inputs)
+    assert checked.problem is None, checked.problem
+    # Named, the test file is the bound; beside the source for a runner that keeps tests there.
+    named = item.model_copy(update={"text": "`uv run pytest tests/test_cli.py` passes and `notes/cli.py` defines `def add`"})
+    assert instructions.bounds_of(named) == ("tests/test_cli.py", "notes/cli.py")
+    assert instructions.test_places(("go", "test", "./..."), ["store/store.go"]) == ["store/store_test.go"]
+    assert instructions.test_places(("npm", "test"), ["src/auth.ts", "README.md"]) == ["src/auth.test.ts"]
+    assert instructions.test_places(("bundle", "exec", "rspec"), ["lib/a.rb"]) == ["spec"]
+
+
 def test_a_criterion_naming_no_file_has_no_bounds_and_is_set_aside_and_the_checks_failing_leaves_the_findings():
     from samt.models import ClaimResult, EvidenceCheck, TestPassesEvidence, Verdict
 
