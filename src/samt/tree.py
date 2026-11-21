@@ -292,7 +292,7 @@ def _place(result: ClaimResult, placed: dict[str, list[Mark]]) -> set[str]:
             if key not in failed:
                 order.append(key)
                 failed[key] = []
-            if not check.ok:
+            if not check.ok and check.detail not in failed[key]:
                 failed[key].append(check.detail)
     for key in order:
         placed[key].append(

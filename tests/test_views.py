@@ -37,6 +37,7 @@ from samt.models import (
 from samt.tree import UNEXAMINED, Mark
 from samt.verifier import joins, names
 from samt.report import (
+    failed_details,
     criteria_counts,
     header_lines,
     GUARD_BROKEN,
@@ -766,7 +767,7 @@ def test_the_outline_is_the_reports_lines_nested_and_only_the_current_phase_open
     for phase in report.phases:
         if expected:
             expected.append("")
-        expected.extend(phase_lines(phase, phase.number == report.current_phase))
+        expected.extend(phase_lines(phase, phase.number == report.current_phase, once=True))
     assert flat(nodes) == expected
     for node, phase in zip(nodes, report.phases):
         assert node.key == ("phase", phase.number)
@@ -777,7 +778,7 @@ def test_the_outline_is_the_reports_lines_nested_and_only_the_current_phase_open
             assert len(child.children) == len(criterion.results)
             for k, (claim, result) in enumerate(zip(child.children, criterion.results)):
                 assert claim.key == ("claim", phase.number, c, k)
-                assert len(claim.children) == sum(1 for check in result.checks if not check.ok)
+                assert len(claim.children) == len(failed_details(result))
     assert sum(1 for node in nodes if node.open) == (0 if report.current_phase is None else 1)
 
 

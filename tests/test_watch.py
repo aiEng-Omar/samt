@@ -4236,6 +4236,26 @@ def conversation_lines(app, widget: str) -> list[str]:
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize("width", [80, 100, 120])
+async def test_a_contradictions_failure_line_is_said_once_under_it(planted: Path, width: int):
+    """A trial of 2026-11-21: two checks of one missing file both say
+    "src/app/report.py does not exist", and the Phases pane said it twice
+    under the contradiction and twice under its claim. Once is right."""
+    app, _, _ = make_app(planted)
+    async with app.run_test(size=(width, 50)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await pilot.press("C")
+        await settle(app, pilot, lambda: app.session.runs == 1)
+        await pilot.press("P")
+        await pilot.pause()
+        lines = app.screen_text().splitlines()
+        said = [line.strip() for line in lines if line.strip() == "- src/app/report.py does not exist"]
+        assert len(said) == 2  # once under the contradiction, once under its claim
+        for at, line in enumerate(lines[:-1]):
+            assert not (line.strip() == lines[at + 1].strip() == "- src/app/report.py does not exist"), at
+
+
+@pytest.mark.anyio
 async def test_after_a_command_on_home_the_next_step_row_is_on_screen_and_highlighted(planted: Path):
     """A trial of 2026-11-21: a command's lines under Home squeezed its rows,
     and the highlight, moved to the row that slid into the place of the one

@@ -561,7 +561,23 @@ def _numbers(pairs: list[tuple[int, int]]) -> str:
     return ", ".join(f"{p}.{c}" for p, c in pairs)
 
 
-def contradiction_lines(results: list[ClaimResult], *, details: bool = False) -> list[str]:
+def failed_details(result: ClaimResult) -> list[str]:
+    """What a claim's failed checks said, in order, each wording once: two
+    checks of one missing file both say it does not exist, and the line
+    under the claim said it twice in the window (a trial of 2026-11-21).
+    Words only: the checks and the verdict are the verifier's, unchanged."""
+    return list(dict.fromkeys(check.detail for check in result.checks if not check.ok))
+
+
+def _failed(result: ClaimResult, once: bool) -> list[str]:
+    """Each failed check's detail; with `once`, each wording once (the
+    window's, `failed_details`). Without it, as the report has always
+    printed them: the goldens, and the lines the judge's view and the next
+    writer's picture paste, which recordings were made on."""
+    return failed_details(result) if once else [check.detail for check in result.checks if not check.ok]
+
+
+def contradiction_lines(results: list[ClaimResult], *, details: bool = False, once: bool = False) -> list[str]:
     """Every CONTRADICTED result, before anything else, naming its accuser.
     The `claim:` line is the model's sentence, only under `details`
     (decided 2026-10-25); the prompts that paste the report never pass it."""
@@ -574,7 +590,7 @@ def contradiction_lines(results: list[ClaimResult], *, details: bool = False) ->
         )
         lines.append(f"        > {result.contradicted_item}")
         lines.append("        disk says:")
-        lines.extend(f"        - {check.detail}" for check in result.checks if not check.ok)
+        lines.extend(f"        - {detail}" for detail in _failed(result, once))
         if details:
             lines.append(f"        claim: {result.claim.statement}")
     return lines
@@ -585,7 +601,7 @@ MODEL_WROTE = "the model wrote: "
 it is not code's words: what was proposed, never what was checked."""
 
 
-def phase_lines(phase: PhaseReport, current: bool, *, details: bool = False) -> list[str]:
+def phase_lines(phase: PhaseReport, current: bool, *, details: bool = False, once: bool = False) -> list[str]:
     """One phase: its label, every criterion with its tag, every claim under it.
 
     A verdict line says what code checked, in code's words
@@ -604,11 +620,7 @@ def phase_lines(phase: PhaseReport, current: bool, *, details: bool = False) -> 
             if result.verdict is not Verdict.VERIFIED:
                 # Only the failures: they are the point, and a passing check
                 # under a failed claim is noise.
-                lines.extend(
-                    f"{_DETAIL_INDENT}- {check.detail}"
-                    for check in result.checks
-                    if not check.ok
-                )
+                lines.extend(f"{_DETAIL_INDENT}- {detail}" for detail in _failed(result, once))
             if details and result.claim.statement != words:
                 lines.append(f"{_DETAIL_INDENT}{MODEL_WROTE}{result.claim.statement}")
     return lines

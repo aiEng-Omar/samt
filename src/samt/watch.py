@@ -2842,7 +2842,7 @@ def banner(session: Session) -> list[str]:
     report = session.report
     if report is None or not report.contradictions:
         return []
-    return [line for line in contradiction_lines(report.contradictions) if line != BANNER]
+    return [line for line in contradiction_lines(report.contradictions, once=True) if line != BANNER]
 
 
 def body(session: Session) -> list[str]:
@@ -2855,7 +2855,7 @@ def body(session: Session) -> list[str]:
         for phase in report.phases:
             if lines:
                 lines.append("")
-            lines.extend(phase_lines(phase, current=phase.number == report.current_phase))
+            lines.extend(phase_lines(phase, current=phase.number == report.current_phase, once=True))
         return lines
     if session.inputs is not None:
         return goal_lines(session.inputs.phases)

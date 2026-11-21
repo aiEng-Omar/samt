@@ -97,6 +97,7 @@ from samt.models import (
     guard,
 )
 from samt.report import (
+    failed_details,
     CLAIM_INDENT,
     COMMAND_NOT_CLAIMED,
     CRITERION_INDENT,
@@ -549,7 +550,7 @@ def outline(report: Report | None, inputs: Inputs | None, wrote: Collection[tupl
     if report is not None:
         return [
             _nest(
-                phase_lines(phase, phase.number == report.current_phase, details=bool(wrote)),
+                phase_lines(phase, phase.number == report.current_phase, details=bool(wrote), once=True),
                 phase.number,
                 phase.number == report.current_phase,
                 wrote,
@@ -716,7 +717,7 @@ def _mark(result: ClaimResult) -> Mark:
         verdict=result.verdict,
         criterion=(result.claim.phase, result.claim.criterion),
         statement=result.claim.statement,
-        failed=tuple(check.detail for check in result.checks if not check.ok),
+        failed=tuple(failed_details(result)),
         subject=subject_of(result.claim),
     )
 

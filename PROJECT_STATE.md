@@ -3682,6 +3682,7 @@ cannot be contradicted by a failing command.
 - 2026-11-21 -- fix 5 of the trials (a multi-line paste is one description; offline, no model called), on the `fix/trials-draft-next-window` branch: `src/samt/screen.py` -- `paragraph` keeps an empty line while more of a paste waits, `PASTE_BREAK`, `unbroken`; `src/samt/watch.py` -- `AnswerField._on_paste` keeps the paste's lines and indents joined by `PASTE_BREAK`, `on_input_submitted` gives them back as line breaks (never for the hidden field); `tests/test_screens.py` -- a blank line inside a paste kept, one with nothing waiting ending it; `tests/test_watch.py` -- the description paste and the logged paste keep their line breaks; `docs/boundaries/screens.md` -- rule 9's paragraph.
 - 2026-11-21 -- fix 6 of the trials (setup leaves PROJECT_STATE.md in step; offline, no model called), on the `fix/trials-draft-next-window` branch: `src/samt/setup.py` -- `apply` ends with `in_step`, which writes the state file's block again through `sync` when the hook files it wrote put it behind, `Applied.state`, the summary's `state` row (`STATE_WORDS`); `src/samt/sync.py` -- `write`'s docstring names setup; `tests/test_setup.py` -- a test with a `.gemini/` folder: the block in step after setup and said once; `docs/boundaries/sync.md` -- setup among the block's writers.
 - 2026-11-21 -- fixes 7a and 7b of the trials (the window; offline, no model called), on the `fix/trials-draft-next-window` branch: `src/samt/watch.py` -- after a command on Home, or when the row Enter ran is gone, Home's list goes back to its first row, the Next step, scrolled to its top (`_home_top`, `_to_top`); `AskField._on_key` types no `/` in an empty ask field; `tests/test_watch.py` -- the Next step on screen and highlighted after sync at 80 by 24, and `/` in the empty field typing nothing.
+- 2026-11-21 -- fix 7c of the trials (a contradiction's failure line once in the window; offline, no model called), on the `fix/trials-draft-next-window` branch: `src/samt/report.py` -- `failed_details` (each failed check's wording once) and `once=` on `contradiction_lines` and `phase_lines`, off by default so the terminal report, the goldens and the lines the judge's view and the next writer's picture paste are unchanged; `src/samt/watch.py`, `src/samt/views.py` (`outline`, `_mark`) and `src/samt/tree.py` -- the window's lines say each wording once; `tests/test_watch.py` -- the Phases pane at 80, 100 and 120 columns says "src/app/report.py does not exist" once under the contradiction and once under its claim; `tests/test_tree.py`, `tests/test_views.py` -- the window's rule.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -3840,16 +3841,16 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 768 files in 192 directories; 3039 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
+- 768 files in 192 directories; 3040 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
 - languages by extension: 273 .json, 257 .py, 162 .md, 40 .txt, 9 (no extension), 6 .reflog, 3 .cs, 3 .php, 2 .java, 2 .rb, 2 .swift, 2 .ts, 1 .example, 1 .kt, 1 .lock, 1 .prompt, 1 .toml, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 43 files; 2 subdirectories: boundaries; 2 files here: launch-notes.md
 - `docs/boundaries/` — 20 files
-- `src/` — 334 files, 25 test functions; 1 subdirectory: samt (1882 top-level symbols)
-- `src/samt/` — 334 files, 25 test functions; 2 subdirectories: agent_baselines, goldens; 42 files here (1882 top-level symbols)
-- `tests/` — 380 files, 3014 test functions; 2 subdirectories: fixtures, golden; 59 files here (3756 top-level symbols)
+- `src/` — 334 files, 25 test functions; 1 subdirectory: samt (1884 top-level symbols)
+- `src/samt/` — 334 files, 25 test functions; 2 subdirectories: agent_baselines, goldens; 42 files here (1884 top-level symbols)
+- `tests/` — 380 files, 3015 test functions; 2 subdirectories: fixtures, golden; 59 files here (3757 top-level symbols)
 - `tests/fixtures/` — 234 files; 11 subdirectories: agents, deep, draft, gemini, golden, hooks, next, observe, pick, plain, probe; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 87 files, 117 test functions; 1 subdirectory: expected; 8 files here: __init__.py, test_agent_goldens.py, test_agents_measured.py, test_golden.py, test_investigated.py, test_next_recorded.py, test_observed.py, test_pick_recorded.py (200 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted
