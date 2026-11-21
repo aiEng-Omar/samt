@@ -5838,10 +5838,12 @@ def watch(
     it, and a paid one first says what it does, sends and costs, then asks
     \\[y/N], where Enter alone is no.
 
-    At most four keys show under each screen. Also: ctrl+l
-    looks again; pgup pgdn read back what a command printed, while it
+    At most four keys show under each screen, five on the Report tab. Also:
+    ctrl+l looks again; pgup pgdn read back what a command printed, while it
     asks or runs; / reaches the ask field, esc leaves it; tab moves to the
-    next widget, and under 60 columns opens the menu.
+    next widget, and under 60 columns opens the menu; ctrl+c copies the
+    selection, else the highlighted line and what is folded under it;
+    ctrl+a copies the whole report as text.
 
     What runs on its own depends on the mode `samt setup` recorded for ROOT
     (Home names it). In balanced mode a file change makes the window look

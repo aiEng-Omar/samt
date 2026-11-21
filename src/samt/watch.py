@@ -313,6 +313,7 @@ from samt.report import (
     goal_lines,
     header_lines,
     phase_lines,
+    render_text,
 )
 from samt.snapshot import SnapshotError, skipped, take
 from samt.sync import STALE, stale
@@ -3287,6 +3288,8 @@ MOVED_KEYS = (
     ("pgup pgdn", "read back what a command printed, while it asks or runs"),
     ("/", "ask about this project (the status row says the price first)"),
     ("tab", "the next widget; under 60 columns, the menu"),
+    ("ctrl+c", "copy: the selection, else the highlighted line and what is folded under it"),
+    ("ctrl+a", "copy the whole report as text, as samt check prints it"),
 )
 """The keys the hints row no longer lists (the plan, item
 4: at most four keys a screen), in `samt watch --help` and the README's
@@ -3330,7 +3333,10 @@ def hints(
     command's answer field, in the lines of a conversation still running,
     in the ask field, in the sidebar and in a finished conversation's count
     lines, the keys of that place. The keys that left the row are
-    `MOVED_KEYS`, in `samt watch --help`."""
+    `MOVED_KEYS`, in `samt watch --help`. On the Report tab with a report,
+    the copy keys after Enter's, said at every width (`COPY_ROWS`): a fifth
+    part, so where the row is narrow `esc menu` gives way to them (Escape
+    and ← still go back)."""
     # A key just said at a question (a letter in another script) is the
     # status row's -- but where that row has stepped aside for a command on
     # the pane shown, it comes first here.
@@ -3383,6 +3389,14 @@ def hints(
         talked = talk_shown(session, "next")
         if talked is not None and talked.code is not None and copy_block(talked) is not None:
             command = COPY_HINT
+    if screen == "report" and session.run is not None:
+        # The copy keys, said at every width: whole with `esc menu`, whole
+        # without it, then short without it (`COPY_ROWS`).
+        for copying, back in COPY_ROWS:
+            parts = [part for part in (first, copying, command, back, QUIT_KEY) if part]
+            if width is None or len("  ".join(parts)) <= width:
+                return "  ".join(parts)
+        return fitted(parts, width)
     parts = [part for part in (first, command, MENU_KEY, QUIT_KEY) if part]
     return fitted(parts, width)
 
@@ -3406,6 +3420,39 @@ def copy_block(talked: "Talked") -> str | None:
 NOTHING_TO_COPY = "nothing selected: drag over text, or highlight a line"
 """`ctrl+c` with nothing to copy: the status line says so, and nothing else
 happens -- it never offers to quit, as Textual's own `ctrl+c` did."""
+
+NO_REPORT_TO_COPY = "no report yet: shift+c checks"
+"""`ctrl+a` before the session has a report."""
+
+COPY_KEYS = "ctrl+c copy, ctrl+a all"
+"""The Report tab's copy keys, one part of its hints row: `ctrl+c` the
+highlighted line and everything folded under it, `ctrl+a` the whole report
+as `samt check` prints it. A tree's lines cannot be selected with the mouse
+(found 2026-11-21, the walkthrough of the automation steps); these are how
+they are copied. One part, so the row drops them whole or not at all."""
+
+COPY_SHORT = "ctrl+c/ctrl+a copy"
+"""The copy keys where `COPY_KEYS` does not fit: at 80 columns the pane is
+74 wide, and the check key with its price must stay."""
+
+COPY_ROWS = ((COPY_KEYS, MENU_KEY), (COPY_KEYS, None), (COPY_SHORT, None))
+"""The Report tab's rows, widest first: the first that fits is drawn -- at
+120 columns the five parts, at 100 `esc menu` gives way (Escape and ← still
+go back), at 80 the short copy keys."""
+
+
+def subtree_text(node: TreeNode) -> str:
+    """A tree's line and every line under it, folded or not, each indented
+    two spaces a level beneath it: what `ctrl+c` copies from a tree."""
+    lines = [node.label.plain]
+
+    def walk(parent: TreeNode, depth: int) -> None:
+        for child in parent.children:
+            lines.append("  " * depth + child.label.plain)
+            walk(child, depth + 1)
+
+    walk(node, 1)
+    return "\n".join(lines)
 
 
 def copied_words(text: str) -> str:
@@ -4781,6 +4828,8 @@ class WatchApp(App[None]):
         Binding("ctrl+q", "quit", "Quit", show=False, priority=True),
         Binding("ctrl+l", "look", "Look again", show=False, priority=True),
         Binding("ctrl+c", "copy", "Copy", show=False, priority=True),
+        # Not priority: in a field `ctrl+a` is the field's own (home).
+        Binding("ctrl+a", "copy_report", "Copy the report", show=False),
         Binding("left", "left", "Menu", show=False, priority=True),
         Binding("C", "check", "Check", priority=True),
         Binding("L", "look", "Look again", priority=True),
@@ -5509,6 +5558,19 @@ class WatchApp(App[None]):
             self.session.said = NOTHING_TO_COPY
         self._render()
 
+    def action_copy_report(self) -> None:
+        """`ctrl+a`: the whole report as text, as `samt check` prints it
+        (`report.render_text`), whatever is folded on screen; through the
+        terminal as `ctrl+c` copies, and said on the status line."""
+        run = self.session.run
+        if run is None:
+            self.session.said = NO_REPORT_TO_COPY
+        else:
+            text = render_text(run.report)
+            self.copy_to_clipboard(text)
+            self.session.said = f"copied the report, {plural(len(text), 'character')}"
+        self._render()
+
     def _to_copy(self) -> str | None:
         """What `ctrl+c` copies, in order: the mouse selection; the focused
         field's selection; on the Next pane, the latest instruction its
@@ -5538,8 +5600,9 @@ class WatchApp(App[None]):
 
     def _highlighted_text(self, focused: object) -> str | None:
         if isinstance(focused, Tree):
+            # The line and what is folded under it (until 2026-11-21 the line alone).
             node = focused.cursor_node
-            return None if node is None else node.label.plain
+            return None if node is None else subtree_text(node)
         if isinstance(focused, Transcript):
             talked = self._talked_in(focused)
             if talked is not None and talked.code is not None and talked.selected is not None:

@@ -226,8 +226,12 @@ script, it is asked again).
 
 `ctrl+c` copies, in order: what you dragged the mouse over; the selection in
 the field; on the Next pane, the latest instruction shown to copy by hand,
-without its marker lines; the highlighted line. The status line says how many
-characters it copied, or that nothing was selected. It copies through your
+without its marker lines; the highlighted line -- on a tree, such as the
+Report tab, the line and everything folded under it, since a tree's lines
+cannot be dragged over. `ctrl+a` copies the whole report as text, as `samt
+check` prints it, whatever is folded on screen. The Report tab's keys row says
+both. The status line says how many characters it copied, or that nothing was
+selected. It copies through your
 terminal (OSC 52): samt starts no clipboard program, and a terminal that
 ignores OSC 52 leaves the clipboard as it was, which samt cannot tell.
 

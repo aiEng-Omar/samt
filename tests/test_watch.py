@@ -2733,7 +2733,9 @@ def test_every_command_is_a_priority_capital_the_field_declines_and_no_lowercase
     # The retired `R` is no priority key either: in the field it types. The
     # pane letters are lowercase, their capitals bound too (item 2 of
     # the plan): nothing learned is lost.
-    assert {b.key for b in WatchApp.BINDINGS} - priority == {"slash", "escape", "R"} | panes | capitals
+    # `ctrl+a` (copy the whole report) is no priority key: in a field it is
+    # the field's own, home.
+    assert {b.key for b in WatchApp.BINDINGS} - priority == {"slash", "escape", "R", "ctrl+a"} | panes | capitals
     assert COMMAND_KEYS == ("C", "L", "T", "D", "S", "exclamation_mark", "Q")
     assert all(key == "exclamation_mark" or (len(key) == 1 and key.isupper()) for key in set(COMMAND_KEYS))
     assert all(len(key) == 1 and key.islower() for key in panes) and not capitals & set(COMMAND_KEYS)
@@ -8596,6 +8598,89 @@ HINTS_KEPT = {
 since the plan, item 4 -- what Enter does, the screen's
 command key, how back, the quit -- all of them at every width; the quit
 stays whatever the width (item 5c of the plan)."""
+
+REPORT_HINTS_WITH_A_REPORT = {
+    80: "enter fold  ctrl+c/ctrl+a copy  shift+c check (1 model call)  ctrl+q quit",
+    100: "enter fold  ctrl+c copy, ctrl+a all  shift+c check (1 model call)  ctrl+q quit",
+    120: "enter fold  ctrl+c copy, ctrl+a all  shift+c check (1 model call)  esc menu  ctrl+q quit",
+}
+"""The Report tab's row once there is a report (the walkthrough of the
+automation steps, 2026-11-21): the copy keys said at every width, `esc
+menu` giving way first, then the short words."""
+
+
+@pytest.mark.parametrize("columns", [80, 100, 120])
+def test_with_a_report_the_report_tab_says_its_copy_keys_at_every_width(columns: int, planted: Path):
+    width = samt.watch.pane_width(columns)
+    s = showing(session(), "report")
+    s.run = judged(planted)
+    assert hints(s, width=width) == REPORT_HINTS_WITH_A_REPORT[columns]
+    s.model_needed = False
+    drawn = hints(s, width=width)
+    assert len(drawn) <= width and "shift+c check (no model call)" in drawn and "ctrl+a" in drawn
+    # Before a report there is nothing for ctrl+a, and the row is as it was.
+    assert "ctrl+a" not in hints(showing(session(), "report"), width=width)
+
+
+@pytest.mark.anyio
+async def test_ctrl_c_on_a_folded_line_copies_what_is_under_it_and_ctrl_a_copies_the_whole_report(planted: Path, monkeypatch):
+    app, _, _ = make_app(planted)
+    copied: list[str] = []
+    monkeypatch.setattr(app, "copy_to_clipboard", copied.append)
+    async with app.run_test(size=(120, 40)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        # Before a report: ctrl+a copies nothing and says why.
+        await pilot.press("ctrl+a")
+        await pilot.pause()
+        assert copied == [] and app.session.said == samt.watch.NO_REPORT_TO_COPY
+        await pilot.press("C")
+        await pilot.press("P")
+        await settle(app, pilot, lambda: app.session.runs == 1)
+        outline = app.query_one("#lines", Outline)
+        outline.focus()
+        await pilot.pause()
+        node = next(each for each in outline.root.children if each.children)
+        outline.move_cursor(node)
+        node.collapse()
+        await pilot.pause()
+        await pilot.press("ctrl+c")
+        await pilot.pause()
+        lines = copied[-1].split("\n")
+        assert lines[0] == node.label.plain
+        assert lines[1:] and all(line.startswith("  ") for line in lines[1:])
+        assert lines[1] == "  " + node.children[0].label.plain
+        assert len(lines) == 1 + sum(1 for _ in descendants(node))
+        assert app.session.said == samt.watch.copied_words(copied[-1])
+        # The whole report, folded or not, as `samt check` prints it.
+        await pilot.press("ctrl+a")
+        await pilot.pause()
+        assert copied[-1] == samt.watch.render_text(app.session.run.report)
+        assert app.session.said.startswith("copied the report, ")
+        # In a field, ctrl+a is the field's own.
+        count = len(copied)
+        await pilot.press("slash")
+        await pilot.pause()
+        assert app.query_one("#ask", Input).has_focus
+        await pilot.press("ctrl+a")
+        await pilot.pause()
+        assert len(copied) == count
+
+
+def descendants(node):
+    for child in node.children:
+        yield child
+        yield from descendants(child)
+
+
+def test_subtree_text_takes_every_level_folded_or_not():
+    from textual.widgets import Tree
+
+    widget = Tree("root")
+    phase = widget.root.add("Phase 1", expand=False)
+    criterion = phase.add("1.1 met")
+    criterion.add_leaf("verified: src/app.py exists")
+    phase.add_leaf("1.2 not met")
+    assert samt.watch.subtree_text(phase) == "Phase 1\n  1.1 met\n    verified: src/app.py exists\n  1.2 not met"
 
 
 @pytest.mark.parametrize("columns", [80, 100, 120])

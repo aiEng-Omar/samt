@@ -475,6 +475,11 @@ becoming a second judge or a quiet spender:
   Home and the Report tab, a derived view's own key back), how back (`esc
   menu`), and `ctrl+q quit`, which is never dropped (`QUIT_KEY`, item 5c of
   the plan: at 80 columns it fell off seven panes);
+  on the Report tab with a report, a fifth: the copy keys (`watch.COPY_ROWS`,
+  2026-11-21: `ctrl+c` the highlighted line and what is folded under it,
+  `ctrl+a` the whole report as `samt check` prints it -- a tree's lines
+  cannot be dragged over), said at every width, `esc menu` giving way first
+  and then the short words;
   at a question, in the ask field, in the sidebar and in a conversation's
   lines, the keys of that place. The keys that left the row (`ctrl+l look
   again`, `pgup pgdn read back`, `/`, Tab) are `watch.MOVED_KEYS`, in
