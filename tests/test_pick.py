@@ -152,6 +152,11 @@ async def test_the_window_sends_the_pick_nothing_but_the_typed_words(planted: Pa
     assert app.session.chat_calls == 4
 
 
+def picked_line(app) -> str:
+    """The transcript's newest `picked` line: a result line may follow it."""
+    return next(text for kind, text in reversed(app.session.transcript) if kind == "picked")
+
+
 def started_commands(monkeypatch) -> list[tuple[str, bool]]:
     """Each command the window starts for a picked action, with the budget
     its talk carries -- the agents' and next's bodies replaced by a body that
@@ -181,10 +186,9 @@ async def test_a_paid_action_picked_by_an_unmeasured_model_starts_its_row_and_as
         await type_and_enter(app, pilot, "run the agents" if action == "agents" else "write the next instruction")
         await settle(app, pilot, lambda: bool(seen))
         assert app.session.screen == action
-        line = app.session.transcript[-1]
-        assert line[0] == "picked"
-        assert line[1].startswith(f"→ {samt.watch.PICK_WORDS[action]} (picked from what you typed; 1 call")
-        assert line[1].endswith("(asks: picks by this model are not measured yet)")
+        line = picked_line(app)
+        assert line.startswith(f"→ {samt.watch.PICK_WORDS[action]} (picked from what you typed; 1 call")
+        assert line.endswith("(asks: picks by this model are not measured yet)")
     assert seen == [(action, False)]
 
 
@@ -198,7 +202,7 @@ async def test_a_measured_model_s_paid_pick_carries_the_budget(monkeypatch, plan
         await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
         await type_and_enter(app, pilot, "run the agents")
         await settle(app, pilot, lambda: bool(seen))
-        assert "not measured" not in app.session.transcript[-1][1]
+        assert "not measured" not in picked_line(app)
     assert seen == [("agents", True)]
 
 
@@ -210,10 +214,12 @@ async def test_free_picks_start_at_once(planted: Path):
         await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
         await type_and_enter(app, pilot, "look again")
         await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 2)
-        assert app.session.transcript[-1][1].startswith("→ Look again (picked from what you typed; 1 call")
+        assert picked_line(app).startswith("→ Look again (picked from what you typed; 1 call")
+        assert app.session.transcript[-1] == ("result", samt.watch.NO_REPORT_RESULT)
         await type_and_enter(app, pilot, "sync the state file")
         await settle(app, pilot, lambda: app.session.talks.get("home") is not None and app.session.talks["home"].code is not None)
         assert app.session.talks["home"].command == "samt sync --write"
+        assert app.session.transcript[-1] == ("result", "samt's part of PROJECT_STATE.md is up to date. h shows Home.")
     assert calls == []  # neither is a check
 
 
@@ -228,6 +234,7 @@ async def test_a_check_picked_starts_when_free_and_asks_for_shift_c_when_paid(mo
         await type_and_enter(app, pilot, "check")
         await settle(app, pilot, lambda: app.session.runs == 1)
         assert calls == [planted]
+        assert app.session.transcript[-1] == ("result", samt.watch.report_result(app.session))
         app.session.model_needed = True  # a model call: unmeasured, so it asks
         await type_and_enter(app, pilot, "check again")
         await settle(app, pilot, lambda: finished(app, Tier.CHAT) == 2)
@@ -252,7 +259,7 @@ async def test_a_measured_model_s_paid_check_starts_within_the_budget_and_asks_p
         await settle(app, pilot, lambda: finished(app, Tier.CHAT) == 1)
         if fits:
             await settle(app, pilot, lambda: app.session.runs == 1)
-            assert "asks" not in app.session.transcript[-1][1]
+            assert "asks" not in picked_line(app)
         else:
             await pilot.pause()
             assert app.session.runs == 0
@@ -296,3 +303,88 @@ def test_a_talk_without_the_budget_makes_budgeted_ask(monkeypatch, planted: Path
     assert samt.cli.budgeted(planted, consent, 0.01, lambda *a, **k: said.append(a[0])) is True
     assert samt.cli.budgeted(planted, consent, 0.01, lambda *a, **k: said.append(a[0]), others=False) is False
     assert ledger.within(consent, ledger.today(planted), 0.01, samt.cli.wire(planted))
+
+
+# --- the result line beneath a picked action (the walkthrough, 2026-11-21) ---------------
+
+
+@pytest.mark.anyio
+async def test_a_picked_check_ends_with_one_plain_line_that_says_the_result(monkeypatch, planted: Path):
+    # The transcript said only "-- report updated --".
+    monkeypatch.setattr(samt.watch, "pick_measured", lambda destination: False)
+    client = ScriptedClient(picked("check"))
+    app, calls, _ = make_app(planted, pick=scripted_pick(client, []))
+    async with app.run_test(size=(100, 30)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        app.session.model_needed = False
+        await type_and_enter(app, pilot, "where are we, check it")
+        await settle(app, pilot, lambda: app.session.runs == 1)
+        await pilot.pause()
+        kinds = [kind for kind, _ in app.session.transcript]
+        assert kinds[-2:] == ["picked", "result"] or kinds[-3:] == ["picked", "info", "result"]
+        kind, text = app.session.transcript[-1]
+        # The sample project: 2.1's Done line contradicted, and its criteria counted.
+        assert text.startswith("The report has 1 Done line the disk disproves (2.1); ")
+        assert text.endswith(". p shows the details.")
+        assert app.session.picked_result is None
+        # A check typed afterwards gets no line: only what the chat started does.
+        count = len(app.session.transcript)
+        await pilot.press("escape")
+        await pilot.press("C")
+        await settle(app, pilot, lambda: app.session.runs == 2)
+        assert all(kind != "result" for kind, _ in app.session.transcript[count:])
+
+
+def a_report_of(planted: Path, counts: tuple[int, int, int, int], *, unbuilt: bool = False) -> samt.watch.Session:
+    run = judged(planted)
+    run = run.__class__(**{**run.__dict__, "report": run.report.model_copy(update={"contradictions": []})})
+    s = samt.watch.Session(root=planted, run_tests=False, consent=Consent(mode="balanced"))
+    s.run = run
+    s.steps = samt.watch.StepFacts(unbuilt=unbuilt)
+    return s
+
+
+def test_the_result_line_says_the_reports_counts_in_its_own_words(monkeypatch, planted: Path):
+    monkeypatch.setattr(samt.watch, "tag", lambda criterion: "[NOT met]")
+    monkeypatch.setattr(samt.watch, "criteria_counts", lambda report: (0, 3, 0, 3))
+    # The walkthrough's own example.
+    assert samt.watch.report_result(a_report_of(planted, (0, 3, 0, 3), unbuilt=True)) == (
+        "The report has 3 of 3 criteria not met: nothing is built yet. p shows the details."
+    )
+    assert samt.watch.report_result(a_report_of(planted, (0, 3, 0, 3))) == "The report has 3 of 3 criteria not met. p shows the details."
+    monkeypatch.setattr(samt.watch, "criteria_counts", lambda report: (2, 1, 1, 4))
+    assert samt.watch.report_result(a_report_of(planted, (2, 1, 1, 4))) == (
+        "The report has 2 of 4 criteria met, 1 not met, 1 unexamined. p shows the details."
+    )
+    monkeypatch.setattr(samt.watch, "criteria_counts", lambda report: (4, 0, 0, 4))
+    assert samt.watch.report_result(a_report_of(planted, (4, 0, 0, 4))) == "The report has all 4 criteria met. p shows the details."
+    no_run = samt.watch.Session(root=planted, run_tests=False)
+    assert samt.watch.report_result(no_run) == "No report yet: shift+c checks."
+
+
+def test_a_commands_result_line_says_how_it_ended_and_where_the_rest_is(planted: Path):
+    s = samt.watch.Session(root=planted, run_tests=False)
+    assert samt.watch.result_words(s, "sync", 0) == "samt's part of PROJECT_STATE.md is up to date. h shows Home."
+    assert samt.watch.result_words(s, "sync", 1) == "samt sync ended with exit code 1. h shows what it said."
+    assert samt.watch.result_words(s, "next", 0) == "samt next finished. n shows what it wrote."
+    assert samt.watch.result_words(s, "next", None) == "samt next ended with an internal error. n shows what it said."
+    assert samt.watch.result_words(s, "agents", 0) == "samt agents finished. a shows its result."
+    s.agents = samt.watch.Agents(moment="14:05", standing="cleared")
+    assert samt.watch.result_words(s, "agents", 0) == "The agents' result has no findings. a shows it."
+    s.agents = samt.watch.Agents(moment="14:05", standing="cleared", opinions=(object(), object()))
+    assert samt.watch.result_words(s, "agents", 0) == "The agents' result has 2 findings, opinions and not verdicts. a shows them."
+
+
+@pytest.mark.anyio
+async def test_the_agents_result_line_waits_for_the_look_that_reads_their_store(monkeypatch, planted: Path):
+    seen = started_commands(monkeypatch)
+    monkeypatch.setattr(samt.watch, "pick_measured", lambda destination: True)
+    client = ScriptedClient(picked("agents"))
+    app, _, _ = make_app(planted, pick=scripted_pick(client, []))
+    async with app.run_test(size=(100, 30)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await type_and_enter(app, pilot, "run the agents")
+        await settle(app, pilot, lambda: bool(seen))
+        await settle(app, pilot, lambda: app.session.transcript[-1][0] == "result")
+        assert app.session.transcript[-1] == ("result", samt.watch.result_words(app.session, "agents", 0))
+        assert app.session.picked_result is None

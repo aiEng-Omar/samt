@@ -310,10 +310,12 @@ from samt.report import (
     PLACEHOLDER_TAG,
     SYMBOL_NOT_CLAIMED,
     contradiction_lines,
+    criteria_counts,
     goal_lines,
     header_lines,
     phase_lines,
     render_text,
+    tag,
 )
 from samt.snapshot import SnapshotError, skipped, take
 from samt.sync import STALE, stale
@@ -1200,7 +1202,18 @@ class Session:
     """Tracebacks of bugs, printed to stderr once the screen is released."""
 
     transcript: tuple[tuple[str, str], ...] = ()
-    """The chat as shown: ("you" | "samt" | "error" | "info", text) per line."""
+    """The chat as shown: ("you" | "samt" | "error" | "info" | "picked" |
+    "result", text) per line. A "result" line is code's (`result_words`),
+    never re-sent to a model (`chat.exchanges`)."""
+
+    picked_result: str | None = None
+    """The action the chat started whose result the transcript still waits
+    for -- `check`, `look_again`, `sync`, `agents`, `next` -- and, once the
+    agents' command ended, `agents-ended`: its line waits for the look that
+    reads their stored result. None once said."""
+
+    picked_code: int | None = None
+    """The exit code of the picked command that ended."""
 
     chat_calls: int = 0
     """Model calls the chat has spent this session; the header counts them."""
@@ -1549,13 +1562,25 @@ class Session:
 
     def on_talk_done(self, code: int | None) -> None:
         """The command ended, with its exit code -- None for a bug. What it
-        wrote is read again: a look follows, free, as after a change."""
+        wrote is read again: a look follows, free, as after a change. A
+        command the chat started gets its result line (`said_result`); the
+        agents' waits for that look, which reads what they stored."""
         talked = self.talked
         if talked is not None:
             talked.ended(code)
         self.talking = None
         self.quitting = False
         self.dirty = True
+        if self.picked_result in ("sync", "next"):
+            self.said_result(self.picked_result, code)
+        elif self.picked_result == "agents":
+            self.picked_result, self.picked_code = "agents-ended", code
+
+    def said_result(self, action: str, code: int | None = None) -> None:
+        """The plain line with the result of an action the chat started,
+        beneath what it picked (`result_words`); then nothing waits."""
+        self.transcript += (("result", result_words(self, action, code)),)
+        self.picked_result = self.picked_code = None
 
     def on_retired(self) -> None:
         """`shift+r` outside the ask field: the check's key before it was named
@@ -1682,6 +1707,10 @@ class Session:
             self.run = looked.run
             self.rechecked_at = looked.at
             self._report_updated(looked.at)
+        if self.picked_result == "look_again":
+            self.said_result("look_again")
+        elif self.picked_result == "agents-ended":
+            self.said_result("agents", self.picked_code)
 
     def on_check_done(self, run: Run, at: datetime | None = None) -> None:
         self.runs += 1
@@ -1714,6 +1743,8 @@ class Session:
         if self.talking != "report":
             self.talks.pop("report", None)
         self._report_updated(self.run_at)
+        if self.picked_result == "check":
+            self.said_result("check")
 
     def _report_updated(self, at: datetime | None) -> None:
         """A dim line in the transcript: the answers above it were made
@@ -3127,6 +3158,85 @@ def picked_words(session: Session, turn: Turn) -> str:
     return line
 
 
+NO_REPORT_RESULT = "No report yet: shift+c checks."
+NOTHING_BUILT = "nothing is built yet"
+"""Said after the report's counts while no criterion is met and nothing is
+built (`StepFacts.unbuilt`, the rule Home's step reads)."""
+
+
+def report_result(session: Session) -> str:
+    """The report in one plain sentence, attributed to it, for the chat's
+    transcript after a check or a look it started: its Done lines the disk
+    disproves, its broken guards, then its criteria -- `The report has 3 of
+    3 criteria not met: nothing is built yet. p shows the details.` Counts
+    of the report's own words (`criteria_counts`, `tag`), as the header's;
+    display only, and code's words, never a model's."""
+    run = session.run
+    if run is None:
+        return NO_REPORT_RESULT
+    report = run.report
+    met, not_met, unexamined, total = criteria_counts(report)
+    said: list[str] = []
+    contradicted = list(dict.fromkeys(f"{each.claim.phase}.{each.claim.criterion}" for each in report.contradictions))
+    if contradicted:
+        lines = len({each.contradicted_item for each in report.contradictions})
+        said.append(f"{plural(lines, 'Done line')} the disk disproves ({', '.join(contradicted)})")
+    broken = [
+        f"{phase.number}.{criterion.number}" for phase in report.phases for criterion in phase.criteria if tag(criterion) == GUARD_BROKEN
+    ]
+    if broken:
+        said.append(f"{plural(len(broken), 'broken guard')} ({', '.join(broken)})")
+    criteria = "criteria" if total != 1 else "criterion"
+    if total == 0:
+        said.append("no criteria")
+    elif not_met == total:
+        said.append(f"{total} of {total} {criteria} not met")
+    elif met == total:
+        said.append(f"all {total} {criteria} met" if total != 1 else "its 1 criterion met")
+    else:
+        counted = f"{met} of {total} {criteria} met"
+        counted += f", {not_met} not met" if not_met else ""
+        counted += f", {unexamined} unexamined" if unexamined else ""
+        said.append(counted)
+    sentence = "The report has " + "; ".join(said)
+    if met == 0 and session.steps is not None and session.steps.unbuilt:
+        sentence += f": {NOTHING_BUILT}"
+    return f"{sentence}. {pane_key('phases')} shows the details."
+
+
+def pane_key(pane: str) -> str:
+    """The letter that opens `pane` (`PANES`)."""
+    return next(key for each, _, key in PANES if each == pane)
+
+
+def result_words(session: Session, action: str, code: int | None = None) -> str:
+    """The plain line beneath an action the chat started, once its result is
+    in (the walkthrough of the automation steps, 2026-11-21: the transcript
+    said only `-- report updated --`): the report's for a check or a look
+    (`report_result`); for a command, how it ended and, for the agents,
+    what their stored result holds -- each with the key of the pane that
+    shows the rest. Code's words, never a model's."""
+    if action in ("check", "look_again"):
+        return report_result(session)
+    pane = {"sync": "home", "agents": "agents", "next": "next"}[action]
+    key = pane_key(pane)
+    command = {"sync": "samt sync", "agents": "samt agents", "next": "samt next"}[action]
+    if code != 0:
+        ended = "with an internal error" if code is None else f"with exit code {code}"
+        return f"{command} ended {ended}. {key} shows what it said."
+    if action == "sync":
+        return f"samt's part of PROJECT_STATE.md is up to date. {key} shows Home."
+    if action == "next":
+        return f"samt next finished. {key} shows what it wrote."
+    agents = session.agents
+    if agents is None:
+        return f"samt agents finished. {key} shows its result."
+    found = len(agents.opinions)
+    if not found:
+        return f"The agents' result has no findings. {key} shows it."
+    return f"The agents' result has {plural(found, 'finding')}, opinions and not verdicts. {key} shows them."
+
+
 def _picks_check(session: Session, action: str) -> bool:
     if action == "check":
         return True
@@ -3160,6 +3270,8 @@ def transcript_text(session: Session) -> Text:
             line = Text(text, style=SECONDARY)
         elif kind == "picked":
             line = Text(text, style=f"bold {BRIGHT}")
+        elif kind == "result":
+            line = Text(text, style=BRIGHT)
         else:
             line = Text(text)
         lines.append(line)
@@ -5315,8 +5427,11 @@ class WatchApp(App[None]):
                 return
         if action == "check":
             if turn.go:
+                self.session.picked_result = "check"
                 self.action_check()
             return
+        # Its result line follows once it is in (`Session.said_result`).
+        self.session.picked_result = action if action != "copy" else None
         if action == "look_again":
             self.action_look()
         elif action == "sync":

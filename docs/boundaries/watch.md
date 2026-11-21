@@ -187,7 +187,16 @@ becoming a second judge or a quiet spender:
   by this model are not measured yet)`; a paid check, which has no
   question in the window, is not started and the line says `(asks: press
   shift+c to check, ...)`. A reply outside the enum, no tool call or a
-  provider error starts nothing, and the turn says it could not tell. The
+  provider error starts nothing, and the turn says it could not tell. Once
+  what the chat started is done, one plain line beneath it says the
+  result (`watch.result_words`, 2026-11-21: until then only `-- report
+  updated --`): for a check or a look the report's own counts, attributed
+  to it -- `The report has 3 of 3 criteria not met: nothing is built yet.
+  p shows the details.` (`watch.report_result`); for a command how it
+  ended, and for the agents what their stored result holds, each with the
+  key of the pane that shows the rest. Code's words, never a model's, and
+  never re-sent on the wire (`chat.exchanges` keeps questions and
+  answers alone). The
   pick is a ledger line of kind `chat`, counted in the turn. The pick
   issues nothing: the chat narrates, and the window still never judges. The echo of a tool-calling turn
   (`chat._assistant_echo`) is rebuilt by hand and carries one extra key
