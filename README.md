@@ -1368,7 +1368,10 @@ hooks in `samt setup`):
   project `samt setup` put in Automatic mode does it also run the full
   pipeline and refuse on `CONTRADICTED` — one model call per commit, within
   that mode's daily limit, the test commands at the timeout `samt setup`
-  recorded for the project (said before the run; the hook has no flag). The
+  recorded for the project (said before the run; the hook has no flag),
+  and without the load-bearing probes, so a commit stays quick: each paired
+  line is `not probed` in that run, and the stop hook's round and
+  `shift+c` probe it. The
   script is the same in every mode; the mode is
   read at commit time, never from a file in the repo. Skipped with a note on
   a plain folder: git is never assumed. (`--install --verify`, which used to

@@ -70,7 +70,11 @@ baseline on their first run. Thirteen rules:
   one script in every mode: it runs `samt hooks --pre-commit`, which always
   does the free check (bare `samt sync`'s answer, keyless) and runs the full
   pipeline only when the project's `samt setup` answer is Automatic, the
-  ledger allows it and nothing is paused (see "The consent boundary"). The
+  ledger allows it and nothing is paused (see "The consent boundary") --
+  without the load-bearing probes since 2026-11-21 (`full_run(probe=False)`:
+  every paired line `not probed: a commit stays quick; the closed loop and
+  shift+c probe it`), so a commit never waits for `up to 7 more runs of
+  your tests ... 360s in all`; the stop hook's round probes. The
   script itself never names `samt check`; the mode decides, so a cloned repo's
   hook cannot spend. (`--install --verify`, which used to add a `samt .`
   stanza, was retired with the report block.) **The stop hook calls a model

@@ -1415,6 +1415,7 @@ def full_run(
     free: Callable[[Inputs, bool], None] | None = None,
     details: Callable[[str], None] | None = None,
     went: Callable[[str], None] = lambda words: None,
+    probe: bool = True,
 ) -> Run:
     """The whole run, in order, for every entry point.
 
@@ -1456,6 +1457,11 @@ def full_run(
     sure the tests are real, 2 of 6`, `writing the report` -- for the
     window's status row (the plan, item 5). Display only:
     nothing it is told reaches a verdict, a history entry or the ledger.
+
+    `probe` False is the pre-commit's run (2026-11-21): every paired line is
+    `not probed` with `bearing.COMMIT_QUICK`, nothing copied or run, so a
+    commit stays quick; the closed loop and `shift+c` probe as before. A
+    `not probed` outcome changes no verdict (docs/boundaries/probe.md).
     """
     warnings: list[str] = []
     went("reading the files")
@@ -1558,7 +1564,9 @@ def full_run(
     # probes run on a copy and decide nothing; the verifier discounts a
     # hollow test (docs/boundaries/probe.md).
     probing = bearing.Probing()
-    if runner is not None:
+    if runner is not None and not probe:
+        probing = bearing.skipped(bearing.pairs(results, inputs), bearing.COMMIT_QUICK)
+    elif runner is not None:
         paired = bearing.pairs(results, inputs)
         if paired:
             # More pairs than the cap: this run probes the ones probed least
@@ -3202,7 +3210,8 @@ def _pre_commit_run(root: Path) -> Callable[[], int] | None:
         if run_tests:
             words = timeout_words(consent.timeout) + ("" if consent.timeout is not None else f" ({TIMEOUT_HINT})")
             print(f"samt: pre-commit: timeout {words}", file=sys.stderr)
-        completed = full_run(root, run_tests=run_tests, timeout=timeout, warn=_warn, announce=announce, tell=_tell)
+        # No probes: a commit stays quick (the closed loop and shift+c probe).
+        completed = full_run(root, run_tests=run_tests, timeout=timeout, warn=_warn, announce=announce, tell=_tell, probe=False)
         for line in record(root, completed, source="cli", run_tests=run_tests, ledger_source="hook"):
             print(f"samt: {line}", file=sys.stderr)
         return EXIT_CONTRADICTED if completed.report.contradicted else EXIT_OK

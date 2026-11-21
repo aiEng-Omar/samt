@@ -660,3 +660,15 @@ def _outcome(pair: Pair, outcome: str, detail: str, *, unloaded: bool = False) -
 
 def _not_probed(pair: Pair, why: str) -> Probed:
     return _outcome(pair, "not probed", f"`{pair.symbol}` in {pair.path} not probed: {why}")
+
+
+COMMIT_QUICK = "a commit stays quick; the closed loop and shift+c probe it"
+"""Why the pre-commit's run probes nothing (2026-11-21, the walkthrough of
+the automation steps: every commit in Automatic mode said `up to 7 more
+runs ... 360s`)."""
+
+
+def skipped(pairs: Sequence[Pair], why: str) -> Probing:
+    """A round that runs nothing: every pair `not probed` with `why`. Nothing
+    is copied, run, or kept, the probes' turns included."""
+    return Probing(outcomes=tuple(_not_probed(pair, why) for pair in pairs))

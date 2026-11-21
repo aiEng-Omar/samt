@@ -105,7 +105,13 @@ again, and see whether the test notices. Eight rules:
 - **Full runs only, consented, said before, recorded after.** A probe runs
   the project's code, so it needs what any command needs — `--run-tests`
   typed or the setup answer — and it runs only where a fresh proposal was
-  judged (`full_run`), only for a paired line whose command claim came out
+  judged (`full_run`), but never in the pre-commit's run (2026-11-21, the
+  walkthrough of the automation steps: in Automatic mode every commit said
+  `up to 7 more runs ... 360s`): there every paired line is `not probed: a
+  commit stays quick; the closed loop and shift+c probe it`
+  (`bearing.skipped`, `bearing.COMMIT_QUICK`), nothing copied or run, the
+  turns untouched -- `not probed` changes no verdict, so a line stays met
+  on its passing command until the next full run probes it, only for a paired line whose command claim came out
   VERIFIED, at most `bearing.MAX_PROBES` symbols a run. With more pairs
   than that, a run probes the ones probed least recently
   (`bearing.in_turn`; since 2026-11-14, from the Rich trial, where ten

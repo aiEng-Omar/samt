@@ -1648,6 +1648,67 @@ def test_every_door_takes_the_recorded_timeout_and_a_typed_one_wins_for_one_run(
 # --- the stages a run says as it goes (the plan, item 5) ---------
 
 
+def test_full_run_without_probes_runs_none_and_reports_each_pair_not_probed_with_why(tmp_path: Path, monkeypatch):
+    """The pre-commit's run (the walkthrough of the automation steps,
+    2026-11-21): in Automatic mode every commit said `up to 7 more runs ...
+    360s`. Without probes the paired lines are `not probed`, saying why, no
+    copy is made and no probe run happens; with them the run is today's."""
+    import shutil
+
+    import samt.bearing
+    import samt.verifier
+    from samt.verifier import Run as CommandRun
+
+    root = tmp_path / "hollow"
+    shutil.copytree(Path(samt.cli.__file__).parent / "goldens" / "hollow", root)
+    ran: list[tuple[str, ...]] = []
+
+    def passes(argv, cwd, timeout, extra_env=None):
+        ran.append(tuple(argv))
+        return CommandRun(tuple(argv), exit_code=0)
+
+    monkeypatch.setattr(samt.verifier, "run_with_retry", passes)
+    monkeypatch.setattr(samt.cli, "run_command", passes)
+    told: list[str] = []
+    probed: list = []
+    real_probe = samt.bearing.probe
+    monkeypatch.setattr(samt.bearing, "probe", lambda *a, **k: probed.append(1) or real_probe(*a, **k))
+    quick = samt.cli.full_run(root, run_tests=True, timeout=30, warn=lambda line: None, tell=told.append, probe=False)
+    assert probed == [] and len(ran) == 3  # the goal's commands, nothing more
+    assert not any("more runs of your tests" in line for line in told)
+    assert quick.probes and {each.outcome for each in quick.probes} == {"not probed"}
+    assert all(each.detail.endswith(f"not probed: {samt.bearing.COMMIT_QUICK}") for each in quick.probes)
+    assert quick.probe_runs == ()
+    ran.clear()
+    full = samt.cli.full_run(root, run_tests=True, timeout=30, warn=lambda line: None, tell=told.append)
+    assert probed == [1] and len(ran) > 3 and any("more runs of your tests" in line for line in told)
+    # Every command exits 0 here, so a probed pair reads hollow: the probes ran.
+    assert "hollow" in {each.outcome for each in full.probes}
+
+
+def test_the_pre_commit_runs_without_probes_and_the_closed_loop_with_them(tmp_path: Path, monkeypatch):
+    from samt.trust import Consent, save
+
+    root, _, _ = sample_project(tmp_path)
+    save(root, Consent(mode="automatic", daily_limit_usd=5.0, destination=samt.cli.destination(root)))
+    monkeypatch.setattr(samt.cli.ledger, "permit", lambda *a, **k: (True, None))
+    seen: list[bool] = []
+
+    def stopped(root_, **kwargs):
+        seen.append(kwargs.get("probe", True))
+        raise samt.cli.LoaderError("stopped on purpose")
+
+    monkeypatch.setattr(samt.cli, "full_run", stopped)
+    run = samt.cli._pre_commit_run(root)
+    assert run is not None
+    with pytest.raises(samt.cli.LoaderError):
+        run()
+    monkeypatch.setattr(samt.cli, "changed_since_newest_check", lambda root_, listing: True)
+    with pytest.raises(samt.cli.LoaderError):
+        samt.cli.loop_round(root, deadline=10**12)
+    assert seen == [False, True]
+
+
 def test_full_run_says_each_stage_in_order_and_the_report_is_the_same_without_it(tmp_path: Path, monkeypatch):
     """The window's status row says where a check is: reading the files, each
     test command as it starts out of those the claims quote, each probe, the
