@@ -45,6 +45,7 @@ import samt.setup
 import samt.vault
 import samt.watch
 from samt import history
+from samt.views import NEXT_STEP
 from samt.chat import MAX_CALLS, Pick, Turn
 from samt.cli import EXIT_NO_REPORT, GoalChanged, Run, main, setup_lines, watch_app
 from samt.loader import PROJECT_STATE, load
@@ -1481,6 +1482,10 @@ async def test_a_capital_is_the_same_key_in_the_field_and_out_and_a_lowercase_ne
         assert calls == [] and app.session.screen == "home"
         await pilot.press("slash")
         assert app.focused is app.query_one("#ask")
+        # `/` again in the empty field opens it again and types nothing (2026-11-21).
+        await pilot.press("slash")
+        await pilot.pause()
+        assert app.query_one("#ask", Input).value == ""
         # Inside it a lowercase letter types, and `/` types too.
         await pilot.press("r", "slash")
         await settle(app, pilot, lambda: app.query_one("#ask", Input).value == "r/")
@@ -4228,6 +4233,32 @@ def conversation_lines(app, widget: str) -> list[str]:
             assert row.text[0] in samt.watch.FOLD_MARK.values()
             assert line in (" " + row.text[1:], row.text[2:])
     return lines
+
+
+@pytest.mark.anyio
+async def test_after_a_command_on_home_the_next_step_row_is_on_screen_and_highlighted(planted: Path):
+    """A trial of 2026-11-21: a command's lines under Home squeezed its rows,
+    and the highlight, moved to the row that slid into the place of the one
+    Enter ran, scrolled the *Next step* row off the pane at 80 by 24."""
+    behind_on_disk(planted)
+    app, _, _ = make_app(planted)
+    async with app.run_test(size=(80, 24)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await pilot.press("C")
+        await settle(app, pilot, lambda: app.session.runs == 1)
+        await pilot.press("H")
+        await pilot.pause()
+        todo = app.query_one("#todo", ListView)
+        sync = [item for item in todo.children if isinstance(item, samt.watch.TodoItem) and item.todo.runs == "sync"]
+        todo.index = list(todo.children).index(sync[0])
+        await pilot.press("enter")
+        await settle(app, pilot, lambda: app.session.talks["home"].code is not None and finished(app, Tier.LOOK) == 2)
+        await pilot.pause()
+        shown = frame(app)[0]
+        assert NEXT_STEP in shown and "samt sync --write" in shown
+        enabled = [at for at, item in enumerate(todo.children) if not item.disabled]
+        assert todo.index == enabled[0]
+        assert todo.children[enabled[0] - 1].heading.line() == NEXT_STEP
 
 
 @pytest.mark.anyio

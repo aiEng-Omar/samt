@@ -4060,6 +4060,17 @@ class AskField(Input):
             return False
         return super().check_consume_key(key, character)
 
+    async def _on_key(self, event: Key) -> None:
+        """`/` opens this field; pressed in it while it is empty it types
+        nothing (a trial of 2026-11-21: the cursor blinks focused or not, so a
+        person pressed `/` to open a field already open and found "/" in the
+        message). In a question already begun it types, as any key does."""
+        if event.key == "slash" and not self.value:
+            event.prevent_default()
+            event.stop()
+            return
+        await super()._on_key(event)
+
     # `Input._on_mount` starts the blink timer paused without focus, and
     # `_pause_blink` — its blur hook — pauses it again. Textual dispatches a
     # subclass's handlers before the base class's, so the timer does not yet
@@ -5038,6 +5049,7 @@ class WatchApp(App[None]):
         """The Runs tab's runs as last built into rows, so a render that changes none rebuilds none."""
         self._home: list[Title | Todo] | None = None
         """Home's rows as last built, so a render that changes none rebuilds none."""
+        self._home_top = False  # a command on Home ended: its rows back on the Next step
         self._setup_rows: list[Todo] | None = None
         self._hooks_rows = False
         self._measure_rows = False
@@ -6670,6 +6682,9 @@ class WatchApp(App[None]):
             return said
         if self.session.pane in ("history", "settings") and not (kept and self.session.screen == "health"):
             self._read_shown()
+        if where == "home":
+            # Home's rows come back with the highlight on the Next step.
+            self._home_top = True
         counted = (
             where == self.session.screen
             and talked is not None
@@ -7192,11 +7207,15 @@ class WatchApp(App[None]):
         a title."""
         words, status, items = home(home_facts(self.session))
         self.query_one("#home", Static).update(status_renderable(words, status))
+        top, self._home_top = self._home_top, False
         if items == self._home:
+            widget = self.query_one("#todo", ListView)
+            if top:
+                self._to_top(widget)
+                return
             # A highlight that landed before its row was laid out leaves the
             # row unlit (a race, seen in test_keyboard since before 2026-11-16):
             # light it on the next render rather than never.
-            widget = self.query_one("#todo", ListView)
             current = widget.highlighted_child
             if isinstance(current, TodoItem) and current.todo.press() and not current._lit:
                 self._relit(widget)
@@ -7204,12 +7223,32 @@ class WatchApp(App[None]):
         self._home = items
         widget = self.query_one("#todo", ListView)
         index = widget.index
+        current = widget.highlighted_child
+        # The row Enter ran is gone (the sync it did is done): the highlight
+        # goes to the first row, the Next step, never to the row that slid
+        # into its place, which scrolled the Next step off a short pane (a
+        # trial of 2026-11-21).
+        gone = isinstance(current, TodoItem) and current.todo not in items
         built = home_items(items)
         widget.clear()
         widget.extend(built)
         enabled = [at for at, item in enumerate(built) if not item.disabled]
+        if top or gone:
+            widget.index = enabled[0] if enabled else None
+            self._to_top(widget)
+            return
         widget.index = (index if index in enabled else enabled[0]) if enabled else None
         self._relit(widget)
+
+    def _to_top(self, widget: ListView) -> None:
+        """Home's list on its first row, scrolled to its top, so the *Next
+        step* row and its title are on screen above whatever a command's
+        transcript under them takes."""
+        enabled = [at for at, item in enumerate(widget.children) if isinstance(item, ListItem) and not item.disabled]
+        if enabled:
+            widget.index = enabled[0]
+        self._relit(widget)
+        self.call_after_refresh(lambda: widget.scroll_home(animate=False) if self.is_running else None)
 
     def _relit(self, widget: ListView) -> None:
         """Once a list rebuilt with `clear` and `extend` is laid out: its
