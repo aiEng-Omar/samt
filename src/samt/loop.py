@@ -29,6 +29,7 @@ import time
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -79,9 +80,6 @@ class Count(BaseModel):
     rounds: int = Field(ge=0)
     stop: str = ""
     """The sha256 of the payload of the stop that last wrote this."""
-    finished: float = 0.0
-    """When that stop finished (seconds since the epoch): a run of the same
-    payload that started before it is that stop's second run."""
 
 
 def directory(root: Path) -> Path:
@@ -112,14 +110,14 @@ def read(root: Path, session: str) -> Count | None:
     return count
 
 
-def write(root: Path, session: str, rounds: int, *, stop: str, finished: float | None = None) -> None:
+def write(root: Path, session: str, rounds: int, *, stop: str) -> None:
     """Store the session's count, sealed. Raises `OSError` when it cannot:
     the caller then sends nothing back for the round, since a count it cannot
     keep would let the loop run past `LOOP_ROUNDS`."""
     where = directory(root)
     where.mkdir(parents=True, exist_ok=True)
     path = where / _name(session)
-    count = Count(project=trust.key(root), session=session, rounds=rounds, stop=stop, finished=time.time() if finished is None else finished)
+    count = Count(project=trust.key(root), session=session, rounds=rounds, stop=stop)
     payload = count.model_dump_json().encode("utf-8")
     baseline.write_bytes(path, payload)
     baseline.write_bytes(path.with_suffix(SEAL_SUFFIX), baseline.seal_document(trust.key(root), path.name, payload))
@@ -130,27 +128,42 @@ def stop_of(stdin_text: str) -> str:
     return hashlib.sha256(stdin_text.encode("utf-8")).hexdigest()
 
 
-def second_run(count: Count | None, stop: str, started: float) -> bool:
-    """Is this the second run of a stop the first run already answered? The
-    same payload, and the first finished after this one started -- a later
-    stop starts after the one before it finished."""
-    return count is not None and count.stop == stop and count.finished >= started
+def second_run(count: Count | None, stop: str, waited: bool) -> bool:
+    """Is this the second run of a stop the first run already answered? It
+    waited for the lock the first run held, and finds the count that run
+    wrote for the same payload. A later stop starts after the one before it
+    released the lock, so it never waits for it. No clock: two stamps of the
+    wall clock, one per process, can be equal on a clock that steps in
+    ticks (15.6 ms on Windows) and so took a later stop of the same payload
+    for a second run, found 2026-11-21."""
+    return waited and count is not None and count.stop == stop
+
+
+@dataclass(frozen=True)
+class Held:
+    """What `locked` yields: whether the lock is held, and whether it had to
+    be waited for (another run held it at the first try)."""
+
+    held: bool
+    waited: bool = False
 
 
 @contextmanager
-def locked(root: Path, session: str, *, wait: float | None = None, poll: float = 0.2) -> Iterator[bool]:
-    """Hold the session's lock while a round runs; yields False when it could
-    not be had within `wait` (the caller then says nothing). A lock older
-    than `STALE_LOCK` is taken over. Raises nothing for the lock itself."""
+def locked(root: Path, session: str, *, wait: float | None = None, poll: float = 0.2) -> Iterator[Held]:
+    """Hold the session's lock while a round runs; `held` is False when it
+    could not be had within `wait` (the caller then says nothing). A lock
+    older than `STALE_LOCK` is taken over. Raises nothing for the lock
+    itself."""
     try:
         where = directory(root)
         where.mkdir(parents=True, exist_ok=True)
     except OSError:
-        yield False
+        yield Held(False)
         return
     lock = where / (_name(session) + LOCK_SUFFIX)
     deadline = time.monotonic() + (LOCK_WAIT if wait is None else wait)
     held = False
+    waited = False
     while True:
         try:
             fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
@@ -158,6 +171,7 @@ def locked(root: Path, session: str, *, wait: float | None = None, poll: float =
             held = True
             break
         except FileExistsError:
+            waited = True
             try:
                 if time.time() - lock.stat().st_mtime > STALE_LOCK:
                     lock.unlink()
@@ -170,7 +184,7 @@ def locked(root: Path, session: str, *, wait: float | None = None, poll: float =
             break
         time.sleep(poll)
     try:
-        yield held
+        yield Held(held, waited)
     finally:
         if held:
             try:

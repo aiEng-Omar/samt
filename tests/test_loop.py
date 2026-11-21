@@ -238,6 +238,24 @@ def test_two_runs_of_one_stop_make_one_round_and_the_second_is_silent(tmp_path):
     assert sorted(result[1] is None for result in results) == [False, True]
 
 
+def test_a_later_stop_of_the_same_payload_is_a_round_on_a_clock_that_did_not_move(tmp_path, monkeypatch):
+    """Found 2026-11-21: the second run was told apart by two wall-clock
+    stamps, and on a clock that steps in ticks (15.6 ms on Windows) a later
+    stop made within the tick of the one before read as its second run and
+    got no answer -- the order-dependent failure of the budget-lines test
+    after test_watch. Only a run that waited for the lock is a second run."""
+    root = sampled(tmp_path)
+    run = judged(root)
+    calls: list = []
+    monkeypatch.setattr(time, "time", lambda: 1795300000.0)
+    stdin = stdin_for("claude", root)
+    first = answer_of(stop_hook_check(root, stdin, closed=fake(ran(run.report), calls=calls)))
+    later = answer_of(stop_hook_check(root, stdin, closed=fake(ran(run.report), calls=calls)))
+    assert len(calls) == 2
+    assert first["decision"] == later["decision"] == "block"
+    assert "(round 1 of 3;" in later["reason"]
+
+
 def test_the_deadline_handed_to_the_round_is_the_stops_start_plus_the_rounds_own(tmp_path):
     root = sampled(tmp_path)
     calls: list = []

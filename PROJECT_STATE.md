@@ -3686,6 +3686,7 @@ cannot be contradicted by a failing command.
 - 2026-11-21 -- a test fix to fix 7c of the trials, on the `fix/trials-draft-next-window` branch: `tests/test_details.py` -- the outline is compared with the report's lines with a repeated failed-check line under one claim said once, the window's rule.
 - 2026-11-21 -- test fixes to fixes 5 and 7c of the trials, on the `fix/trials-draft-next-window` branch: `tests/test_talk.py` -- `samt next`'s edit test types a paste that ends (waiting after its two lines, nothing after), since an empty line with more waiting is kept; `tests/test_watch.py` -- the body and the banner compared with the report's lines said once (`once=True`), the window's rule.
 - 2026-11-21: the draft's recordings made again on the branch's prompt (tests/fixtures/draft/vague.json, vague.prompt, tests/fixtures/draft/quality/openrouter--openai--gpt-6-luna/run1 and run2, nine cases each, recorded by the user); `SCORED` in tests/test_draft_quality.py pinned to them (run1 behaviours 17/19, tested 5/9, leaks 1; run2 13/19, tested 0/9, leaks 2; principles 5/6 and inverted 0 on both).
+- 2026-11-21: the stop hook's second run is told apart by waiting for the lock, not by two wall-clock stamps (src/samt/loop.py: `second_run` takes `waited`, `locked` yields `Held`, `Count.finished` removed; src/samt/hooks.py: `_loop_stop` reads `lock.held`, `lock.waited`); regression test in tests/test_loop.py (a later stop of the same payload on a clock that did not move is a round).
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -3844,16 +3845,16 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 768 files in 192 directories; 3040 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
+- 768 files in 192 directories; 3041 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
 - languages by extension: 273 .json, 257 .py, 162 .md, 40 .txt, 9 (no extension), 6 .reflog, 3 .cs, 3 .php, 2 .java, 2 .rb, 2 .swift, 2 .ts, 1 .example, 1 .kt, 1 .lock, 1 .prompt, 1 .toml, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 43 files; 2 subdirectories: boundaries; 2 files here: launch-notes.md
 - `docs/boundaries/` — 20 files
-- `src/` — 334 files, 25 test functions; 1 subdirectory: samt (1884 top-level symbols)
-- `src/samt/` — 334 files, 25 test functions; 2 subdirectories: agent_baselines, goldens; 42 files here (1884 top-level symbols)
-- `tests/` — 380 files, 3015 test functions; 2 subdirectories: fixtures, golden; 59 files here (3757 top-level symbols)
+- `src/` — 334 files, 25 test functions; 1 subdirectory: samt (1885 top-level symbols)
+- `src/samt/` — 334 files, 25 test functions; 2 subdirectories: agent_baselines, goldens; 42 files here (1885 top-level symbols)
+- `tests/` — 380 files, 3016 test functions; 2 subdirectories: fixtures, golden; 59 files here (3758 top-level symbols)
 - `tests/fixtures/` — 234 files; 11 subdirectories: agents, deep, draft, gemini, golden, hooks, next, observe, pick, plain, probe; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 87 files, 117 test functions; 1 subdirectory: expected; 8 files here: __init__.py, test_agent_goldens.py, test_agents_measured.py, test_golden.py, test_investigated.py, test_next_recorded.py, test_observed.py, test_pick_recorded.py (200 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted

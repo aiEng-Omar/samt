@@ -1739,11 +1739,11 @@ def _loop_stop(where: Path, payload: dict, stdin_text: str, closed: Loop, err: C
     active = bool(payload.get("stop_hook_active"))
     stop = loop.stop_of(stdin_text)
     started = time.time()
-    with loop.locked(where, session) as held:
-        if not held:
+    with loop.locked(where, session) as lock:
+        if not lock.held:
             return 0, None
         count = loop.read(where, session)
-        if loop.second_run(count, stop, started):
+        if loop.second_run(count, stop, lock.waited):
             return 0, None
         done = count.rounds if (active and count is not None) else 0
         if done >= LOOP_ROUNDS:
