@@ -404,6 +404,25 @@ def test_hooks_no_leaves_a_foreign_pre_commit_alone(tty, tmp_path):
     assert (root / PRE_COMMIT).read_bytes() == b"#!/bin/sh\nexec my-own-checks\n"
 
 
+def test_setup_leaves_the_state_files_block_in_step_with_the_hook_files_it_wrote(tty, tmp_path):
+    """A trial of 2026-11-21: right after setup, Home said PROJECT_STATE.md
+    was behind the disk -- a stop hook's settings file is a file the block
+    counts. Setup's last step writes the block again, through `sync`."""
+    from samt import sync
+
+    root = project(tmp_path)
+    (root / ".gemini").mkdir()
+    assert sync.write(sync.plan(root)) and not sync.stale(root)
+    result = runner.invoke(setup_app, [str(root), "--mode", "balanced", "--no-run-tests", "--hooks"])
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert (root / ".gemini" / "settings.json").is_file()
+    assert not sync.stale(root)
+    assert samt_setup.STATE_WORDS in flat(result.stdout)
+    # In step already: nothing written, and nothing said.
+    again = runner.invoke(setup_app, [str(root), "--mode", "balanced", "--no-run-tests", "--hooks"])
+    assert again.exit_code == EXIT_OK and samt_setup.STATE_WORDS not in flat(again.stdout)
+
+
 def test_setup_writes_nothing_inside_the_project_but_the_hooks(tty, tmp_path):
     root = project(tmp_path)
     before = sorted(str(p.relative_to(root)) for p in root.rglob("*"))

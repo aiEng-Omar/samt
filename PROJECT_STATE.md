@@ -3680,6 +3680,7 @@ cannot be contradicted by a failing command.
 - 2026-11-21 -- fix 3 of the trials (a principle is not a behaviour; offline, no model called), on the `fix/trials-draft-next-window` branch: `src/samt/draft.py` -- `admit`'s uncovered list leaves out a behaviour that says a principle again (`_a_principle`, `_content` moved out of `_principle_problem`), and the prompt says a principle is listed in principles alone; `tests/test_draft.py` -- a test of four principle-like behaviours and one missing; `docs/boundaries/draft.md` -- the rule.
 - 2026-11-21 -- fix 4 of the trials (`samt next`'s bounds allow the tests its instruction needs; offline, no model called), on the `fix/trials-draft-next-window` branch: `src/samt/instructions.py` -- `bounds_of` adds where a quoted command's tests go when the command names no test file and the criterion has a bound (`test_places`, `TESTS`, `TEST_DIRS`, `BESIDE`); `tests/test_instructions.py` -- a test of the widened bounds, the bound line, the template's check and the places per runner; `docs/boundaries/next.md` -- the bounds rule.
 - 2026-11-21 -- fix 5 of the trials (a multi-line paste is one description; offline, no model called), on the `fix/trials-draft-next-window` branch: `src/samt/screen.py` -- `paragraph` keeps an empty line while more of a paste waits, `PASTE_BREAK`, `unbroken`; `src/samt/watch.py` -- `AnswerField._on_paste` keeps the paste's lines and indents joined by `PASTE_BREAK`, `on_input_submitted` gives them back as line breaks (never for the hidden field); `tests/test_screens.py` -- a blank line inside a paste kept, one with nothing waiting ending it; `tests/test_watch.py` -- the description paste and the logged paste keep their line breaks; `docs/boundaries/screens.md` -- rule 9's paragraph.
+- 2026-11-21 -- fix 6 of the trials (setup leaves PROJECT_STATE.md in step; offline, no model called), on the `fix/trials-draft-next-window` branch: `src/samt/setup.py` -- `apply` ends with `in_step`, which writes the state file's block again through `sync` when the hook files it wrote put it behind, `Applied.state`, the summary's `state` row (`STATE_WORDS`); `src/samt/sync.py` -- `write`'s docstring names setup; `tests/test_setup.py` -- a test with a `.gemini/` folder: the block in step after setup and said once; `docs/boundaries/sync.md` -- setup among the block's writers.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -3838,16 +3839,16 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 768 files in 192 directories; 3037 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
+- 768 files in 192 directories; 3038 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
 - languages by extension: 273 .json, 257 .py, 162 .md, 40 .txt, 9 (no extension), 6 .reflog, 3 .cs, 3 .php, 2 .java, 2 .rb, 2 .swift, 2 .ts, 1 .example, 1 .kt, 1 .lock, 1 .prompt, 1 .toml, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 43 files; 2 subdirectories: boundaries; 2 files here: launch-notes.md
 - `docs/boundaries/` — 20 files
-- `src/` — 334 files, 25 test functions; 1 subdirectory: samt (1881 top-level symbols)
-- `src/samt/` — 334 files, 25 test functions; 2 subdirectories: agent_baselines, goldens; 42 files here (1881 top-level symbols)
-- `tests/` — 380 files, 3012 test functions; 2 subdirectories: fixtures, golden; 59 files here (3754 top-level symbols)
+- `src/` — 334 files, 25 test functions; 1 subdirectory: samt (1882 top-level symbols)
+- `src/samt/` — 334 files, 25 test functions; 2 subdirectories: agent_baselines, goldens; 42 files here (1882 top-level symbols)
+- `tests/` — 380 files, 3013 test functions; 2 subdirectories: fixtures, golden; 59 files here (3755 top-level symbols)
 - `tests/fixtures/` — 234 files; 11 subdirectories: agents, deep, draft, gemini, golden, hooks, next, observe, pick, plain, probe; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 87 files, 117 test functions; 1 subdirectory: expected; 8 files here: __init__.py, test_agent_goldens.py, test_agents_measured.py, test_golden.py, test_investigated.py, test_next_recorded.py, test_observed.py, test_pick_recorded.py (200 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted

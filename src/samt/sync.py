@@ -256,8 +256,8 @@ def splice(path: Path, before: bytes | None, body: tuple[str, ...], today: date)
 
 def write(planned: Plan) -> bool:
     """Apply a plan: write the file if and only if it would change. The only
-    write of the state file in Samt: `samt sync --write` and the pre-commit
-    both come here."""
+    write of the state file in Samt: `samt sync --write`, the pre-commit and
+    setup's last step (`setup.in_step`) all come here."""
     if not planned.changed:
         return False
     try:

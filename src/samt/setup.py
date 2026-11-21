@@ -85,7 +85,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
-from samt import hooks, screen, trust
+from samt import hooks, screen, sync, trust
 from samt.models import COMMAND_TIMEOUT
 from samt.providers import DEFAULT, PROVIDERS, STORED, Provider
 from samt.trust import MODES, NO_LIMIT, Consent, Destination, Mode, Price
@@ -680,6 +680,9 @@ class Applied:
     written: tuple[str, ...] = ()
     removed: tuple[str, ...] = ()
     git: str | None = None
+    state: bool = False
+    """Whether the state file's block was written after the hooks, so that
+    setup leaves it in step with the disk (`in_step`)."""
 
 
 def apply(root: Path, consent: Consent) -> Applied:
@@ -708,8 +711,9 @@ def apply(root: Path, consent: Consent) -> Applied:
     except hooks.HooksError as exc:
         raise SetupError(f"answers saved, but the hooks could not be written: {exc}") from None
     files = [artifact for artifact in planned.artifacts if artifact.path != root / hooks.EXCLUDE]
+    state = in_step(root)
     if not consent.hooks:
-        return Applied(removed=tuple(_shown(root, artifact.path) for artifact in files if artifact.after is None))
+        return Applied(removed=tuple(_shown(root, artifact.path) for artifact in files if artifact.after is None), state=state)
     # An install's skips are of two kinds: the pre-commit's (no git, a
     # worktree, core.hooksPath), which say why a hook asked for is not
     # there, and an agent not found here, which the question already named.
@@ -717,7 +721,24 @@ def apply(root: Path, consent: Consent) -> Applied:
     return Applied(
         written=tuple(_shown(root, artifact.path) for artifact in files if artifact.after is not None),
         git=git[0] if git else None,
+        state=state,
     )
+
+
+def in_step(root: Path) -> bool:
+    """The state file's block written again when what setup just wrote put
+    it behind the disk -- a stop hook's settings file in `.codex/` or
+    `.gemini/` is a file the block counts (a trial of 2026-11-21: right
+    after setup, Home said PROJECT_STATE.md was behind). Through `sync`,
+    the one writer of that block; a file with no block is left as it is,
+    and a file the loader refuses is the check's to say. True when it was
+    written."""
+    try:
+        if not sync.stale(root):
+            return False
+        return sync.write(sync.plan(root))
+    except (sync.SyncError, OSError):
+        return False
 
 
 def _shown(root: Path, path: Path) -> str:
@@ -779,6 +800,8 @@ def render(
     else:
         row("run tests", "no")
     row("hooks", _hooks_words(consent, applied))
+    if applied is not None and applied.state:
+        row("state", STATE_WORDS)
     row("budget", budget_words(consent.daily_limit_usd))
     row("price", _price_words(consent))
     if key is not None:
@@ -792,6 +815,9 @@ def render(
     if expert:
         lines.append(wrap(EXPERT))
     return "\n".join(lines) + "\n"
+
+
+STATE_WORDS = f"{sync.PROJECT_STATE}: {sync.KEPT} written again, in step with the files setup wrote"
 
 
 def _hooks_words(consent: Consent, applied: Applied | None) -> str:

@@ -18,7 +18,12 @@ artifacts, see "The hooks boundary"; of what it installs, only the
 pre-commit writes the state file, and only this block: when it is behind,
 the pre-commit does what `--write` does, plus the same block in the staged
 copy (since 2026-11-16, item 1 of the plan; the hooks
-boundary's first rule); `.samt/` is Samt's own, see "The history boundary"; outside the repo,
+boundary's first rule); and `samt setup`, after the hook files it wrote,
+does what `--write` does when they put a file that has the block behind
+the disk, and says so on its summary's `state` row (`setup.in_step`,
+moved 2026-11-21: a stop hook's settings in `.codex/` or `.gemini/` is a
+file the block counts, and right after setup Home said the state file was
+behind); `.samt/` is Samt's own, see "The history boundary"; outside the repo,
 the trust file with its fingerprints, the ledger and the sealed directory are
 Samt's own too, see
 "The consent boundary" and "The sealed boundary"; a probe or a sealed run
