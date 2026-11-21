@@ -1655,9 +1655,7 @@ def test_full_run_without_probes_runs_none_and_reports_each_pair_not_probed_with
     copy is made and no probe run happens; with them the run is today's."""
     import shutil
 
-    import samt.bearing
-    import samt.verifier
-    from samt.verifier import Run as CommandRun
+    CommandRun = samt.cli.CommandRunner.run.__globals__["Run"]
 
     root = tmp_path / "hollow"
     shutil.copytree(Path(samt.cli.__file__).parent / "goldens" / "hollow", root)
@@ -1667,17 +1665,19 @@ def test_full_run_without_probes_runs_none_and_reports_each_pair_not_probed_with
         ran.append(tuple(argv))
         return CommandRun(tuple(argv), exit_code=0)
 
-    monkeypatch.setattr(samt.verifier, "run_with_retry", passes)
+    # The verifier copy the CLI's runner was built from: a boundary test may
+    # have put another `samt.verifier` in sys.modules since.
+    monkeypatch.setitem(samt.cli.CommandRunner.run.__globals__, "run_with_retry", passes)
     monkeypatch.setattr(samt.cli, "run_command", passes)
     told: list[str] = []
     probed: list = []
-    real_probe = samt.bearing.probe
-    monkeypatch.setattr(samt.bearing, "probe", lambda *a, **k: probed.append(1) or real_probe(*a, **k))
+    real_probe = samt.cli.bearing.probe
+    monkeypatch.setattr(samt.cli.bearing, "probe", lambda *a, **k: probed.append(1) or real_probe(*a, **k))
     quick = samt.cli.full_run(root, run_tests=True, timeout=30, warn=lambda line: None, tell=told.append, probe=False)
     assert probed == [] and len(ran) == 3  # the goal's commands, nothing more
     assert not any("more runs of your tests" in line for line in told)
     assert quick.probes and {each.outcome for each in quick.probes} == {"not probed"}
-    assert all(each.detail.endswith(f"not probed: {samt.bearing.COMMIT_QUICK}") for each in quick.probes)
+    assert all(each.detail.endswith(f"not probed: {samt.cli.bearing.COMMIT_QUICK}") for each in quick.probes)
     assert quick.probe_runs == ()
     ran.clear()
     full = samt.cli.full_run(root, run_tests=True, timeout=30, warn=lambda line: None, tell=told.append)
