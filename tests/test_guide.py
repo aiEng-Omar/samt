@@ -11,6 +11,7 @@ scripted completions: no model is called.
 from __future__ import annotations
 
 import asyncio
+import math
 import sys
 from pathlib import Path
 
@@ -22,6 +23,7 @@ from typer.testing import CliRunner
 
 import samt.cli
 import samt.draft
+import samt.ledger
 import samt.views
 import samt.measure
 import samt.setup
@@ -897,7 +899,7 @@ def test_with_a_priced_destination_the_budget_is_asked_before_ready_and_enter_gr
         "  o  Another amount",
         "▸ n  No, ask me each time",
     ]
-    assert "$0.40: three rounds of a check and the agents, at most · each call recorded" in scripted.statuses
+    assert "$0.40: about 20 rounds of a check and the agents, typically · each call recorded" in scripted.statuses
     assert "step 1 of 2" in scripted.marks and "step 2 of 2" in scripted.marks
     # Enter alone at S1: no budget, Balanced as before, and G4 is today's.
     assert samt.cli.READY_STATUS in scripted.statuses
@@ -944,13 +946,48 @@ def test_without_a_listed_price_there_is_no_budget_screen(tmp_path: Path, keyed)
     assert guide_steps(guide_facts(tmp_path)) == ("ready",)  # offline: no list read, no price
 
 
-def test_the_suggested_figure_is_three_rounds_at_the_live_price_rounded_up_to_ten_cents(tmp_path: Path, keyed, monkeypatch):
+def at_price(monkeypatch, input_per_million: float, output_per_million: float) -> None:
+    monkeypatch.setattr(
+        samt.cli, "listed_price", lambda model, provider, client=None: trust.Price(input_per_million=input_per_million, output_per_million=output_per_million)
+    )
+
+
+def test_the_suggested_figure_is_a_day_of_typical_rounds_rounded_up_to_ten_cents_between_the_floor_and_the_ceiling(
+    tmp_path: Path, keyed, monkeypatch
+):
+    # The walkthrough: $1.70 a day, from every call at its cap. Now what a
+    # round typically costs, twenty times, never under $0.10 or over $0.50.
     own_goal(tmp_path)
-    monkeypatch.setattr(samt.cli, "listed_price", lambda model, provider, client=None: trust.Price(input_per_million=0.1, output_per_million=0.4))
-    cheap = samt.cli.suggested_budget(tmp_path)
-    assert cheap is not None and round(cheap * 10) == cheap * 10 and cheap >= 0.1
-    monkeypatch.setattr(samt.cli, "listed_price", lambda model, provider, client=None: trust.Price(input_per_million=10.0, output_per_million=40.0))
-    dear = samt.cli.suggested_budget(tmp_path)
-    assert dear is not None and dear > cheap and round(dear * 10) == round(dear * 10, 6)
+    at_price(monkeypatch, 0.1, 0.4)
+    assert samt.cli.suggested_budget(tmp_path) == samt.cli.BUDGET_FLOOR == 0.10
+    at_price(monkeypatch, 10.0, 40.0)
+    assert samt.cli.suggested_budget(tmp_path) == samt.cli.BUDGET_CEILING == 0.50
+    # A price between: twenty typical rounds, rounded up to the next ten cents.
+    at_price(monkeypatch, 0.4, 1.6)
+    middle = samt.cli.suggested_budget(tmp_path)
+    assert 0.10 < middle < 0.50 and round(middle * 10, 6) == round(middle * 10)
     monkeypatch.setattr(samt.cli, "listed_price", lambda model, provider, client=None: None)
     assert samt.cli.suggested_budget(tmp_path) is None
+
+
+def test_the_suggested_figure_counts_the_typical_round_never_the_most(tmp_path: Path, keyed, monkeypatch):
+    own_goal(tmp_path)
+    at_price(monkeypatch, 0.4, 1.6)
+    model = samt.cli.resolution(None, tmp_path).model
+    price = trust.Price(input_per_million=0.4, output_per_million=1.6)
+    typical = samt.measure.agents_cost(
+        price=price,
+        specialists=samt.measure.Ceiling(1, 0, 0, (1,)),
+        judge=samt.measure.Ceiling(1, 0, 0, (1,)),
+        judge_price=price,
+    )[0]
+    goal = samt.cli.read_input(tmp_path / samt.cli.FINAL_RESULT)
+    inputs = samt.cli.Inputs(
+        phases=samt.cli.parse_final_result(goal),
+        state=samt.cli.parse_project_state("\n".join(samt.cli.SKELETON)),
+        principles=samt.cli.parse_principles(goal),
+    )
+    request = samt.cli.build_request(samt.cli.render(samt.cli.take(tmp_path)), inputs, model, run_tests=True)
+    check = samt.ledger.dollars_for(samt.ledger.Usage(1, samt.cli.request_tokens(request), samt.measure.TYPICAL["plain"].tokens_out), price)
+    expected = math.ceil(round(samt.cli.BUDGET_ROUNDS * (check + typical) * 10, 6)) / 10
+    assert samt.cli.suggested_budget(tmp_path) == min(max(expected, 0.10), 0.50)

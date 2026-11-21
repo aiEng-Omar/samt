@@ -40,8 +40,12 @@ the plan) one screen comes before that last one where the
 provider prices its calls and lists a price for the model now
 (`cli._priced_now`; elsewhere the guide asks no price): `Let samt spend up
 to $0.40 a day without asking?`, the figure samt's own arithmetic on the
-live price (`cli.suggested_budget`: three rounds of a check and a run of
-the agents at the most each can cost, rounded up to the next 10 cents),
+live price (`cli.suggested_budget`: since 2026-11-21 twenty rounds of a
+check and a run of the agents at what each typically costs, rounded up to
+the next 10 cents and kept between $0.10 and $0.50 -- until then three
+rounds at the most each could cost, which read $1.70 a day for runs that
+cost about a cent; the budget binds per call in the closed loop, so the
+worst case is not what it must cover),
 the mark on `n` so that Enter alone grants nothing, `y` the figure, `o`
 another amount. A yes records Automatic with it as the daily limit, said
 on the last screen's `budget` line and its status row; `n` leaves that

@@ -4784,9 +4784,18 @@ BUDGET_PLAIN = "Within it, checks and the agents run when needed; past it, samt 
 AMOUNT_QUESTION = "How much a day, at most?"
 AMOUNT_PLAIN = "Every call is still priced, recorded and shown."
 AMOUNT_STATUS = "An amount in dollars above zero, like 0.25"
-BUDGET_ROUNDS = 3
-"""The suggested budget covers this many rounds of a check and a run of the
-agents, each at the most it can cost at the provider's price now."""
+BUDGET_ROUNDS = 20
+"""The suggested budget covers about this many rounds of a check and a run
+of the agents, each at what it typically costs at the provider's price now:
+a working day of the closed loop, three rounds a task, six or seven tasks.
+Since 2026-11-21; until then three rounds at the most each could cost,
+which read $1.70 a day for runs that cost about a cent."""
+
+BUDGET_FLOOR = 0.10
+BUDGET_CEILING = 0.50
+"""The suggested budget is never under or over these, in dollars: a figure
+a new user will not fear, and one that still covers a round. Any other
+amount is one `o` away."""
 
 
 def budget_title(usd: float) -> str:
@@ -4798,15 +4807,20 @@ def budget_rows(usd: float) -> tuple[str, str, str]:
 
 
 def budget_status(usd: float) -> str:
-    return f"${usd:.2f}: three rounds of a check and the agents, at most · each call recorded"
+    return f"${usd:.2f}: about {BUDGET_ROUNDS} rounds of a check and the agents, typically · each call recorded"
 
 
 def suggested_budget(root: Path) -> float | None:
     """The guide's suggested budget (S1): samt's own arithmetic on the
     provider's live price, never a table -- `BUDGET_ROUNDS` rounds of a
-    check and a run of the agents at the most each can cost now, rounded up
-    to the next 10 cents. None where any figure is missing (no model, no
-    goal to load, no price listed): the screen is then left out."""
+    check and a run of the agents at what each typically costs now (the
+    check's request with the recorded plain runs' output, `measure.TYPICAL`;
+    the agents' typical figure, `measure.TYPICAL_AGENTS`), rounded up to the
+    next 10 cents and kept between `BUDGET_FLOOR` and `BUDGET_CEILING`. The
+    most is not the figure: the budget binds per call (`loop_agents`), so a
+    budget under a run's worst case still runs it while each call fits.
+    None where any figure is missing (no model, no goal to load, no price
+    listed): the screen is then left out."""
     try:
         found = resolution(None, root)
         model = found.model
@@ -4826,19 +4840,20 @@ def suggested_budget(root: Path) -> float | None:
         where = destination(root)
         judging = judge_wire(root, consent, None, None, specialists=model)
         judging, _ = default_judge(root, consent, where, judging, specialists=model)
-        _, _, (_, agents_most) = agents_cost_item(
+        _, _, (agents_typical, _) = agents_cost_item(
             root, consent, inputs, snapshot, None, None,
             roles=agents_module.ROLES, model=model, selection=selection, judging=judging, where=where,
             run_tests=True, checks_model=False,
         )
         request = build_request(render(snapshot), inputs, model, run_tests=True)
-        check_most = ledger.dollars_for(ledger.Usage(1, request_tokens(request), request["max_tokens"]), call_price(root, consent, model))
+        back = min(measure_module.TYPICAL["plain"].tokens_out, int(request["max_tokens"]))
+        check_typical = ledger.dollars_for(ledger.Usage(1, request_tokens(request), back), call_price(root, consent, model))
     except Exception:
         return None
-    if agents_most is None or check_most is None:
+    if agents_typical is None or check_typical is None:
         return None
-    tenths = math.ceil(round(BUDGET_ROUNDS * (check_most + agents_most) * 10, 6))
-    return max(tenths, 1) / 10
+    tenths = math.ceil(round(BUDGET_ROUNDS * (check_typical + agents_typical) * 10, 6))
+    return min(max(tenths / 10, BUDGET_FLOOR), BUDGET_CEILING)
 
 
 def _guide_budget(root: Path, talk: Talk, mark: str, guided: Guided) -> str:
