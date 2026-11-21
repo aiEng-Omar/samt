@@ -3292,36 +3292,61 @@ def loop_round(root: Path, deadline: float) -> hooks_module.RoundOutcome:
     kept = recorded(root, completed, source="cli", run_tests=run_tests, ledger_source="hook")
     at = loop_module.now_at()
     agents = loop_agents(root, consent, completed.report, kept.lines(), run_tests=run_tests, deadline=deadline)
-    return hooks_module.RoundOutcome(ran=True, at=at, report=completed.report, agents=agents, spend=spend())
+    return hooks_module.RoundOutcome(
+        ran=True, at=at, report=completed.report, agents=agents.word, stopped=agents.stopped, spend=spend()
+    )
 
 
-def loop_agents(root: Path, consent: Consent, report: Report, record_lines: Sequence[str], *, run_tests: bool, deadline: float) -> str:
+BUDGET_STOP = "today's budget does not cover its next call (at most {most}; ${spent:.2f} of ${limit:.2f} spent)"
+"""Why a call of the closed loop's agents was not sent: the refusal each
+role that stopped is stored with."""
+
+
+@dataclass(frozen=True)
+class LoopAgents:
+    """What a round's agents came to: one of `loop`'s words, and -- when a
+    call was refused at the budget -- the words for what was skipped."""
+
+    word: str
+    stopped: str = ""
+
+
+def loop_agents(root: Path, consent: Consent, report: Report, record_lines: Sequence[str], *, run_tests: bool, deadline: float) -> LoopAgents:
     """The agents in a round: only when the (specialists, judge) pair
     `samt agents` would run stands CLEARED -- anything else could deliver
-    nothing, so it would spend for nothing -- only when their most fits what
-    is left of today's budget, and only when their time fits before the
-    round's deadline. The body `samt agents` runs (`run_agents`), stored in
-    the same store; every call in the ledger with source `hook`. Returns
-    one of `loop`'s words for why they did or did not run."""
+    nothing, so it would spend for nothing -- only when the first call of
+    every role fits what is left of today's budget (`agents_first_calls`),
+    and only when their time fits before the round's deadline. The budget
+    then binds per call: each call is priced at its own most -- its own
+    request, its output at its cap -- just before it is sent, and sent only
+    when that fits what is left (`ledger.within`, the trust file and
+    today's spend read afresh); the first that does not is never sent, and
+    the run stops there, what it skipped said (`loop.stopped_words`). So the
+    budget is never overrun, and a run whose worst case is past it still
+    runs while each call fits. The body `samt agents` runs (`run_agents`),
+    stored in the same store; every call in the ledger with source `hook`.
+    Until 2026-11-21 the whole run's most had to fit first, so a $0.30
+    budget never ran agents whose most was $0.55 and whose runs cost a
+    cent."""
     import time
 
     inputs = load(root)
     selection = selected(root)
     if selection.problem:
-        return loop_module.AGENTS_SKIPPED
+        return LoopAgents(loop_module.AGENTS_SKIPPED)
     model = resolution(None, root).model
     if model == UNNAMED or not has_key():
-        return loop_module.AGENTS_SKIPPED
+        return LoopAgents(loop_module.AGENTS_SKIPPED)
     where = destination(root)
     judging = judge_wire(root, consent, None, None, specialists=model)
     judging, _ = default_judge(root, consent, where, judging, specialists=model)
     if agents_module.pair_standing(where, judging.destination) != measure_module.CLEARED:
-        return loop_module.AGENTS_SKIPPED
+        return LoopAgents(loop_module.AGENTS_SKIPPED)
     # The budget covers the judge only where `samt agents` would skip its
     # question for it: the specialists' own model, or the one code chose on
     # the same row and key.
     if not (judging.destination == where or (judging.chosen and not judging.own)):
-        return loop_module.AGENTS_SKIPPED
+        return LoopAgents(loop_module.AGENTS_SKIPPED)
     snapshot = take(root)
     commit = history.head(root)
     found_baseline, _ = baseline.read(root)
@@ -3333,14 +3358,24 @@ def loop_agents(root: Path, consent: Consent, report: Report, record_lines: Sequ
     log = agents_module.git_log(root, found_baseline.commit)
     excluded = agents_module.scope_excluded(inputs, changes.paths if changes is not None else ())
     roles = [role for role in agents_module.ROLES if not (role == "scope" and excluded)]
-    _, _, (_, most) = agents_cost_item(
-        root, consent, inputs, snapshot, changes, log, roles=roles, model=model, selection=selection,
-        judging=judging, where=where, run_tests=run_tests, checks_model=False,
-    )
-    if not ledger.within(consent, ledger.today(root), most, wire(root)):
-        return loop_module.AGENTS_BUDGET
+    price, _, judge_price, _ = agents_prices(root, consent, model=model, selection=selection, judging=judging, where=where)
+    first = agents_first_calls(inputs, snapshot, changes, log, roles=roles, price=price, judge_price=judge_price)
+    if not ledger.within(consent, ledger.today(root), first, wire(root)):
+        return LoopAgents(loop_module.AGENTS_BUDGET)
     if time.time() + deep_module.DEFAULT.seconds * (len(roles) + 1) > deadline:
-        return loop_module.AGENTS_TIME
+        return LoopAgents(loop_module.AGENTS_TIME)
+
+    def afford(role: str, request: Mapping[str, Any]) -> str | None:
+        # Each call at its own most, against what is left now.
+        most = ledger.dollars_for(
+            ledger.Usage(1, request_tokens(request), int(request["max_tokens"])),
+            judge_price if role == agents_module.JUDGE else price,
+        )
+        now, _ = load_trust(root)
+        day = ledger.today(root)
+        if ledger.within(now, day, most, wire(root)):
+            return None
+        return BUDGET_STOP.format(most=screen.ceiling(most or 0.0), spent=day.spent, limit=now.daily_limit_usd or 0.0)
 
     def paid_for(role: str, wire_: JudgeWire | None) -> agents_module.Paid:
         name = wire_.model if wire_ is not None else model
@@ -3383,9 +3418,15 @@ def loop_agents(root: Path, consent: Consent, report: Report, record_lines: Sequ
         tell=lambda line: None,
         warn=lambda line: None,
         timed_out=lambda exc, judge_model_: unanswered(root, consent, "investigate", exc, model=judge_model_, say=lambda *a, **k: None),
+        afford=afford,
     )
+    if not agented.calls:
+        # The first call itself was refused: nothing looked, nothing to store.
+        return LoopAgents(loop_module.AGENTS_BUDGET)
     findings.write(root, agents_stored(root, agented, inputs, snapshot, where=where, judging=judging, commit=commit, log=log, checks_why=None))
-    return loop_module.AGENTS_RAN
+    if agented.cut is None and not agented.not_run:
+        return LoopAgents(loop_module.AGENTS_RAN)
+    return LoopAgents(loop_module.AGENTS_STOPPED, loop_module.stopped_words(agented.cut, agented.not_run))
 
 
 def _sync_would_change(root: Path) -> bool:
@@ -8765,6 +8806,61 @@ def agents_stored(
     )
 
 
+def agents_prices(
+    root: Path, consent: Consent, *, model: str, selection: Selection, judging: JudgeWire, where: Destination
+) -> tuple[Price | None, str, Price | None, str]:
+    """The price the agents' calls are counted at before they are sent, and
+    where it is from: the specialists' (the typed price, else the one the
+    provider lists now), then the judge's -- the same when it is the same
+    destination, else its own, by the same rule."""
+    price = typed_price(consent, model, root)
+    source = "the price you typed"
+    if price is None:
+        price = listed_price(model, selection.provider)
+        source = f"the price {selection.provider.name} lists now"
+    if judging.destination == where:
+        return price, source, price, source
+    judge_price = ledger.typed(consent, judging.wire.provider, judging.model, judging.wire.base_url)
+    judge_source = "the price you typed"
+    if judge_price is None:
+        judge_price = listed_price(judging.model, judging.selection.provider, judging.client)
+        judge_source = f"the price {judging.selection.provider.name} lists now for {judging.model}"
+    return price, source, judge_price, judge_source
+
+
+def agents_first_calls(
+    inputs: Inputs,
+    snapshot: Snapshot,
+    changes: baseline.Changes | None,
+    log: agents_module.GitLog | None,
+    *,
+    roles: Sequence[str],
+    price: Price | None,
+    judge_price: Price | None,
+) -> float | None:
+    """The most the first call of every role can cost, together, in dollars
+    -- what admits a round's agents run (the closed loop binds the budget
+    per call, `loop_agents`): each specialist's opening as code writes it,
+    with its tool's schema, and the judge's at its per-call ceiling (its
+    opening carries the findings and its context, within the byte budget),
+    each output at its cap. None with no price for a side."""
+    if price is None or judge_price is None:
+        return None
+    shared = _agent_shared(inputs, snapshot, None, changes, log, attributed=[], candidates=[])
+    tokens = 0
+    for role in roles:
+        schema = agents_module.tool_schema(role, principles=shared.principles if role == "scope" else 0, looking=True)
+        chars = len(agents_module.SPECIALIST + agents_module.ROLE_TEXT[role]) + len(agents_module.opening(role, shared, "")) + len(json.dumps(schema))
+        tokens += measure_module.tokens_of(chars)
+    specialists = ledger.dollars_for(ledger.Usage(1, tokens, len(roles) * agents_module.MAX_TOKENS), price)
+    judge_chars = len(agents_module.JUDGE_SYSTEM) + len(shared.scope_goal) + len(shared.done) + len(shared.listing)
+    judge_in = measure_module.tokens_of(judge_chars) + measure_module.tokens_of(deep_module.DEFAULT.bytes)
+    judge = ledger.dollars_for(ledger.Usage(1, judge_in, agents_module.MAX_TOKENS), judge_price)
+    if specialists is None or judge is None:
+        return None
+    return specialists + judge
+
+
 def agents_cost_item(
     root: Path,
     consent: Consent,
@@ -8807,19 +8903,8 @@ def agents_cost_item(
     )
     specialists = measure_module.Ceiling(deep_module.DEFAULT.calls * len(roles) + len(checks_sizes), s_in, s_out, tuple(s_caps))
     judge = measure_module.Ceiling(deep_module.DEFAULT.calls, j_in, j_out, tuple(j_caps))
-    price = typed_price(consent, model, root)
-    source = "the price you typed"
-    if price is None:
-        price = listed_price(model, selection.provider)
-        source = f"the price {selection.provider.name} lists now"
+    price, source, judge_price, judge_source = agents_prices(root, consent, model=model, selection=selection, judging=judging, where=where)
     judge_apart = judging.destination != where
-    judge_price, judge_source = price, source
-    if judge_apart:
-        judge_price = ledger.typed(consent, judging.wire.provider, judging.model, judging.wire.base_url)
-        judge_source = "the price you typed"
-        if judge_price is None:
-            judge_price = listed_price(judging.model, judging.selection.provider, judging.client)
-            judge_source = f"the price {judging.selection.provider.name} lists now for {judging.model}"
     typical, most = measure_module.agents_cost(price=price, specialists=specialists, judge=judge, judge_price=judge_price)
     priced = ledger.price_words(wire(root), consent)
     if priced.startswith("unpriced"):
@@ -8949,6 +9034,14 @@ class AgentsOutcome:
     ids: dict[str, Finding]
     """The gated findings as the judge was given them, numbered by code."""
 
+    cut: str | None = None
+    """The role whose conversation a refused call cut short (`run_agents`'
+    `afford`), or None."""
+
+    not_run: tuple[str, ...] = ()
+    """The roles, the judge included, that never started because a call was
+    refused before them -- or whose first call was the one refused."""
+
     @property
     def failed(self) -> dict[str, str]:
         return {outcome.role: outcome.failed for outcome in self.outcomes if outcome.failed}
@@ -8998,6 +9091,7 @@ def run_agents(
     timed_out: Callable[[TimedOut, str | None], None],
     finished: Callable[[agents_module.Outcome], None] | None = None,
     went: Callable[[str], None] = lambda words: None,
+    afford: Callable[[str, Mapping[str, Any]], str | None] | None = None,
 ) -> AgentsOutcome:
     """The three specialists one after another, the gate, the judge and code's
     drops -- the one body `samt agents` and `samt measure --layer agents`
@@ -9010,7 +9104,12 @@ def run_agents(
     `finished` is handed each specialist's outcome as it ends, for `samt
     agents`' line per role; without it (`samt measure`) `tell` is given the
     lines it always was. `went` is told where the run is -- `conformance, 1
-    of 3, round 2`, `the judge` -- for the window's status row; display only."""
+    of 3, round 2`, `the judge` -- for the window's status row; display only.
+    `afford(role, request)` is asked before each call is sent, `judge` for
+    the judge's (the closed loop's per-call budget): once it refuses one,
+    that call is not sent and nothing after it runs -- the roles not
+    started and the judge are `AgentsOutcome.not_run`, the role it cut
+    short `cut`, each failed with the refusal's words."""
     runs, note = baseline.record(root)
     if note:
         warn(note)
@@ -9025,7 +9124,24 @@ def run_agents(
 
     # The three specialists, one after another; none sees another's conversation.
     outcomes: list[agents_module.Outcome] = []
+    refused: list[str] = []
+    cut: str | None = None
+    not_run: list[str] = []
+
+    def afforded(role: str) -> agents_module.Afford:
+        def ask(request: Mapping[str, Any]) -> str | None:
+            why = afford(role, request) if afford is not None else None
+            if why is not None:
+                refused.append(why)
+            return why
+
+        return ask
+
     for number, role in enumerate(roles, start=1):
+        if refused:
+            not_run.append(role)
+            outcomes.append(agents_module.Outcome(role=role, failed=f"not run: {refused[0]}"))
+            continue
         where = f"{role}, {number} of {len(roles)}"
         went(where)
         paid = paid_for(role, None)
@@ -9048,6 +9164,7 @@ def run_agents(
                 model=model,
                 client=client,
                 permit=permit,
+                afford=afforded(role),
                 paid=counted,
                 looked=looked,
                 tell=tell,
@@ -9056,6 +9173,12 @@ def run_agents(
             if isinstance(exc, TimedOut):
                 timed_out(exc, None)
             outcome = agents_module.Outcome(role=role, failed=str(exc))
+        if refused:
+            if outcome.calls:
+                cut = role
+            else:
+                not_run.append(role)
+                outcome = agents_module.Outcome(role=role, failed=f"not run: {refused[0]}")
         outcomes.append(outcome)
         if finished is not None:
             finished(outcome)
@@ -9067,6 +9190,13 @@ def run_agents(
     # The judge, then code's drops.
     gated = [finding for outcome in outcomes for finding in outcome.findings]
     ids = agents_module.numbered(gated)
+    if refused:
+        not_run.append(agents_module.JUDGE)
+        judgement = agents_module.Judgement(failed=f"not run: {refused[0]}", unchecked=len(ids))
+        return AgentsOutcome(
+            roles=tuple(roles), outcomes=tuple(outcomes), judgement=judgement, kept=(),
+            code_dropped=(), facts=facts, shared=shared, ids=ids, cut=cut, not_run=tuple(not_run),
+        )
     went("the judge")
     try:
         judgement = agents_module.judge(
@@ -9081,6 +9211,7 @@ def run_agents(
             provider=judging.selection.provider if judging.own else None,
             selection=judging.selection if judging.own else None,
             permit=permit_judge,
+            afford=afforded(agents_module.JUDGE),
             paid=paid_for("judge", judging),
             looked=looked,
             tell=tell,
@@ -9090,6 +9221,11 @@ def run_agents(
             timed_out(exc, judging.model)
         judgement = agents_module.Judgement(failed=str(exc), unchecked=len(ids))
     kept, code_dropped = agents_module.drops(judgement.kept, facts)
+    if refused and judgement.calls:
+        cut = agents_module.JUDGE
+    elif refused:
+        not_run.append(agents_module.JUDGE)
+        judgement = agents_module.Judgement(failed=f"not run: {refused[0]}", unchecked=len(ids))
     return AgentsOutcome(
         roles=tuple(roles),
         outcomes=tuple(outcomes),
@@ -9099,6 +9235,8 @@ def run_agents(
         facts=facts,
         shared=shared,
         ids=ids,
+        cut=cut,
+        not_run=tuple(not_run),
     )
 
 

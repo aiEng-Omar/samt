@@ -1582,8 +1582,11 @@ class RoundOutcome:
     """The check's `Report`; None when the check did not run."""
 
     agents: str = loop.AGENTS_SKIPPED
-    """`loop.AGENTS_RAN`, `AGENTS_BUDGET`, `AGENTS_TIME`, `AGENTS_SKIPPED` or
-    `CHECK_BUDGET`."""
+    """`loop.AGENTS_RAN`, `AGENTS_BUDGET`, `AGENTS_STOPPED`, `AGENTS_TIME`,
+    `AGENTS_SKIPPED` or `CHECK_BUDGET`."""
+
+    stopped: str = ""
+    """With `AGENTS_STOPPED`, what the budget skipped (`loop.stopped_words`)."""
 
     spend: loop.Spend | None = None
 
@@ -1786,10 +1789,10 @@ def _loop_stop(where: Path, payload: dict, stdin_text: str, closed: Loop, err: C
         spend = outcome.spend or loop.Spend(0.0, 0.0, None)
         if not reasons:
             loop.write(where, session, 0, stop=stop)
-            line = loop.user_line(number, outcome.agents, spend, sent=False)
+            line = loop.user_line(number, outcome.agents, spend, sent=False, stopped=outcome.stopped)
             return 0, _answer([], line, payload, err)
         header = loop.HEADER.format(round=number, rounds=LOOP_ROUNDS, when=loop.when(outcome.at or loop.now_at()))
-        line = loop.user_line(number, outcome.agents, spend, sent=True)
+        line = loop.user_line(number, outcome.agents, spend, sent=True, stopped=outcome.stopped)
         return 0, _answer([header, *reasons], line, payload, err)
 
 

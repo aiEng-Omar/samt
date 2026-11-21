@@ -145,7 +145,7 @@ resume`. What each mode does:
 | `samt check --deep`: an investigation, up to `deep.Budget` | typed at a terminal: runs, priced before the first call; off one: refused, exit 2, nothing spent | same | off a terminal: runs while the ledger allows, asked again before every call |
 | look again on save | no (the window says `shift+l`); the one read at launch that draws the screen happens in every mode | yes | yes |
 | commands during an on-save recheck | — | not re-run: the last look's command results are carried and the header says so | re-run when consented |
-| pre-commit and Stop hook, if installed | free check only | free check only | pre-commit: free check, then `samt check`'s run when allowed; stop hook: the closed loop, within the budget -- after a turn that changed files, the check, then the agents when their pair cleared and their most fits what is left, at most `loop.LOOP_ROUNDS` rounds a task (docs/boundaries/hooks.md, the second rule) |
+| pre-commit and Stop hook, if installed | free check only | free check only | pre-commit: free check, then `samt check`'s run when allowed; stop hook: the closed loop, within the budget -- after a turn that changed files, the check, then the agents when their pair cleared and every role's first call fits what is left, each later call sent only while its own most fits, at most `loop.LOOP_ROUNDS` rounds a task (docs/boundaries/hooks.md, the second rule) |
 | a check in the window without a keypress | never | never | once after the launch check, then after a check that followed a change, at most once per `watch.AUTO_INTERVAL`, when the ledger allows |
 | paused | — | nothing automatic; the footer and stderr say `samt resume` | same |
 

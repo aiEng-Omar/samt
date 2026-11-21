@@ -91,10 +91,19 @@ baseline on their first run. Thirteen rules:
   what is left of today's budget (`ledger.within`); then the agents, only
   when the pair `samt agents` would run stands `CLEARED` (anything else
   could deliver nothing), the judge the specialists' model or the one code
-  chose on the same row and key, their most fits what is left, and their
+  chose on the same row and key, the first call of every role fits what is
+  left (`cli.agents_first_calls`), and their
   time (`deep.Budget.seconds` per role) fits before the round's own
   deadline, `loop.LOOP_DEADLINE` from the stop's start, under the timeout
   written into the entry (`loop.LOOP_TIMEOUT`; the dialect table). The
+  budget binds per call (2026-11-21): each of the agents' calls is priced at
+  its own most -- its own request, its output at its cap -- just before it
+  is sent (`agents.Afford`, `cli.loop_agents`), and sent only when that
+  fits what is left; the first that does not is never sent, the run stops
+  there, stored incomplete, and the user's line names what it skipped
+  (`loop.stopped_words`). Until then the whole run's most had to fit first,
+  so a $0.30 budget never ran agents whose most was $0.55 and whose runs
+  cost a cent. The
   price before is the budget the user typed at a terminal (the agent
   layer's rule 5, its one exception); what the round spent is said after,
   on the user's line beside the answer (`loop.user_line`), and in the

@@ -269,25 +269,52 @@ AGENTS_RAN = "ran"
 AGENTS_BUDGET = "budget"
 AGENTS_TIME = "time"
 AGENTS_SKIPPED = "skipped"
+AGENTS_STOPPED = "stopped"
 CHECK_BUDGET = "check-budget"
-"""Why a round's agents did or did not run: they ran; their most did not fit
-what is left of today's budget; the round's deadline left no time; they were
-not run (a pair that did not clear, no key, nothing they could deliver);
-and, before them, the check's own call did not fit."""
+"""Why a round's agents did or did not run: they ran; the first call of
+every role did not fit what is left of today's budget; the round's deadline
+left no time; they were not run (a pair that did not clear, no key, nothing
+they could deliver); they started and stopped at a call that did not fit
+(the budget binds per call, `cli.loop_agents`); and, before them, the
+check's own call did not fit."""
 
 
-def user_line(number: int, agents: str, spend: Spend, *, sent: bool) -> str:
+def _role(role: str) -> str:
+    # `agents.JUDGE`; this module imports nothing that reaches a model.
+    return "the judge" if role == "judge" else role
+
+
+def stopped_words(cut: str | None, not_run: Sequence[str]) -> str:
+    """What a run stopped at the budget skipped, for the user's line:
+    `tests cut short; scope and the judge not run`."""
+    parts: list[str] = []
+    if cut is not None:
+        parts.append(f"{_role(cut)} cut short")
+    if not_run:
+        names = [_role(each) for each in not_run]
+        joined = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+        parts.append(f"{joined} not run")
+    return "; ".join(parts)
+
+
+def user_line(number: int, agents: str, spend: Spend, *, sent: bool, stopped: str = "") -> str:
     """The one line for the user beside a round (screen L2): on Claude Code,
-    Codex and Gemini CLI the answer's `systemMessage`; on Copilot, stderr."""
+    Codex and Gemini CLI the answer's `systemMessage`; on Copilot, stderr.
+    `stopped` is what a run stopped at the budget skipped (`stopped_words`),
+    said whether or not anything is sent back."""
     if agents == CHECK_BUDGET:
         return f"samt: today's budget does not cover the check (${spend.today:.2f} of ${spend.limit or 0:.2f}); nothing run"
     if agents == AGENTS_BUDGET:
-        return f"samt: today's budget does not cover the agents (${spend.today:.2f} of ${spend.limit or 0:.2f}); checked only"
+        return f"samt: today's budget does not cover the agents' first calls (${spend.today:.2f} of ${spend.limit or 0:.2f}); checked only"
+    halted = f"the agents stopped at today's budget ({stopped})" if agents == AGENTS_STOPPED else ""
     if not sent:
-        return f"samt: checked after this turn; nothing to send back; {spend.today_words()}"
+        middle = f"; {halted}" if halted else ""
+        return f"samt: checked after this turn{middle}; nothing to send back; {spend.today_words()}"
     did = "checked"
     if agents == AGENTS_RAN:
         did += ", the agents ran"
+    elif agents == AGENTS_STOPPED:
+        did += f", {halted}"
     elif agents == AGENTS_TIME:
         did += ", the agents not started: the hook's time ran short"
     return f"samt: round {number} of {LOOP_ROUNDS}: {did} (${spend.spent:.2f}); {spend.today_words()}"

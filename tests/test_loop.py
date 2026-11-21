@@ -171,7 +171,7 @@ def test_the_budget_lines_for_the_agents_and_for_the_check(tmp_path):
     short = RoundOutcome(ran=True, at=AT, report=run.report, agents=loop.AGENTS_BUDGET, spend=loop.Spend(0.0, 0.35, 0.40))
     answer = answer_of(stop_hook_check(root, stdin_for("claude", root), closed=fake(short)))
     assert answer["decision"] == "block"
-    assert answer["systemMessage"] == "samt: today's budget does not cover the agents ($0.35 of $0.40); checked only"
+    assert answer["systemMessage"] == "samt: today's budget does not cover the agents' first calls ($0.35 of $0.40); checked only"
     no_check = RoundOutcome(ran=True, agents=loop.CHECK_BUDGET, spend=loop.Spend(0.0, 0.39, 0.40))
     assert answer_of(stop_hook_check(root, stdin_for("claude", root), closed=fake(no_check))) == {
         "systemMessage": "samt: today's budget does not cover the check ($0.39 of $0.40); nothing run"
@@ -334,12 +334,88 @@ def test_a_pair_below_the_bar_spends_nothing_on_the_agents(automatic, monkeypatc
     assert findings.latest(root) is None
 
 
-def test_the_agents_most_not_fitting_what_is_left_is_the_budget_line(automatic, monkeypatch):
+def test_the_first_calls_not_fitting_what_is_left_is_the_budget_line(automatic, monkeypatch):
     root = automatic
     save(root, trust.load(root)[0].model_copy(update={"daily_limit_usd": 0.02}))
     answer, _ = stop(root)
-    assert answer["systemMessage"].startswith("samt: today's budget does not cover the agents ($")
+    assert answer["systemMessage"].startswith("samt: today's budget does not cover the agents' first calls ($")
     assert "investigate" not in [entry.kind for entry in ledger.read(root)[0]]
+
+
+def whole_run_most(root: Path) -> float:
+    """The agents' most as `samt agents`' Cost item counts it: what the
+    round's gate held against the budget until 2026-11-21."""
+    consent, _ = trust.load(root)
+    model = samt.cli.resolution(None, root).model
+    where = samt.cli.destination(root)
+    judging = samt.cli.judge_wire(root, consent, None, None, specialists=model)
+    judging, _ = samt.cli.default_judge(root, consent, where, judging, specialists=model)
+    _, _, (_, most) = samt.cli.agents_cost_item(
+        root, consent, samt.cli.load(root), samt.cli.take(root), None, None, roles=samt.cli.agents_module.ROLES,
+        model=model, selection=samt.cli.selected(root), judging=judging, where=where, run_tests=True, checks_model=False,
+    )
+    return most
+
+
+def spent_today(root: Path) -> float:
+    return sum(entry.cost or 0.0 for entry in ledger.read(root)[0])
+
+
+def test_a_budget_under_the_whole_runs_most_still_runs_the_agents_call_by_call(automatic):
+    # The walkthrough: a $0.30 budget, $0.00 spent, and the agents' most
+    # $0.55 while a run costs about a cent -- the agents never ran. Here
+    # the same shape at the fixture's price: a budget under the whole run's
+    # most, over every call's own.
+    root = automatic
+    save(root, trust.load(root)[0].model_copy(update={"daily_limit_usd": 0.05}))
+    assert whole_run_most(root) > 0.05
+    answer, _ = stop(root)
+    assert answer["systemMessage"].startswith("samt: round 1 of 3: checked, the agents ran ($")
+    assert findings.latest(root).complete
+    assert spent_today(root) <= 0.05
+
+
+def roles_called(root: Path) -> list[str]:
+    return [entry.role for entry in ledger.read(root)[0] if entry.kind == "investigate"]
+
+
+def test_the_run_stops_at_the_first_call_that_does_not_fit_and_says_what_it_skipped(automatic, monkeypatch):
+    # Each call's most here rounds up to a cent and each costs a tenth of
+    # one: after the check and three calls, $0.0039 is spent, and the next
+    # call's cent no longer fits $0.013.
+    root = automatic
+    monkeypatch.setattr(samt.cli, "agents_first_calls", lambda *args, **kwargs: 0.0)
+    save(root, trust.load(root)[0].model_copy(update={"daily_limit_usd": 0.013}))
+    answer, _ = stop(root)
+    assert answer["systemMessage"].startswith(
+        "samt: round 1 of 3: checked, the agents stopped at today's budget (scope and the judge not run) ($"
+    )
+    assert roles_called(root) == ["conformance", "conformance", "tests"]
+    assert spent_today(root) <= 0.013
+    stored = findings.latest(root)
+    assert not stored.complete and set(stored.failed) == {"scope"}
+    assert stored.failed["scope"].startswith("not run: today's budget does not cover its next call (at most $")
+    assert stored.judge_failed.startswith("not run: ")
+
+
+def test_a_call_refused_mid_conversation_cuts_that_role_short(automatic, monkeypatch):
+    root = automatic
+    monkeypatch.setattr(samt.cli, "agents_first_calls", lambda *args, **kwargs: 0.0)
+    save(root, trust.load(root)[0].model_copy(update={"daily_limit_usd": 0.011}))
+    answer, _ = stop(root)
+    assert "the agents stopped at today's budget (conformance cut short; tests, scope and the judge not run)" in answer["systemMessage"]
+    assert roles_called(root) == ["conformance"]
+    assert spent_today(root) <= 0.011
+
+
+def test_the_stopped_words():
+    assert loop.stopped_words(None, ["judge"]) == "the judge not run"
+    assert loop.stopped_words("tests", ["scope", "judge"]) == "tests cut short; scope and the judge not run"
+    assert loop.stopped_words("judge", []) == "the judge cut short"
+    spend = loop.Spend(0.0, 0.05, 0.30)
+    assert loop.user_line(1, loop.AGENTS_STOPPED, spend, sent=False, stopped="the judge not run") == (
+        "samt: checked after this turn; the agents stopped at today's budget (the judge not run); nothing to send back; today $0.05 of $0.30"
+    )
 
 
 def test_past_the_deadline_the_agents_are_not_started(automatic, monkeypatch):

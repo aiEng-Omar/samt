@@ -3669,6 +3669,7 @@ cannot be contradicted by a failing command.
 - 2026-11-17 -- step 5 of the plan (the chat's pick), on the `automation-loop` branch (offline, no model called): `src/samt/chat.py` -- `PICK_ACTIONS`, `PICK_SYSTEM`, `PICK_MAX_TOKENS`, `PICK_MEASURED` (empty), `PHRASINGS` (21: commands, questions about the same actions, Arabic, French, Spanish), `pick_request`, `Pick`, `pick` (one strict forced tool, one enum field, the typed words and the fixed prompt alone; outside the enum, no tool call or a provider error is no action), `measured`, `Turn.picked`, `Turn.measured`, `Turn.go`; `src/samt/watch.py` -- the ask field's turn is `_turn` (the pick first, `answer` on to today's turn with the pick's call counted, `merged`), `_check_fits`, `_start_picked` (each action through its row: check, look again, sync, the agents, `samt next`, Home's next step), `picked_words`, `PICK_WORDS`, `FREE_PICKS`, the transcript's `picked` line, `Bridge(budget=)` and `_command(budget=)`, the status row's `1 to 5 calls` and `of up to 5`, `WatchApp(pick=)`; `src/samt/cli.py` -- `Talk.budget` (False: `budgeted` asks even within the budget) passed at the three paid steps, `check_most`, `within_budget`; `docs/boundaries/watch.md` (the chat rule: an action picked from the typed words alone; the price one call more), `CLAUDE.md` (`chat.py`'s line); tests: `tests/test_pick.py` (new), `tests/golden/test_pick_recorded.py` (new: the replays skipped by name until recorded, `PICK_MEASURED` pinned to the recordings, the opt-in recording), `tests/test_watch.py` (`answering`, the default pick in `make_app`; the call counts).
 - 2026-11-17 -- a test fix to step 4 of the plan, on the `automation-loop` branch: `tests/test_baseline.py` -- `loop.py` joins the modules that may import `baseline` (its seal and the project slug, as `findings.py`'s store).
 - 2026-11-19 -- the chat's pick measured (step 5 of the plan), on the `automation-loop` branch: `tests/fixtures/pick/openrouter--openai--gpt-6-luna.json` -- new: the user's recording of the 21 phrasings; `src/samt/chat.py` -- `PICK_MEASURED` holds `openrouter--openai--gpt-6-luna`; `tests/test_pick.py` -- the measured set pinned, the unmeasured tests patched to unmeasured, a measured model's paid check within and past the budget (its price faked, no list read).
+- 2026-11-21 -- fix 1 of the automation walkthrough (the closed loop's budget binds per call; offline, no model called), on the `fix/automation-walkthrough` branch: `src/samt/agents.py` -- `Afford`, asked by `_converse` with each call's request just before it is sent, passed by `specialist` and `judge`; `src/samt/cli.py` -- `agents_prices` (factored out of `agents_cost_item`), `agents_first_calls` (every role's first call at its most: what admits the round's run), `run_agents(afford=)` (a refused call is never sent and nothing after it runs; `AgentsOutcome.cut` and `not_run`, each failed `not run: ...`), `loop_agents` (admitted on the first calls, then every call priced at its own most against what is left, `BUDGET_STOP`, `LoopAgents`), `loop_round` passes what was skipped; `src/samt/loop.py` -- `AGENTS_STOPPED`, `stopped_words`, `user_line(stopped=)`, the first-calls budget line; `src/samt/hooks.py` -- `RoundOutcome.stopped`; `tests/test_loop.py` -- a budget under the whole run's most runs the agents call by call, a run stopped before scope and the judge, a role cut short, the words; `CLAUDE.md` (the agent layer's rule 5, its exception: each call, not each step), `docs/boundaries/hooks.md` (rule 2's round), `docs/boundaries/consent.md` (the hooks row).
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -3822,21 +3823,21 @@ the draft offered with that key, `samt doctor`, `samt setup --show`,
 Non-negotiables, evidence types table, verdict names, scope boundaries: see CLAUDE.md.
 Never change without explicit approval.
 
-<!-- samt:derived begin 2026-11-19 -->
+<!-- samt:derived begin 2026-11-21 -->
 ## Derived from the disk
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 768 files in 192 directories; 3015 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
+- 768 files in 192 directories; 3019 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
 - languages by extension: 273 .json, 257 .py, 162 .md, 40 .txt, 9 (no extension), 6 .reflog, 3 .cs, 3 .php, 2 .java, 2 .rb, 2 .swift, 2 .ts, 1 .example, 1 .kt, 1 .lock, 1 .prompt, 1 .toml, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 43 files; 2 subdirectories: boundaries; 2 files here: launch-notes.md
 - `docs/boundaries/` — 20 files
-- `src/` — 334 files, 24 test functions; 1 subdirectory: samt (1863 top-level symbols)
-- `src/samt/` — 334 files, 24 test functions; 2 subdirectories: agent_baselines, goldens; 42 files here (1863 top-level symbols)
-- `tests/` — 380 files, 2991 test functions; 2 subdirectories: fixtures, golden; 59 files here (3723 top-level symbols)
+- `src/` — 334 files, 24 test functions; 1 subdirectory: samt (1868 top-level symbols)
+- `src/samt/` — 334 files, 24 test functions; 2 subdirectories: agent_baselines, goldens; 42 files here (1868 top-level symbols)
+- `tests/` — 380 files, 2995 test functions; 2 subdirectories: fixtures, golden; 59 files here (3730 top-level symbols)
 - `tests/fixtures/` — 234 files; 11 subdirectories: agents, deep, draft, gemini, golden, hooks, next, observe, pick, plain, probe; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 87 files, 117 test functions; 1 subdirectory: expected; 8 files here: __init__.py, test_agent_goldens.py, test_agents_measured.py, test_golden.py, test_investigated.py, test_next_recorded.py, test_observed.py, test_pick_recorded.py (200 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted

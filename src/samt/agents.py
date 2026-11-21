@@ -836,6 +836,10 @@ def drops(findings: Sequence[Finding], facts: Facts) -> tuple[list[Finding], lis
 # --- the conversation ---------------------------------------------------------------
 
 Permit = Callable[[int], str | None]
+Afford = Callable[[Mapping[str, Any]], str | None]
+"""Asked with each call's neutral request once it is built, just before it
+is sent: None to send it, else why not (the closed loop's per-call budget,
+`cli.loop_agents`). The call is never sent on a refusal."""
 Paid = Callable[[dict[str, int] | None, float | None, int], None]
 Looked = Callable[[reads.Result], None]
 Tell = Callable[[str], None]
@@ -931,6 +935,7 @@ def _converse(
     looked: Looked,
     tell: Tell,
     prelude_bytes: int = 0,
+    afford: Afford = lambda request: None,
 ) -> tuple[Any | None, str | None]:
     """The loop every role runs: ask, pay, read the turn; run its reads or
     return its final turn. Returns (final turn, None) or (None, why it
@@ -958,6 +963,9 @@ def _converse(
             "tools": [{"name": tool_name, "description": description, "strict": True, "input_schema": schema_for(looking)}],
             "tool_choice": {"type": "tool", "name": tool_name},
         }
+        refusal = afford(request)
+        if refusal is not None:
+            return None, refusal
         body = chat_completion_body(request, provider)
         left = float(seconds_left(talk.budget, talk.clock() - talk.started))
         body["timeout"] = max(MIN_CALL_SECONDS, left) if looking else CLOSING_SECONDS
@@ -1059,13 +1067,15 @@ def specialist(
     selection: Selection | None = None,
     budget: Budget = DEFAULT,
     permit: Permit = lambda number: None,
+    afford: Afford = lambda request: None,
     paid: Paid = lambda usage, cost, retries: None,
     looked: Looked = lambda result: None,
     tell: Tell = lambda line: None,
     clock: Callable[[], float] = time.monotonic,
 ) -> Outcome:
     """One specialist's run: look within `budget`, then report; the gate
-    judges the report. `permit(n)` is asked before model call `n`;
+    judges the report. `permit(n)` is asked before model call `n`, `afford(request)`
+    with its request just before it is sent;
     `paid(usage, cost, retries)` the moment a call returns, before its
     payload is read; `looked(result)` once per tool call that ran;
     `tell(line)` once per round. Raises `ProposerError` only when the first
@@ -1090,6 +1100,7 @@ def specialist(
         client=client,
         talk=talk,
         permit=permit,
+        afford=afford,
         paid=paid,
         looked=looked,
         tell=tell,
@@ -1162,6 +1173,7 @@ def judge(
     selection: Selection | None = None,
     budget: Budget = DEFAULT,
     permit: Permit = lambda number: None,
+    afford: Afford = lambda request: None,
     paid: Paid = lambda usage, cost, retries: None,
     looked: Looked = lambda result: None,
     tell: Tell = lambda line: None,
@@ -1197,6 +1209,7 @@ def judge(
         client=client,
         talk=talk,
         permit=permit,
+        afford=afford,
         paid=paid,
         looked=looked,
         tell=tell,
