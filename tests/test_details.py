@@ -476,8 +476,13 @@ def test_the_outline_opens_each_claim_s_sentence_and_all_open_is_the_report_unde
     report = judged(root, claims).report
     keys = wrote_keys(report)
     assert keys
-    plain = render_text(report).splitlines()
-    full = render_text(report, details=True).splitlines()
+    def once(lines: list[str]) -> list[str]:
+        # The window says each failed check's wording once under its claim
+        # (2026-11-21); the report printed both checks of one missing file.
+        return [line for at, line in enumerate(lines) if not (at and line.lstrip().startswith("- ") and line == lines[at - 1])]
+
+    plain = once(render_text(report).splitlines())
+    full = once(render_text(report, details=True).splitlines())
     body = lambda nodes: flat(nodes)  # noqa: E731
     assert body(outline(report, None)) == plain[plain.index(next(line for line in plain if line.startswith("Phase "))) :]
     opened = body(outline(report, None, keys))
