@@ -339,7 +339,10 @@ anchor is the one place the checker looks:
 - contains: a path and the symbol that file must declare, written as its head \
 (def login, class Store, export function login). This is the anchor for a \
 behaviour: the declaration of the function or class that does it, in the file \
-the person named for it.
+the person named for it. One behaviour, one symbol: never two criteria on the \
+same symbol. Adding, listing and searching are three functions, not one def \
+main; where the person named a file for the storage and one for the command \
+line, each behaviour's function goes in the file that does it.
 - file_exists: a path that must exist when the phase is finished. Only for a \
 file whose existence is itself the outcome (a README, a config file, a \
 manifest), never for a source file: an empty file would meet it.
@@ -559,6 +562,7 @@ def admit(draft: Draft, *, root: Path, snapshot_text: str, runner: Runner | None
     covered: set[str] = set()
     split: list[tuple[str, int, int]] = []
     commanded = 0
+    used: dict[tuple[str, str], str] = {}  # each symbol a kept line checks, and where that line is
     for p, phase in enumerate(draft.phases, start=1):
         title = _PHASE_PREFIX.sub("", _unquoted(phase.title)).strip()
         problem = _text_problem(title)
@@ -594,6 +598,27 @@ def admit(draft: Draft, *, root: Path, snapshot_text: str, runner: Runner | None
                         outcome=criterion.outcome,
                         anchor=CommandAnchor(kind="test_passes", argv=criterion.anchor.argv),
                     )
+            subject = _subject_of(criterion)
+            if subject is not None and subject in used:
+                # One behaviour, one symbol (a trial of 2026-11-21: add, list
+                # and search all on `def main`): a second line on a symbol
+                # checks nothing the first does not, so its behaviour is
+                # said under "Nothing checks this yet". A paired line keeps
+                # its command, as a subject that fails its checks does.
+                same = SAME_SYMBOL.format(first=used[subject], symbol=subject[1], path=subject[0])
+                if isinstance(criterion.anchor, PairedAnchor):
+                    dropped.append(f"{where}: subject dropped ({same}); the command is kept without it")
+                    left.append((where, f'"{_outcome(criterion)}": kept without the symbol it names, because {_plain_same(same)}'))
+                    criterion = DraftCriterion(
+                        covers=criterion.covers,
+                        outcome=criterion.outcome,
+                        anchor=CommandAnchor(kind="test_passes", argv=criterion.anchor.argv),
+                    )
+                    subject = None
+                else:
+                    dropped.append(f"{where}: {same}")
+                    left.append((where, f'"{_outcome(criterion)}": {_plain_same(same)}'))
+                    continue
             if total >= MAX_CRITERIA:
                 dropped.append(f"{where}: over the cap of {MAX_CRITERIA} criteria")
                 left.append((where, f'"{_outcome(criterion)}": more than the {MAX_CRITERIA} lines a draft keeps'))
@@ -604,6 +629,8 @@ def admit(draft: Draft, *, root: Path, snapshot_text: str, runner: Runner | None
             reason = _already(criterion, root, outline)
             lines.append(_Line(where, criterion, guard_line_of(criterion) if reason else line_of(criterion), reason))
             total += 1
+            if subject is not None:
+                used[subject] = where
         if not lines:
             dropped.append(f"phase {p} ({title}): no criterion left")
             left.append((f"phase {p}", f'"{title}": nothing was left in it'))
@@ -1061,6 +1088,21 @@ def _already(
 
 
 MAY_PASS = "names no test file, test function or symbol the work adds, so it may already pass"
+SAME_SYMBOL = "checks {symbol} in {path}, the symbol {first} already checks: one behaviour, one symbol"
+
+
+def _plain_same(same: str) -> str:
+    """`SAME_SYMBOL` as the person reads it."""
+    return same.replace("checks ", "it checks ", 1).replace(": one behaviour, one symbol", ", so it checks nothing more")
+
+
+def _subject_of(criterion: DraftCriterion) -> tuple[str, str] | None:
+    """The symbol a line checks, `(path, symbol)` as the line writes them,
+    or None for a line that names none."""
+    anchor = criterion.anchor
+    if isinstance(anchor, (SymbolAnchor, PairedAnchor)):
+        return (_normalise(anchor.path), " ".join(anchor.symbol.split()))
+    return None
 
 
 def _names_new(argv: Sequence[str], root: Path, outline: dict[str, frozenset[str]]) -> bool:

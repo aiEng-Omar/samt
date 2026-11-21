@@ -1229,6 +1229,48 @@ def test_a_draft_whose_lines_may_all_already_pass_is_refused_as_nothing_new_and_
     assert not any("already work" in line for line in said)
 
 
+def test_one_behaviour_one_symbol_a_second_line_on_a_symbol_is_left_out_and_its_behaviour_said(tmp_path: Path):
+    """The trial of 2026-11-21: add, list and search all on `def main`,
+    though the person named notes/cli.py and notes/store.py. A second line
+    on a symbol checks nothing the first does not."""
+    root = bare(tmp_path)
+    admitted = admit(
+        a_draft(
+            ("Notes", [
+                criterion("a note can be added", "add a note", kind="contains", path="notes/cli.py", symbol="def main"),
+                criterion("notes are listed newest first", "list notes", kind="contains", path="notes/cli.py", symbol="def main"),
+                criterion("notes are found by a word", "search notes", kind="contains", path="./notes/cli.py", symbol="def  main"),
+                criterion("notes are stored", "store notes", kind="contains", path="notes/store.py", symbol="def main"),
+            ]),
+        ),
+        root=root,
+        snapshot_text=outline(root),
+        runner=None,
+    )
+    assert admitted.phases[0].lines == (
+        "`notes/cli.py` defines `def main`: a note can be added",
+        "`notes/store.py` defines `def main`: notes are stored",
+    )
+    assert admitted.dropped == (
+        "1.2: checks def main in notes/cli.py, the symbol 1.1 already checks: one behaviour, one symbol",
+        "1.3: checks def main in notes/cli.py, the symbol 1.1 already checks: one behaviour, one symbol",
+    )
+    assert admitted.left[0] == ("1.2", '"notes are listed newest first": it checks def main in notes/cli.py, the symbol 1.1 already checks, so it checks nothing more')
+    assert admitted.uncovered == ("list notes", "search notes")
+    # A paired line on a symbol already checked keeps its command.
+    twice = admit(
+        a_draft(("Notes", [
+            criterion("a note can be added", "add a note", kind="contains", path="src/app.py", symbol="def add"),
+            paired("a note can be found", argv=["uv", "run", "pytest", "tests/test_find.py"], path="src/app.py", symbol="def add"),
+        ])),
+        root=root,
+        snapshot_text=outline(root),
+        runner=UV_PYTEST,
+    )
+    assert twice.phases[0].lines[1] == "`uv run pytest tests/test_find.py` passes: a note can be found"
+    assert twice.dropped[0].startswith("1.2: subject dropped (checks def add in src/app.py, the symbol 1.1 already checks")
+
+
 def test_the_prompt_says_a_line_to_reach_is_false_today():
     system = build_request("x", (), "", model=MODEL, runner=UV_PYTEST, questions_left=True)["system"]
     assert "A criterion to reach is false today" in system

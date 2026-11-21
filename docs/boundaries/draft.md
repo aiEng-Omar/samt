@@ -186,7 +186,14 @@ or discards. It draws the agent layer's rules into code:
   test can show, in place of `contains`, and a draft whose kept lines quote
   no test command is said at review (`NO_COMMAND`) and told on a revision
   (the walkthrough of 2026-11-10: `uv run pytest` was chosen at the guide
-  and no line ran it).
+  and no line ran it). **One behaviour, one symbol** (2026-11-21, from a
+  trial: add, list and search all on `def main`, though the person named
+  notes/cli.py and notes/store.py): a kept line whose symbol -- a
+  `contains` anchor's, or a paired line's subject -- an earlier kept line
+  already checks is left out and said (`draft.SAME_SYMBOL`), so its
+  behaviour shows under "Nothing checks this yet"; a paired line keeps its
+  command, as a subject that fails its checks does. The prompt says it, with
+  the example.
 - **The fewest criteria, under a cap.** The prompt asks for the fewest that
   cover every behaviour named, scaled to its size, and states the caps; code
   caps at `MAX_PHASES` (6) and `MAX_CRITERIA` (12) in order, naming what
