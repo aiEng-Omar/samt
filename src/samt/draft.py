@@ -321,7 +321,8 @@ person left vague gets a rule you propose, which they see before anything is \
 written. What the project is — a command-line app, written in Python, for one \
 user — is a description, not a principle: no change could break it, so it is \
 not listed. A principle is written above the phases and is never a criterion, \
-so it is never part of an outcome. Then the fewest phases and criteria that \
+so it is never part of an outcome, and never a behaviour: it is listed in \
+principles alone. Then the fewest phases and criteria that \
 cover every behaviour named, scaled to its size: at least one criterion per \
 behaviour, each naming in covers the behaviour it checks, copied word for \
 word. A phase keeps at most {per_phase} criteria and a draft at most \
@@ -690,7 +691,9 @@ def admit(draft: Draft, *, root: Path, snapshot_text: str, runner: Runner | None
         tuple(reasons),
         tuple(left),
         principles=tuple(principles),
-        uncovered=tuple(words for words in shown if _key(words) not in covered),
+        # A principle the model also listed as a behaviour is not a missing
+        # behaviour (a trial of 2026-11-21): it is written above the phases.
+        uncovered=tuple(words for words in shown if _key(words) not in covered and not _a_principle(words, draft.principles)),
         existence=tuple(existence),
         unnamed=tuple(unnamed),
         rules=tuple(rules),
@@ -735,12 +738,30 @@ def _principle_problem(name: str, rule: str) -> str | None:
     if problem:
         return f"rule {problem}"
 
-    def content(text: str) -> set[str]:
-        return {word for word in re.findall(r"\w+", text.casefold()) if word not in FILLER}
-
-    if content(rule) <= content(name):
+    if _content(rule) <= _content(name):
         return RULE_REPEATS
     return None
+
+
+def _content(text: str) -> set[str]:
+    """A text's words but `FILLER`, letter case ignored."""
+    return {word for word in re.findall(r"\w+", text.casefold()) if word not in FILLER}
+
+
+def _a_principle(words: str, principles: Sequence[Principle]) -> bool:
+    """Is this behaviour one of the draft's principles said again -- its
+    name, its rule, or the two as written, or the name's words with only
+    `FILLER` added ("It works offline" under "Works offline")? Principles
+    are not behaviours: nothing checks one, and none is missing."""
+    key = _key(words)
+    for principle in principles:
+        name = _unquoted(principle.name).strip().rstrip(".:").strip()
+        rule = _unquoted(principle.rule).strip().rstrip(".").strip()
+        if key in {_key(name), _key(rule), _key(f"{name}: {rule}")}:
+            return True
+        if _content(name) and _content(words) == _content(name):
+            return True
+    return False
 
 
 RULE_EMPTY = "rule is empty"

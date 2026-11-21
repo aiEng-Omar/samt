@@ -1271,6 +1271,29 @@ def test_one_behaviour_one_symbol_a_second_line_on_a_symbol_is_left_out_and_its_
     assert twice.dropped[0].startswith("1.2: subject dropped (checks def add in src/app.py, the symbol 1.1 already checks")
 
 
+def test_a_principle_listed_as_a_behaviour_is_never_said_as_one_nothing_checks(tmp_path: Path):
+    """The trial of 2026-11-21: "Works offline" showed under "Nothing checks
+    this yet" as if it were a missing behaviour. Principles are not
+    behaviours."""
+    root = bare(tmp_path)
+    admitted = admit(
+        a_draft(
+            ("Notes", [criterion("a note can be added", "add a note", kind="contains", path="notes/store.py", symbol="def add")]),
+            behaviours=["add a note", "Works offline", "it works offline", "never deletes a note", "search notes"],
+            principles=(("Works offline", "it makes no network request"), ("Never deletes a note", "no code path removes a note")),
+        ),
+        root=root,
+        snapshot_text=outline(root),
+        runner=None,
+    )
+    assert admitted.uncovered == ("search notes",)
+    assert flat_said(draft.uncovered_lines(admitted, last=False)).startswith(f"{draft.UNCOVERED_ONE}: search notes")
+
+
+def flat_said(lines: list[str]) -> str:
+    return " ".join(" ".join(lines).split())
+
+
 def test_the_prompt_says_a_line_to_reach_is_false_today():
     system = build_request("x", (), "", model=MODEL, runner=UV_PYTEST, questions_left=True)["system"]
     assert "A criterion to reach is false today" in system

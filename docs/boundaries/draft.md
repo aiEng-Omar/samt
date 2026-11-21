@@ -139,7 +139,12 @@ or discards. It draws the agent layer's rules into code:
   cover, is said at review under "Nothing checks this yet" and told to the
   model on a revision. Structural, as coverage is for claims (docs/boundaries/coverage.md):
   in the walkthrough of 2026-10-27 three behaviours had become one line that
-  checked a file existed.
+  checked a file existed. A principle is never a behaviour (2026-11-21,
+  from a trial where "Works offline" showed under "Nothing checks this
+  yet"): a listed behaviour that says one of the draft's principles again
+  -- its name, its rule, or the name's words with only `FILLER` beside them
+  (`draft._a_principle`) -- is not said as one nothing checks, and the
+  prompt says a principle is listed in principles alone.
 - **Principles go to the preamble, each a name and its rule.** The draft
   branch lists `principles` (what must stay true throughout, never checked;
   empty when none was stated), each in two parts on the wire

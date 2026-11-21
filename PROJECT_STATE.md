@@ -3677,6 +3677,7 @@ cannot be contradicted by a failing command.
 - 2026-11-21 -- a test fix to fix 5 of the automation walkthrough, on the `fix/automation-walkthrough` branch: `tests/test_cli.py` -- the run-without-probes test patches the verifier and `bearing` copies `samt.cli` holds (`CommandRunner.run.__globals__`, `samt.cli.bearing`): in the first half of the suite a boundary test had put another `samt.verifier` in sys.modules, and no command reached the stub.
 - 2026-11-21 -- fix 1 of the trials (a line to reach is false today; offline, no model called), on the `fix/trials-draft-next-window` branch: `src/samt/draft.py` -- `_already` keeps a command line, paired or not, as a guard when it names nothing the work adds on a folder with code (`_names_new`: a test file not on disk, a `path::name` the outline does not list, a paired subject not declared), `MAY_PASS`, `may_pass_head` and `guard_lines` (such a guard is said to may already pass, never to work), `NOTHING_NEW` and its title for a draft of guards with a test line among them, the revision note per reason, and the prompt (`SYSTEM`, `RUNNER`: a bug fix is reached by a new test file, a test function the work adds or a symbol the work adds); `tests/test_draft.py` -- four tests (guards, lines to reach, the refusal and the summary, the prompt), two tests moved to a new test file, the skip reason; `tests/test_draft_quality.py` -- the skip reason; `docs/boundaries/draft.md` -- the guard rule moved (a test line too), the paired line's guard sentence. The recordings stay; their replays skip by name until re-recorded on this prompt.
 - 2026-11-21 -- fix 2 of the trials (one behaviour, one symbol; offline, no model called), on the `fix/trials-draft-next-window` branch: `src/samt/draft.py` -- `admit` leaves out a line whose symbol an earlier kept line already checks (`SAME_SYMBOL`, `_plain_same`, `_subject_of`), a paired one kept as its command, and the prompt's contains anchor says one behaviour, one symbol with the example; `tests/test_draft.py` -- a test of four `def main` lines and a paired one; `docs/boundaries/draft.md` -- the rule.
+- 2026-11-21 -- fix 3 of the trials (a principle is not a behaviour; offline, no model called), on the `fix/trials-draft-next-window` branch: `src/samt/draft.py` -- `admit`'s uncovered list leaves out a behaviour that says a principle again (`_a_principle`, `_content` moved out of `_principle_problem`), and the prompt says a principle is listed in principles alone; `tests/test_draft.py` -- a test of four principle-like behaviours and one missing; `docs/boundaries/draft.md` -- the rule.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -3835,16 +3836,16 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 768 files in 192 directories; 3034 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
+- 768 files in 192 directories; 3035 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
 - languages by extension: 273 .json, 257 .py, 162 .md, 40 .txt, 9 (no extension), 6 .reflog, 3 .cs, 3 .php, 2 .java, 2 .rb, 2 .swift, 2 .ts, 1 .example, 1 .kt, 1 .lock, 1 .prompt, 1 .toml, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
 - `docs/` — 43 files; 2 subdirectories: boundaries; 2 files here: launch-notes.md
 - `docs/boundaries/` — 20 files
-- `src/` — 334 files, 24 test functions; 1 subdirectory: samt (1877 top-level symbols)
-- `src/samt/` — 334 files, 24 test functions; 2 subdirectories: agent_baselines, goldens; 42 files here (1877 top-level symbols)
-- `tests/` — 380 files, 3010 test functions; 2 subdirectories: fixtures, golden; 59 files here (3751 top-level symbols)
+- `src/` — 334 files, 24 test functions; 1 subdirectory: samt (1879 top-level symbols)
+- `src/samt/` — 334 files, 24 test functions; 2 subdirectories: agent_baselines, goldens; 42 files here (1879 top-level symbols)
+- `tests/` — 380 files, 3011 test functions; 2 subdirectories: fixtures, golden; 59 files here (3753 top-level symbols)
 - `tests/fixtures/` — 234 files; 11 subdirectories: agents, deep, draft, gemini, golden, hooks, next, observe, pick, plain, probe; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 87 files, 117 test functions; 1 subdirectory: expected; 8 files here: __init__.py, test_agent_goldens.py, test_agents_measured.py, test_golden.py, test_investigated.py, test_next_recorded.py, test_observed.py, test_pick_recorded.py (200 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted
