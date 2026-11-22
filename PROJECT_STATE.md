@@ -3687,6 +3687,8 @@ cannot be contradicted by a failing command.
 - 2026-11-21 -- test fixes to fixes 5 and 7c of the trials, on the `fix/trials-draft-next-window` branch: `tests/test_talk.py` -- `samt next`'s edit test types a paste that ends (waiting after its two lines, nothing after), since an empty line with more waiting is kept; `tests/test_watch.py` -- the body and the banner compared with the report's lines said once (`once=True`), the window's rule.
 - 2026-11-21: the draft's recordings made again on the branch's prompt (tests/fixtures/draft/vague.json, vague.prompt, tests/fixtures/draft/quality/openrouter--openai--gpt-6-luna/run1 and run2, nine cases each, recorded by the user); `SCORED` in tests/test_draft_quality.py pinned to them (run1 behaviours 17/19, tested 5/9, leaks 1; run2 13/19, tested 0/9, leaks 2; principles 5/6 and inverted 0 on both).
 - 2026-11-21: the stop hook's second run is told apart by waiting for the lock, not by two wall-clock stamps (src/samt/loop.py: `second_run` takes `waited`, `locked` yields `Held`, `Count.finished` removed; src/samt/hooks.py: `_loop_stop` reads `lock.held`, `lock.waited`); regression test in tests/test_loop.py (a later stop of the same payload on a clock that did not move is a round).
+- 2026-11-22 -- the plan (a plan only; offline, no model called, nothing pushed), on the `launch-plan` branch from `7e3f07a`: the plan -- new: the order from today to `pip install samt` for a stranger, in eleven steps: the history scan's findings (no key or `.env` ever tracked; `C:\Users\<account>` paths and the merged remote branches as choices; no rewrite, since the docs cite commit ids), the CI failures read from the last full run's logs (Typer's colour under `GITHUB_ACTIONS`, the wheel check's quoted non-ASCII paths, the stop-line test's `pwsh` and real `uvx`, macOS's pty `EIO`) and the two recorded flakes, a second CLAUDE.md move (Done beyond Core, Planned rules, the providers bullet), MIT and the name on it, the pyproject fields and bounds, the README in full with the picture and the guide moved word for word, the Flask and six-library sections of docs/launch-notes.md, CI for a public repo and the release workflow, the switch, TestPyPI then PyPI by trusted publishing, what waits until after launch; twenty-two questions. `PROJECT_STATE.md` -- this line, and samt's part refreshed by `samt sync --write` for the new plan file.
+- 2026-11-22 -- the plan revised with the user's answers to its 22 questions (a plan only; offline, no model called, nothing pushed), on the `launch-plan` branch: the plan -- the questions replaced by a Decisions table and each step written as decided (paths at HEAD replaced, the merged remote branches and old Actions runs deleted before the switch, the three CLAUDE.md moves approved, MIT in the name of Omar Fahad, 0.1.0 Beta, keyring <26, Python 3.13 and 3.14 in CI, `samt --version`, public first for macOS, the owner's approval before every PyPI upload, SECURITY.md); a new step 6, a start without a key (an empty Enter on the guide's key screen goes on to the existing write-it-yourself path), the later steps renumbered to twelve; the README's "How it works" starting from the draft, "Start" saying a stranger can begin without a key, "Built with Claude Code" in the user's words with the date the disk proves (since at least 2026-10-13: the installed pre-commit and stop hook last written then), the Arabic name pinned as eight code points in NFC by a planned tests/test_readme.py; the Flask notes completed (built by Claude Code on Sonnet, other test files not checked, the two findings in samt); a softer tag for untested code added to the after-launch list.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -3840,17 +3842,17 @@ the draft offered with that key, `samt doctor`, `samt setup --show`,
 Non-negotiables, evidence types table, verdict names, scope boundaries: see CLAUDE.md.
 Never change without explicit approval.
 
-<!-- samt:derived begin 2026-11-21 -->
+<!-- samt:derived begin 2026-11-22 -->
 ## Derived from the disk
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 768 files in 192 directories; 3041 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
-- languages by extension: 273 .json, 257 .py, 162 .md, 40 .txt, 9 (no extension), 6 .reflog, 3 .cs, 3 .php, 2 .java, 2 .rb, 2 .swift, 2 .ts, 1 .example, 1 .kt, 1 .lock, 1 .prompt, 1 .toml, 1 .tsx, 1 .yml
+- 769 files in 192 directories; 3041 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
+- languages by extension: 273 .json, 257 .py, 163 .md, 40 .txt, 9 (no extension), 6 .reflog, 3 .cs, 3 .php, 2 .java, 2 .rb, 2 .swift, 2 .ts, 1 .example, 1 .kt, 1 .lock, 1 .prompt, 1 .toml, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 1 file; 1 subdirectory: workflows
 - `.github/workflows/` — 1 file: ci.yml
-- `docs/` — 43 files; 2 subdirectories: boundaries; 2 files here: launch-notes.md
+- `docs/` — 44 files; 2 subdirectories: boundaries; 2 files here: launch-notes.md
 - `docs/boundaries/` — 20 files
 - `src/` — 334 files, 25 test functions; 1 subdirectory: samt (1885 top-level symbols)
 - `src/samt/` — 334 files, 25 test functions; 2 subdirectories: agent_baselines, goldens; 42 files here (1885 top-level symbols)
