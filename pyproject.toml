@@ -1,19 +1,35 @@
 [project]
 name = "samt"
 version = "0.1.0"
-description = "Add your description here"
+description = "Your coding agent says it is done. samt checks whether it really is."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.12"
 authors = [{ name = "Omar Fahad" }]
+keywords = ["coding agent", "ai agents", "claude code", "verification", "tests", "cli", "llm"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.12",
+    # "Programming Language :: Python :: 3.13" and "3.14" are added in
+    # step 10 of the plan, once CI has run them green
+    "Topic :: Software Development :: Quality Assurance",
+    "Topic :: Software Development :: Testing",
+]
 dependencies = [
     "mcp>=2.1,<3",
     # The SDK's own HTTP library, declared because gemini.py imports it for
     # the one row that is not a chat-completions wire; nothing new installs.
-    "httpx2>=2.12",
-    "openai>=3.5",
-    "pydantic>=2.13.4",
+    "httpx2>=2.12,<3",
+    "openai>=3.5,<4",
+    "pydantic>=2.13.4,<3",
     "tree-sitter>=0.25,<0.27",
     "tree-sitter-c-sharp>=0.23,<1",
     "tree-sitter-go>=0.23,<1",
@@ -25,11 +41,18 @@ dependencies = [
     "tree-sitter-rust>=0.23,<1",
     "tree-sitter-swift>=0.7,<1",
     "tree-sitter-typescript>=0.23,<1",
-    "typer>=0.27.1",
+    "typer>=0.27.1,<1",
     "textual>=8,<9",
     "watchdog>=6,<7",
-    "keyring>=25",
+    "keyring>=25,<26",
 ]
+
+[project.urls]
+Homepage = "https://github.com/aiEng-Omar/samt"
+Source = "https://github.com/aiEng-Omar/samt"
+Issues = "https://github.com/aiEng-Omar/samt/issues"
+Documentation = "https://github.com/aiEng-Omar/samt/blob/main/docs/guide.md"
+"Launch notes" = "https://github.com/aiEng-Omar/samt/blob/main/docs/launch-notes.md"
 
 [project.scripts]
 samt = "samt.cli:main"

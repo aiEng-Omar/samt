@@ -674,6 +674,12 @@ def test_help_says_plain_samt_at_a_terminal_opens_the_window():
     assert text.index("opens the window instead") < text.index("Credentials:")
 
 
+def test_the_checks_help_lists_version():
+    """Step 5 of the plan: `samt --version` is a flag of the check."""
+    text = plain(runner.invoke(app, ["--help"]).stdout)
+    assert "--version Print samt's version and exit." in text
+
+
 def test_help_says_what_run_tests_actually_does():
     # The honest limit, in the user's face at the moment of choosing.
     result = runner.invoke(app, ["--help"])

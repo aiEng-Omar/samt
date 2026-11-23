@@ -141,10 +141,16 @@ jobs:
       # the languages present, and a grammar wheel that will not load is a
       # warn there. The key is the one FAIL a machine with none must show
       # (doctor exits 1 for it); any other FAIL or warn is the package's.
-      - name: samt --help and samt doctor --offline from a throwaway folder
+      # `samt --version` says pyproject's version from the installed metadata
+      # (the plan, step 5); read before leaving the checkout.
+      - name: samt --version, samt --help and samt doctor --offline from a throwaway folder
         run: |
+          want="samt $("$BIN/python" -I -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])' | tr -d '\r')"
           mkdir "$RUNNER_TEMP/throwaway"
           cd "$RUNNER_TEMP/throwaway"
+          got="$("$BIN/samt" --version | tr -d '\r')"
+          echo "$got"
+          test "$got" = "$want"
           "$BIN/samt" --help
           "$BIN/python" -I -c 'import shutil; from samt import measure; shutil.copytree(measure.GOLDENS / "web", "project")'
           printf 'def hello():\n    pass\n' > project/hello.py

@@ -419,6 +419,23 @@ def beneath(shown: screen.Screen, lines: tuple[str, ...]) -> screen.Screen:
     return replace(shown, body=(*lines, *shown.body)) if lines else shown
 
 
+def show_version(asked: bool) -> None:
+    """`samt --version` (step 5 of the plan, Q15): `samt 0.1.0`
+    from the installed metadata (`history.version`, so a checkout run in
+    place says `samt unknown`), then exit 0. Eager, so it runs before ROOT
+    or any other flag is read: it reads no project, calls no model, writes
+    nothing, and `main` sends it here and never to the window."""
+    if asked:
+        print(f"samt {history.version()}")
+        raise typer.Exit()
+
+
+VersionOption = Annotated[
+    bool,
+    typer.Option("--version", is_eager=True, callback=show_version, help="Print samt's version and exit."),
+]
+
+
 @app.command()
 def run(
     ctx: typer.Context,
@@ -432,6 +449,7 @@ def run(
     deep: DeepOption = False,
     observe: ObserveOption = None,
     details: DetailsOption = False,
+    version: VersionOption = False,
 ) -> None:
     """Where is this project relative to its goal, and what is the next step?
 

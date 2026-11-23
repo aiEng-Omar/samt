@@ -49,3 +49,35 @@ def test_pyproject_declares_the_license_in_the_spdx_form():
 
 def test_the_author_is_the_name_on_the_license():
     assert PROJECT["authors"] == [{"name": "Omar Fahad"}]
+
+
+# --- step 5: what PyPI shows ----------------------------------------------------
+
+REPOSITORY = "https://github.com/aiEng-Omar/samt"
+
+
+def test_the_description_is_the_first_line_and_not_uvs_placeholder():
+    assert PROJECT["description"] == "Your coding agent says it is done. samt checks whether it really is."
+
+
+def test_the_classifiers_claim_beta_and_only_the_python_ci_runs():
+    classifiers = PROJECT["classifiers"]
+    assert "Development Status :: 4 - Beta" in classifiers
+    # A classifier is a claim: 3.13 and 3.14 join once CI has run them green.
+    versions = [c for c in classifiers if c.startswith("Programming Language :: Python :: 3.")]
+    assert versions == ["Programming Language :: Python :: 3.12"]
+    assert PROJECT["requires-python"] == ">=3.12"
+
+
+def test_every_link_points_at_the_repository():
+    urls = PROJECT["urls"]
+    assert set(urls) == {"Homepage", "Source", "Issues", "Documentation", "Launch notes"}
+    assert all(url == REPOSITORY or url.startswith(REPOSITORY + "/") for url in urls.values())
+
+
+def test_every_dependency_stops_below_its_next_major_version():
+    # A stranger's install resolves from PyPI, not uv.lock: a new major
+    # version of a dependency must not reach them on the day it ships.
+    unbounded = [d for d in PROJECT["dependencies"] if "<" not in d]
+    assert not unbounded, unbounded
+    assert "keyring>=25,<26" in PROJECT["dependencies"]
