@@ -3693,6 +3693,7 @@ cannot be contradicted by a failing command.
 - 2026-11-23 -- step 1 of the plan, on the `launch-scrub-ci` branch: the Windows account's home folder replaced by `~\` at HEAD in PROJECT_STATE.md, the plan, the plan, the plan, the plan and the plan (a drawn screen padded so its right column stays where it was), and said as `<account>` where the plan and an older Done line name the pattern itself; tests/test_hooks.py's Windows-path test data left as it was, by the plan's decision; history not rewritten.
 - 2026-11-23 -- step 2 of the plan, the help tests under CI: tests/conftest.py removes `GITHUB_ACTIONS`, `FORCE_COLOR` and `PY_COLORS` (`COLOUR_SWITCHES`) before samt, and so Typer, is first imported, since `typer.rich_utils.FORCE_TERMINAL` read at import put ANSI codes between the help's words; tests/test_ci_environment.py -- new: no switch left in the suite's environment, and a child pytest of a help test under `GITHUB_ACTIONS=true` passes.
 - 2026-11-23 -- step 2 of the plan, the wheel check: `.github/scripts/wheel_has_every_file.py` -- new: the "every tracked file under src/samt is in the wheel" check out of ci.yml's inline Python, reading git's NUL-separated list as UTF-8 bytes and naming a missing file ASCII-safe; `.github/workflows/ci.yml` feeds it from `git -c core.quotepath=off ls-files -z src/samt`, since git quoted the arabic_shop golden's four paths; tests/test_wheel_check.py -- new: the listing unquoted, a wheel with every file passes, a missing non-ASCII file is named and fails, an empty listing fails, and the workflow's line.
+- 2026-11-23 -- step 2 of the plan, the stop-line test's PowerShell case on POSIX (Q4 decided: samt writes the PowerShell line on every OS, as Copilot's `powershell` field, and docs/boundaries/hooks.md runs the lines under PowerShell on every OS, so the case stays on every OS): tests/test_hooks.py -- `fake_suffix` names the `.cmd` fake for PowerShell on Windows alone and the POSIX script elsewhere, since the Linux and macOS images ship pwsh and a `.cmd` does not run there; a test pins both branches.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -3851,7 +3852,7 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 772 files in 193 directories; 3048 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
+- 772 files in 193 directories; 3049 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
 - languages by extension: 273 .json, 260 .py, 163 .md, 40 .txt, 9 (no extension), 6 .reflog, 3 .cs, 3 .php, 2 .java, 2 .rb, 2 .swift, 2 .ts, 1 .example, 1 .kt, 1 .lock, 1 .prompt, 1 .toml, 1 .tsx, 1 .yml
 - `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 2 files; 2 subdirectories: scripts, workflows (2 top-level symbols)
@@ -3861,7 +3862,7 @@ Observations, not claims: nothing here says an acceptance criterion is met.
 - `docs/boundaries/` — 20 files
 - `src/` — 334 files, 25 test functions; 1 subdirectory: samt (1885 top-level symbols)
 - `src/samt/` — 334 files, 25 test functions; 2 subdirectories: agent_baselines, goldens; 42 files here (1885 top-level symbols)
-- `tests/` — 382 files, 3023 test functions; 2 subdirectories: fixtures, golden; 61 files here (3768 top-level symbols)
+- `tests/` — 382 files, 3024 test functions; 2 subdirectories: fixtures, golden; 61 files here (3770 top-level symbols)
 - `tests/fixtures/` — 234 files; 11 subdirectories: agents, deep, draft, gemini, golden, hooks, next, observe, pick, plain, probe; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 87 files, 117 test functions; 1 subdirectory: expected; 8 files here: __init__.py, test_agent_goldens.py, test_agents_measured.py, test_golden.py, test_investigated.py, test_next_recorded.py, test_observed.py, test_pick_recorded.py (200 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted

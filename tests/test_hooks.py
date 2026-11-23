@@ -1345,6 +1345,22 @@ def _shells() -> list[str]:
     return shells
 
 
+def fake_suffix(shell: str, os_name: str) -> str:
+    """The fake a launcher path names: the `.cmd` for PowerShell on Windows,
+    the POSIX script everywhere else. The suffix follows the OS, not the
+    shell. Found 2026-11-13: the Linux and macOS images ship pwsh, and a
+    `.cmd` does not run there. Samt writes the PowerShell line on every OS
+    (Copilot's `powershell` field), so it runs on every OS that has
+    PowerShell, against the fake that PowerShell runs there."""
+    return ".cmd" if shell == "powershell" and os_name == "nt" else ""
+
+
+def test_the_fake_a_launcher_names_follows_the_os_not_the_shell():
+    assert fake_suffix("powershell", "nt") == ".cmd"
+    assert fake_suffix("powershell", "posix") == ""
+    assert fake_suffix("sh", "nt") == fake_suffix("sh", "posix") == ""
+
+
 @pytest.mark.parametrize("shell", _shells())
 def test_a_stop_line_runs_the_launcher_then_path_then_uvx_and_passes_stdin(tmp_path, shell):
     records = tmp_path / "records"
@@ -1352,7 +1368,7 @@ def test_a_stop_line_runs_the_launcher_then_path_then_uvx_and_passes_stdin(tmp_p
     launchers = fake_bin(tmp_path / "launcher", "samt")
     on_path = fake_bin(tmp_path / "on_path", "samt", "uvx")
     uvx_only = fake_bin(tmp_path / "uvx_only", "uvx")
-    suffix = ".cmd" if shell == "powershell" else ""
+    suffix = fake_suffix(shell, os.name)
     present = (launchers / f"samt{suffix}").as_posix()
     gone = (tmp_path / "nowhere" / f"samt{suffix}").as_posix()
 
