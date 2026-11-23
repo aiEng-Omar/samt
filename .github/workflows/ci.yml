@@ -127,10 +127,13 @@ jobs:
       # notices one left out. The wheel is built from the sdist, so a file
       # the sdist drops is missing here too. `-z` and quotepath off: git
       # quotes a non-ASCII path otherwise, and the arabic_shop golden's four
-      # files never matched (the 2026-11-13 run, on every system).
-      - name: Every tracked file under src/samt is in the wheel
+      # files never matched (the 2026-11-13 run, on every system). The last
+      # line: the wheel's metadata says `License-Expression: MIT` and the
+      # wheel carries the LICENSE file (the plan, step 4).
+      - name: Every tracked file under src/samt is in the wheel, and the license
         run: |
           git -c core.quotepath=off ls-files -z src/samt | "$BIN/python" -I .github/scripts/wheel_has_every_file.py dist/*.whl
+          "$BIN/python" -I -c 'import glob, sys, zipfile; z = zipfile.ZipFile(glob.glob("dist/*.whl")[0]); names = z.namelist(); meta = z.read(next(n for n in names if n.endswith(".dist-info/METADATA"))).decode("utf-8").splitlines(); sys.exit(0 if "License-Expression: MIT" in meta and "License-File: LICENSE" in meta and any(n.endswith(".dist-info/licenses/LICENSE") for n in names) else "::error::the wheel does not carry License-Expression: MIT and its LICENSE file")'
 
       # `-I` keeps the working directory off sys.path: samt is imported from
       # the venv or not at all. One sample project copied out of the install,

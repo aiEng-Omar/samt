@@ -3700,6 +3700,7 @@ cannot be contradicted by a failing command.
 - 2026-11-23 -- step 2 of the plan, the `test_hooks` flake of 2026-10-26, found and fixed: it failed every time `tests/test_instructions.py::test_instructions_imports_nothing_that_calls_a_model_or_judges` ran first (never in a full half, where test_hooks comes before test_instructions). That boundary test re-imports `samt.instructions` and put `sys.modules` back but not the package attribute, so `from samt import instructions` in test_hooks patched a fresh copy while the hook ran the old one. tests/test_instructions.py -- the boundary test puts each evicted module's parent attribute back and asserts `samt.instructions is sys.modules["samt.instructions"]`; tests/test_hooks.py -- `test_the_instruction_part_fails_open_and_never_touches_the_other_two` patches the module the hook holds (`stop_hook_check.__globals__["instructions"]`), and a regression test runs the two in the failing order in a child pytest (it failed without both fixes, and passes with either); the ideas list -- the entry removed.
 - 2026-11-23 -- step 3 of the plan, CLAUDE.md under its cap, on the `launch-claude-md-packaging` branch: `CLAUDE.md` -- three records moved out word for word, each replaced by a pointer: "Done beyond Core" (Scope keeps the two scope rules that closed that block, from "Python is the first language for probes" on) and "Planned rules" (its heading stays) to the record of what shipped (new), the LLM-calls bullet of "Language & stack" to `docs/boundaries/providers.md` (new, "The providers boundary"), with its row at the end of the Boundaries index; `tests/test_claude_md.py` -- the move's proof (the old file rebuilt exactly from the new ones, and the moved files holding nothing else) against `tests/fixtures/claude_md/before_move.md` (new, the old CLAUDE.md frozen), both to go in the next commit, and the docstring.
 - 2026-11-23 -- step 3 of the plan, the proof removed: `tests/test_claude_md.py` -- the move's two proof tests out; `tests/fixtures/claude_md/before_move.md` deleted. The four permanent checks stay.
+- 2026-11-23 -- step 4 of the plan, the license (Q7, Q8): `LICENSE` -- new: the MIT text, `Copyright (c) 2026 Omar Fahad`; `pyproject.toml` -- `license = "MIT"`, `license-files = ["LICENSE"]`, `authors = [{ name = "Omar Fahad" }]`; `.github/workflows/ci.yml` -- the package job's wheel check gains a line: the wheel's METADATA says `License-Expression: MIT` and `License-File: LICENSE`, and the wheel holds the file; `tests/test_pyproject.py` -- new: the file's exact text, the SPDX form with no `License ::` classifier, the author.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -3858,9 +3859,9 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 774 files in 193 directories; 3053 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
-- languages by extension: 273 .json, 260 .py, 165 .md, 40 .txt, 9 (no extension), 6 .reflog, 3 .cs, 3 .php, 2 .java, 2 .rb, 2 .swift, 2 .ts, 1 .example, 1 .kt, 1 .lock, 1 .prompt, 1 .toml, 1 .tsx, 1 .yml
-- `./` — 10 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
+- 776 files in 193 directories; 3056 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
+- languages by extension: 273 .json, 261 .py, 165 .md, 40 .txt, 10 (no extension), 6 .reflog, 3 .cs, 3 .php, 2 .java, 2 .rb, 2 .swift, 2 .ts, 1 .example, 1 .kt, 1 .lock, 1 .prompt, 1 .toml, 1 .tsx, 1 .yml
+- `./` — 11 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, LICENSE, PROJECT_STATE.md, README.md, pyproject.toml, uv.lock
 - `.github/` — 2 files; 2 subdirectories: scripts, workflows (2 top-level symbols)
 - `.github/scripts/` — 1 file: wheel_has_every_file.py (2 top-level symbols)
 - `.github/workflows/` — 1 file: ci.yml
@@ -3868,7 +3869,7 @@ Observations, not claims: nothing here says an acceptance criterion is met.
 - `docs/boundaries/` — 21 files
 - `src/` — 334 files, 25 test functions; 1 subdirectory: samt (1885 top-level symbols)
 - `src/samt/` — 334 files, 25 test functions; 2 subdirectories: agent_baselines, goldens; 42 files here (1885 top-level symbols)
-- `tests/` — 382 files, 3028 test functions; 2 subdirectories: fixtures, golden; 61 files here (3775 top-level symbols)
+- `tests/` — 383 files, 3031 test functions; 2 subdirectories: fixtures, golden; 62 files here (3778 top-level symbols)
 - `tests/fixtures/` — 234 files; 11 subdirectories: agents, deep, draft, gemini, golden, hooks, next, observe, pick, plain, probe; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 87 files, 117 test functions; 1 subdirectory: expected; 8 files here: __init__.py, test_agent_goldens.py, test_agents_measured.py, test_golden.py, test_investigated.py, test_next_recorded.py, test_observed.py, test_pick_recorded.py (200 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted
