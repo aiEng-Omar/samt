@@ -9006,7 +9006,13 @@ async def test_on_an_arabic_layout_ctrl_c_copies_the_mouse_selection_and_every_b
     """The exact bytes Windows Terminal sent on 2026-11-15, through Textual's
     own parser: the window's `ctrl+c` copies the selection and `ctrl+l` looks
     again; Textual's own `ctrl+x` in a field cuts; an Arabic letter typed
-    without ctrl is still typed."""
+    without ctrl is still typed.
+
+    Each key is followed by a wait on what the next assertion reads, never
+    by one pause: a key goes from the driver to the app, to the screen, to
+    the focused field, and each hop is a message. The ctrl+X assertion
+    failed once after tests/test_loop.py on a loaded machine (fixed
+    2026-11-23, the plan, step 2)."""
     from textual._xterm_parser import XTermParser
     from textual.widgets.input import Selection
 
@@ -9020,7 +9026,6 @@ async def test_on_an_arabic_layout_ctrl_c_copies_the_mouse_selection_and_every_b
         for event in events:
             event.set_sender(app)
             app._driver.send_message(event)
-        await pilot.pause()
         return [event.key for event in events]
 
     async with app.run_test(size=(120, 40)) as pilot:
@@ -9029,24 +9034,23 @@ async def test_on_an_arabic_layout_ctrl_c_copies_the_mouse_selection_and_every_b
         await pilot.pause()
         monkeypatch.setattr(app.screen, "get_selected_text", lambda: "dragged over")
         assert await sent(pilot, "\x1b[1572;5u") == ["ctrl+ؤ"]  # what Textual made of it
-        assert copied == ["dragged over"]
-        assert app.session.said == samt.watch.copied_words("dragged over")
+        await settle(app, pilot, lambda: copied == ["dragged over"])
+        await settle(app, pilot, lambda: app.session.said == samt.watch.copied_words("dragged over"))
         monkeypatch.setattr(app.screen, "get_selected_text", lambda: None)
         # ctrl+L, from the Arabic layout's م: the window looks again.
         await sent(pilot, "\x1b[1605;5u")
         await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 2)
         # In the ask field: Textual's own ctrl+x cuts, an Arabic letter types.
         await pilot.press("slash")
-        await pilot.pause()
         field = app.query_one("#ask", Input)
-        assert field.has_focus
+        await settle(app, pilot, lambda: field.has_focus)
         field.value = "where are we"
         field.selection = Selection(0, 6)
         await sent(pilot, "\x1b[1569;5u")  # ctrl+X, from the Arabic layout's ء
-        assert field.value == "are we" and copied[-1] == "where "
+        await settle(app, pilot, lambda: field.value == "are we" and copied[-1] == "where ")
         field.selection = Selection.cursor(len(field.value))
         await sent(pilot, "ل")
-        assert field.value == "are weل"
+        await settle(app, pilot, lambda: field.value == "are weل")
         assert app.is_running
     assert calls == []
 
