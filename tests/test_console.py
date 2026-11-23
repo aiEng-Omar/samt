@@ -17,6 +17,7 @@ description must be asked again once.
 
 from __future__ import annotations
 
+import errno
 import os
 import re
 import subprocess
@@ -86,9 +87,18 @@ class Console:
                 return
 
     def type(self, keys: str) -> None:
-        """Keys as a person types them: Enter is a carriage return."""
+        """Keys as a person types them: Enter is a carriage return.
+
+        A key typed after the child has closed its end of the pty is lost,
+        as it is at a real console. macOS says so with `EIO` where Linux
+        takes the write (found 2026-11-13, the last full CI run); either way
+        the child has ended, and what it printed decides the test."""
         if self._posix:
-            os.write(self.master, keys.encode())
+            try:
+                os.write(self.master, keys.encode())
+            except OSError as error:
+                if error.errno != errno.EIO:
+                    raise
         else:
             self.pty.write(keys)
 
@@ -140,14 +150,15 @@ def console(tmp_path: Path):
 
 
 def test_each_prompt_gets_its_own_line(console):
-    # y and Enter at the offer, then the description typed: each its own line.
+    # y and Enter at the offer, then the description typed: each its own
+    # line, and one Enter ends the description (screen.paragraph, since
+    # 2026-11-04). Until 2026-11-23 a second Enter was typed here and in the
+    # test below, to a child that had ended: macOS refused it with EIO.
     child = console()
     child.wait_for("Draft? [y/N] ")
     child.type("y\r")
     child.wait_for("> ")
     child.type("a todo app\r")
-    child.wait_for("a todo app")
-    child.type("\r")
     child.wait_for("RESULT")
     assert "RESULT ('y', 'a todo app')" in child.text()
     assert AGAIN not in child.text()
@@ -161,8 +172,6 @@ def test_an_empty_first_line_is_asked_again_once_and_the_second_ends_it(console)
     child.type("\r")
     child.wait_for(AGAIN)
     child.type("a todo app\r")
-    child.wait_for("a todo app")
-    child.type("\r")
     child.wait_for("RESULT")
     assert "RESULT ('y', 'a todo app')" in child.text()
     assert child.text().count(AGAIN) == 1
@@ -188,3 +197,23 @@ def test_keys_typed_ahead_of_the_prompts_still_land_one_line_each(console):
     child.wait_for("RESULT")
     assert "RESULT ('y', 'a todo app')" in child.text()
     assert AGAIN not in child.text()
+
+
+def test_a_key_typed_after_the_child_ended_is_lost_and_never_an_error(monkeypatch):
+    # macOS's answer to a write on a pty whose child has gone (2026-11-13):
+    # the key is lost, as at a real console, and the test reads what was
+    # printed. Any other error is still raised.
+    ended = Console.__new__(Console)
+    ended._posix, ended.master = True, -1
+
+    def refuse(code):
+        def write(fd, data):
+            raise OSError(code, os.strerror(code))
+
+        return write
+
+    monkeypatch.setattr(os, "write", refuse(errno.EIO))
+    ended.type("\r")
+    monkeypatch.setattr(os, "write", refuse(errno.EBADF))
+    with pytest.raises(OSError):
+        ended.type("\r")
