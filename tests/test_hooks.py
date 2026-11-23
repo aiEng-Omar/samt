@@ -1277,11 +1277,29 @@ def _run(args, *, env: dict, cwd: Path | None = None, shell: bool = False) -> su
     return subprocess.run(args, input='{"stop_hook_active": false}', capture_output=True, text=True, env=env, cwd=cwd, shell=shell)
 
 
+def _holds_samt_or_uvx(directory: str) -> bool:
+    """Whether a PATH entry has a `samt` or a `uvx` that a shell could run,
+    under any of the names Windows or POSIX would find."""
+    names = [f"{tool}{suffix}" for tool in ("samt", "uvx") for suffix in ("", ".exe", ".cmd", ".bat", ".ps1")]
+    try:
+        return any((Path(directory) / name).is_file() for name in names)
+    except OSError:
+        return False
+
+
 def _env(path_dirs: list[Path], records: Path, **more: str) -> dict:
     env = {k: v for k, v in os.environ.items() if k not in ("FAKE_EXIT", "FAKE_STDOUT")}
     # The PATH holds the fake directories and the system directories alone:
     # no samt of this machine's, no uvx, so what runs is what the line chose.
-    system = [p for p in os.environ["PATH"].split(os.pathsep) if "windows" in p.lower() or p.startswith("/usr") or p.startswith("/bin")]
+    # A system directory that holds either is dropped too. Found 2026-11-13
+    # on the Windows runner: setup-uv puts the real uvx in
+    # C:\hostedtoolcache\windows\uv\<version>\x86_64. "windows" kept that
+    # directory, and case 4 ran a real `uvx --from samt` against PyPI.
+    system = [
+        p
+        for p in os.environ["PATH"].split(os.pathsep)
+        if ("windows" in p.lower() or p.startswith("/usr") or p.startswith("/bin")) and not _holds_samt_or_uvx(p)
+    ]
     env["PATH"] = os.pathsep.join([*(str(d) for d in path_dirs), *system])
     env["FAKE_DIR"] = str(records)
     env.update(more)
@@ -1405,6 +1423,39 @@ def test_a_stop_line_runs_the_launcher_then_path_then_uvx_and_passes_stdin(tmp_p
     assert list(answer) == ["systemMessage"]
     assert f"it looks at {gone}, PATH, uvx, in that order" in answer["systemMessage"] and "this stop is not checked" in answer["systemMessage"]
     assert "samt hooks --install" in answer["systemMessage"]
+
+
+@pytest.mark.parametrize("shell", _shells())
+def test_a_real_uvx_in_a_system_directory_never_reaches_the_stop_lines_test(tmp_path, monkeypatch, shell):
+    # Found 2026-11-13 on the Windows runner: setup-uv's uvx lives in
+    # C:\hostedtoolcache\windows\uv\<version>\x86_64, a directory `_env` kept
+    # for its name, and case 4 of the test above ran it. Here a stand-in for
+    # it, recording somewhere else, is put first on this process's PATH.
+    toolcache = fake_bin(tmp_path / "hostedtoolcache" / "windows" / "uv" / "x86_64", "uvx", "samt")
+    monkeypatch.setenv("PATH", os.pathsep.join([str(toolcache), os.environ["PATH"]]))
+    records = tmp_path / "records"
+    records.mkdir()
+    env = _env([], records, FAKE_DIR=str(toolcache))
+    assert str(toolcache) not in env["PATH"].split(os.pathsep)
+    gone = (tmp_path / "nowhere" / f"samt{fake_suffix(shell, os.name)}").as_posix()
+    line = launch_line("claude", shell, Baked(gone, "samt"))
+    if shell == "sh":
+        done = _run(["sh", "-c", line], env=env)
+    else:
+        done = _run([_powershell(), "-NoProfile", "-Command", line], env=env)
+    assert done.returncode == 0, done.stderr
+    assert recorded(toolcache) == (None, None)
+    assert "this stop is not checked" in json.loads(done.stdout)["systemMessage"]
+
+
+def test_a_path_entry_holding_samt_or_uvx_is_told_apart(tmp_path):
+    assert not _holds_samt_or_uvx(str(tmp_path))
+    assert not _holds_samt_or_uvx(str(tmp_path / "missing"))
+    for name in ("uvx.exe", "samt", "uvx.cmd"):
+        where = tmp_path / name.replace(".", "_")
+        where.mkdir()
+        (where / name).write_bytes(b"")
+        assert _holds_samt_or_uvx(str(where)), name
 
 
 @pytest.mark.skipif(not shutil.which("sh"), reason="no sh here")
