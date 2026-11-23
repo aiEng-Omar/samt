@@ -534,6 +534,18 @@ def test_instructions_imports_nothing_that_calls_a_model_or_judges():
         for name in [name for name in sys.modules if name in evicted or name.startswith("openai.")]:
             del sys.modules[name]
         sys.modules.update(evicted)
+        # The package's attributes too: `import samt.instructions` above set
+        # `samt.instructions` to the fresh copy, and `from samt import
+        # instructions` reads the attribute before sys.modules. Left as it
+        # was, a later test patched that copy while the hook ran the old one
+        # (tests/test_hooks.py, the flake of 2026-10-26, found 2026-11-23).
+        for name, module in evicted.items():
+            parent, _, child = name.rpartition(".")
+            if parent in sys.modules:
+                setattr(sys.modules[parent], child, module)
+    import samt
+
+    assert samt.instructions is sys.modules["samt.instructions"]
     source = (Path(__file__).resolve().parents[1] / "src" / "samt" / "instructions.py").read_text(encoding="utf-8")
     assert not re.search(r"^\s*(from|import) samt\.(proposer|agents|deep|verifier)", source, re.M)
     assert "subprocess" not in source

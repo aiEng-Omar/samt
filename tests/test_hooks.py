@@ -2487,8 +2487,13 @@ def test_the_instruction_part_fails_open_and_never_touches_the_other_two(tmp_pat
     # A context of its own: `monkeypatch.undo()` would also undo the
     # conftest's redirect of `trust.config_dir`, and the rest of this test
     # would write to the real config directory.
+    # The module the hook itself holds, never `samt.instructions` as this
+    # test sees it: after a boundary test evicts and re-imports a module the
+    # two can be copies (the flake of 2026-10-26: run after
+    # tests/test_instructions.py, the patch missed and the store delivered).
+    held = stop_hook_check.__globals__["instructions"]
     with pytest.MonkeyPatch.context() as patched:
-        patched.setattr(instructions, "rewrite", refuse)
+        patched.setattr(held, "rewrite", refuse)
         assert stop_hook_check(root2, stdin_for("gemini", root2)) == (0, None)
     assert states(root2) == [("pending", None)]
     # A goal the loader refuses: silence for this part.
@@ -2502,6 +2507,35 @@ def test_the_instruction_part_fails_open_and_never_touches_the_other_two(tmp_pat
     approved(root4)
     assert stop_hook_check(root4, stdin_for("claude", root4))[1] is not None
     assert stop_hook_check(root4, stdin_for("copilot", root4)) == (0, None)
+
+
+def test_the_instruction_part_fails_open_after_the_instructions_boundary_test(isolated_env):
+    # The order that made it fail on 2026-10-26 (and every time, found
+    # 2026-11-23): the instructions module's boundary test first, which
+    # evicts and re-imports samt.instructions, then the test above. A child
+    # pytest, so the two run in that order in a fresh process.
+    env = {key: value for key, value in isolated_env.items() if key != "SAMT_RECORD"}
+    done = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "-q",
+            "-p",
+            "no:cacheprovider",
+            "tests/test_instructions.py::test_instructions_imports_nothing_that_calls_a_model_or_judges",
+            "tests/test_hooks.py::test_the_instruction_part_fails_open_and_never_touches_the_other_two",
+        ],
+        cwd=Path(__file__).resolve().parents[1],
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=300,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "2 passed" in done.stdout
 
 
 def test_the_delivered_instruction_is_sanitized_and_never_in_a_code_fence(tmp_path):
