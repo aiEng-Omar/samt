@@ -65,7 +65,20 @@ from pathlib import Path
 
 import pytest
 
-import samt.cli as ORIGINAL_CLI
+COLOUR_SWITCHES = ("GITHUB_ACTIONS", "FORCE_COLOR", "PY_COLORS")
+"""Variables that make Typer force a colour terminal. `typer.rich_utils`
+reads them once, when it is imported, and sets `FORCE_TERMINAL`. After that,
+`--help` has ANSI codes between its words, so `"opinions only" in output`
+is false. Found 2026-11-13 in the last full CI run: GitHub sets
+`GITHUB_ACTIONS` on every runner, and three help tests failed on all four
+systems. They are removed here, before the first import of samt (and so of
+Typer), and child interpreters inherit the cleaned environment.
+`tests/test_ci_environment.py` runs a help test under `GITHUB_ACTIONS=true`."""
+
+for _name in COLOUR_SWITCHES:
+    os.environ.pop(_name, None)
+
+import samt.cli as ORIGINAL_CLI  # after the colour switches are gone
 from samt import proposer as ORIGINAL_PROPOSER
 from samt import env, keystore, setup, trust
 
