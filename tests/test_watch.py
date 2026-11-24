@@ -8767,7 +8767,7 @@ def test_the_hints_are_one_row_at_every_width_and_keep_their_parts_in_order_of_n
     # Home after the guide, and every screen of the guide, keep it too.
     assert samt.watch.QUIT_KEY in samt.watch.fitted(samt.watch.FRESH_HOME_HINTS.split("  "), width)
     guide = session(pane="guide")
-    for keys in (samt.cli.WELCOME_KEYS, samt.cli.KEY_KEYS, samt.cli.PROVIDER_KEYS, samt.cli.ADDRESS_KEYS,
+    for keys in (samt.cli.WELCOME_KEYS, samt.cli.KEY_KEYS, samt.cli.NO_KEY_KEYS, samt.cli.PROVIDER_KEYS, samt.cli.ADDRESS_KEYS,
                  samt.cli.GOAL_KEYS, samt.cli.CHOOSE_KEYS, samt.cli.RUNNER_KEYS, samt.cli.READY_KEYS,
                  samt.cli.DRAFT_KEYS, samt.cli.REVIEW_KEYS, samt.cli.CHANGE_KEYS):
         guide.talks["guide"] = samt.watch.Talked("samt", hint=keys)

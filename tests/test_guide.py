@@ -226,7 +226,7 @@ def test_every_screen_is_one_question_fits_80_columns_and_says_no_internal_word(
     assert len(scripted.screens()) == 3
     key = scripted.screens()[1]
     assert key[0] == "Paste your OpenRouter key"
-    assert key[2] == "  No key yet? Make one at openrouter.ai/keys."
+    assert flat(key[2:4]) == "No key yet? Make one at openrouter.ai/keys, or press Enter to go on without one."
     assert "step 1 of 3" in scripted.marks
     assert any(status.startswith("Nothing shows as you type · Enter stores it in ") for status in scripted.statuses)
 
@@ -236,7 +236,7 @@ def test_the_key_screens_plain_line_says_a_refusal_or_a_key_already_stored():
 
     openai = providers.PROVIDERS["openai"]
     router = providers.PROVIDERS[providers.DEFAULT]
-    assert samt.cli.key_plain(openai, stored=None) == "No key yet? Make one in your OpenAI account."
+    assert samt.cli.key_plain(openai, stored=None) == "No key yet? Make one in your OpenAI account, or press Enter to go on without one."
     assert samt.cli.key_plain(openai, stored=None, refused=True) == "OpenAI refused that key. Paste it again, or another."
     assert samt.cli.key_plain(router, stored="Windows Credential Manager") == "One is stored in Windows Credential Manager. Enter keeps it."
 
@@ -254,6 +254,133 @@ def test_a_key_typed_is_stored_the_next_screen_opens_at_once_and_its_status_says
     stored = next(said for said in scripted.flashed if said.startswith("Key stored in "))
     assert " · model " in stored and stored.endswith("the measured default")
     assert "Which model" not in "\n".join(scripted.lines)
+
+
+# --- without a key (the plan, step 6) -------------------------------------
+
+
+def a_python_project(root: Path) -> None:
+    """A folder `init.detect_runner` finds `pytest` in: the scaffold
+    keeps that runner line, so code can check it from the first minute."""
+    (root / "pyproject.toml").write_text('[project]\nname = "notes"\nversion = "0.1.0"\n', encoding="utf-8")
+    (root / "tests").mkdir()
+    (root / "tests" / "test_notes.py").write_text("def test_notes():\n    pass\n", encoding="utf-8")
+
+
+def test_an_empty_enter_with_no_key_goes_on_to_write_the_goal_yourself_and_stores_nothing(tmp_path: Path, unkeyed, no_git):
+    # Set up; Enter on the key screen with nothing typed; the scaffold; Ready.
+    scripted = run(tmp_path, ["", "", "", ""], window=True, home=True)
+    key = scripted.screen_of("Paste your OpenRouter key")
+    _one_question(key)
+    assert "or press Enter to go on without one." in flat(key)
+    assert samt.cli.NO_KEY_KEYS in scripted.hints
+    assert samt.cli.NO_KEY_KEYS == "enter store it, or go on without one  o enter another provider  esc back"
+    # The goal screen's no-draft path, unchanged; the status row says it for a moment.
+    _one_question(scripted.screen_of(samt.cli.YOURSELF_QUESTION), width=False)
+    assert scripted.flashed[0] == "no key: the free checks work; drafting and the agents wait for one"
+    assert keystore.held() == {}
+    # The step marks count the key: three steps, as the welcome said.
+    assert scripted.marks[1:4] == ["step 1 of 3", "step 2 of 3", "step 3 of 3"]
+    # Ready records the setup, and nothing paid: no destination, no bound key.
+    consent = trust.load(tmp_path)[0]
+    assert consent.set_up and consent.mode == samt.setup.GUIDE_MODE
+    assert consent.destination is None and consent.key_digest is None
+    assert samt.init.is_scaffold((tmp_path / FINAL_RESULT).read_text(encoding="utf-8"))
+
+
+def test_with_no_key_the_budget_is_not_asked_even_where_a_price_is_listed(tmp_path: Path, unkeyed, no_git, priced):
+    own_goal(tmp_path)
+    assert guide_steps(guide_facts(tmp_path)) == ("key", "ready")
+    scripted = run(tmp_path, ["", "", ""], window=True, home=True)
+    titles = [shown[0] for shown in scripted.screens() if shown]
+    assert not any(title.startswith("Let samt spend") for title in titles)
+    assert scripted.marks[1:3] == ["step 1 of 2", "step 2 of 2"]
+    consent = trust.load(tmp_path)[0]
+    assert consent.set_up and consent.mode == "balanced" and consent.destination is None
+
+
+def test_a_key_typed_where_a_price_is_listed_adds_the_budget_after_the_key(tmp_path: Path, unkeyed, no_git, priced):
+    own_goal(tmp_path)
+    scripted = run(tmp_path, ["", "sk-or-typed-in-the-guide", "n", "n"], window=True, home=True)
+    assert scripted.screen_of("Let samt spend up to $0.40 a day without asking?")
+    assert scripted.marks[1:4] == ["step 1 of 2", "step 2 of 3", "step 3 of 3"]
+
+
+def test_with_a_key_stored_for_the_provider_an_empty_enter_keeps_it(tmp_path: Path, unkeyed, no_git, monkeypatch):
+    # The shell names OpenRouter, which has no key; OpenAI's is stored.
+    monkeypatch.setenv(samt.cli.providers.PROVIDER_ENV, "openrouter")
+    keystore.write("OPENAI_API_KEY", "sk-stored-for-openai", store="file")
+    own_goal(tmp_path)
+    names = [facts.provider.name for facts in samt.cli.provider_rows()]
+    # Set up; o, OpenAI; Enter keeps the key stored for it; n at Ready.
+    scripted = run(tmp_path, ["", "o", str(names.index("openai") + 1), "", "n"], window=True, home=True)
+    stored = scripted.screen_of("Paste your OpenAI key")
+    assert "Enter keeps it." in flat(stored)
+    assert samt.cli.KEY_KEYS in scripted.hints
+    assert samt.cli.NO_KEY_SAID not in scripted.flashed
+    assert scripted.screen_of(samt.cli.READY_QUESTION)
+
+
+def test_the_key_screens_plain_line_fits_80_columns_for_every_provider():
+    from samt import providers
+
+    for provider in providers.PROVIDERS.values():
+        for stored in (None, "Windows Credential Manager"):
+            for refused in (False, True):
+                lines = screen.wrap(samt.cli.key_plain(provider, stored=stored, refused=refused))
+                assert 1 <= len(lines) <= 2, (provider.name, lines)
+                assert all(len(line) <= 80 for line in lines), (provider.name, lines)
+
+
+def test_at_a_terminal_setup_goes_on_without_a_key(tmp_path: Path, unkeyed, no_git):
+    # `samt setup` on a folder not set up starts at the key screen; scripted
+    # answers, never this shell's terminal.
+    scripted = run(tmp_path, ["", "", ""], start="key")
+    said = scripted.lines
+    assert "Paste your OpenRouter key" in said
+    assert f"  {samt.cli.NO_KEY_SAID}" in said
+    assert samt.cli.YOURSELF_QUESTION in said
+    assert keystore.held() == {}
+    consent = trust.load(tmp_path)[0]
+    assert consent.set_up and consent.destination is None
+
+
+def test_after_a_keyless_setup_the_scaffold_is_checked_without_a_model_and_its_runner_line_runs(
+    tmp_path: Path, unkeyed, no_git, monkeypatch
+):
+    from test_cli import _Untouchable
+
+    a_python_project(tmp_path)
+    run(tmp_path, ["", "", "", ""], window=True, home=True)
+    assert "- `pytest` passes" in (tmp_path / FINAL_RESULT).read_text(encoding="utf-8")
+    ran: list[tuple[str, ...]] = []
+
+    def passes(argv, cwd, timeout, extra_env=None):
+        ran.append(tuple(argv))
+        return samt.cli.CommandRun(tuple(argv), exit_code=0)
+
+    # Through the verifier module the CLI holds, not `samt.verifier`: a
+    # boundary test in another file can evict and re-import that name, so in
+    # some orders it is another copy (the module the runner reads its globals from).
+    monkeypatch.setitem(samt.cli.verify.__globals__, "run_with_retry", passes)
+    monkeypatch.setitem(samt.cli.verify.__globals__, "run_command", passes)
+    monkeypatch.setattr(samt.cli, "run_with_retry", passes)
+    monkeypatch.setattr(samt.cli, "run_command", passes)
+    use_client(monkeypatch, _Untouchable())
+    result = runner.invoke(samt.cli.app, [str(tmp_path), "--run-tests"])
+    assert result.exit_code in (samt.cli.EXIT_OK, 1), result.stderr
+    assert "calling" not in result.stderr and "no key" not in result.stderr
+    assert ("pytest",) in ran
+    assert "`pytest` passes" in result.stdout
+
+
+def test_home_says_once_that_checks_needing_a_model_wait_for_a_key():
+    facts = samt.views.Facts(inputs=None, report=None, guided=True, set_up=True, scaffold=True, keyed=False)
+    words = samt.views.next_words(facts)
+    assert samt.views.NO_KEY_YET in words
+    assert samt.views.NO_KEY_YET == "No key yet: checks that need a model are off until you add one in Settings → Setup."
+    assert words.index(samt.views.NO_KEY_YET) > next(at for at, line in enumerate(words) if line.startswith("  3  "))
+    assert samt.views.NO_KEY_YET not in samt.views.next_words(samt.views.Facts(inputs=None, report=None, guided=True, keyed=True))
 
 
 # --- the description --------------------------------------------------------------
@@ -730,6 +857,50 @@ async def test_not_now_in_the_window_opens_home_with_set_up_this_folder_first(tm
         if SHOTS:
             await _shot(app, "1b-not-now-home", (80, 24))
     assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.anyio
+async def test_in_the_window_an_empty_enter_on_the_key_screen_goes_on_without_a_key_to_home(tmp_path: Path, monkeypatch, unkeyed, no_git):
+    """the plan, step 6, at 80 by 24: the key screen says the way
+    forward, an empty Enter opens *Write the goal yourself?* with the status
+    row's words, nothing is stored, and Home says once what waits for a key."""
+    from test_watch import make_app, reached, settle
+
+    import samt.watch
+
+    app, _, _ = make_app(tmp_path, saved=False, consent=trust.DEFAULT, guide=True)
+
+    def asking(words: str):
+        def holds() -> bool:
+            talked = app.session.talks.get("guide")
+            return talked is not None and app.session.waiting is talked and any(words in line for line in talked.shown())
+
+        return holds
+
+    def guide_status() -> str:
+        return str(app.query_one("#status", samt.watch.Static).content)
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        await reached(app, pilot, asking(samt.cli.WELCOME_TITLE))
+        await _enter(pilot)
+        await reached(app, pilot, asking("openrouter.ai/keys"))
+        assert isinstance(app.focused, samt.watch.HiddenField)
+        assert "go on without one" in flat(app.session.talks["guide"].shown())
+        await _enter(pilot)
+        await reached(app, pilot, asking(samt.cli.YOURSELF_QUESTION))
+        await reached(app, pilot, lambda: guide_status() == samt.cli.NO_KEY_SAID, timeout=10)
+        assert samt.watch.header_right(app.session) == ["step 2 of 3"]
+        assert keystore.held() == {}
+        await _enter(pilot)
+        await reached(app, pilot, asking(samt.cli.READY_QUESTION))
+        await _enter(pilot)
+        await settle(app, pilot, lambda: app.session.pane == "home" and app.session.inputs is not None)
+        lines = samt.watch.home_lines(app.session)
+        assert lines[0] == samt.views.SET_UP_DONE
+        assert lines.count(samt.views.NO_KEY_YET) == 1
+    consent = trust.load(tmp_path)[0]
+    assert consent.set_up and consent.destination is None
+    assert keystore.held() == {}
 
 
 @pytest.mark.anyio

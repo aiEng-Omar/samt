@@ -1383,7 +1383,8 @@ class Facts:
 
     keyed: bool = True
     """A key for the provider a call would go to is there (`proposer.has_key`).
-    Read where the draft's row is on Home, and only there."""
+    Read where the draft's row is on Home, and there under *Next* after the
+    guide (`NO_KEY_YET`), and only there."""
 
     checked: str | None = None
     """When the verdicts on screen were made, in the header's words."""
@@ -1526,6 +1527,9 @@ START_AGENT = "Start your coding agent here"
 SEND_FIRST = "Send it this first message:"
 """Home's *Next* once the guide set the folder up (the plan,
 screen G5): three lines; `ctrl+c` copying the message is the keys row's."""
+NO_KEY_YET = "No key yet: checks that need a model are off until you add one in Settings → Setup."
+"""Under Home's *Next* after a setup with no key (the plan, step
+6), until a key is held."""
 DRAFT_WORDS = "describe what you are building; samt drafts the goal (paid; shows what it sends and costs, then asks)"
 NEEDS_KEY = "needs a key: choose where model calls go first"
 UNCHANGED = "free; nothing that exists is changed"
@@ -2248,6 +2252,7 @@ def next_words(facts: Facts) -> list[str]:
         f"  2  {SEND_FIRST}",
         f"       {FIRST_MESSAGE}",
         f"  3  Press shift+c to see where it stands ({facts.price})",
+        *(() if facts.keyed else ("", NO_KEY_YET)),
         "",
     ]
 

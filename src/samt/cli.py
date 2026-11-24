@@ -4011,6 +4011,12 @@ SPELLED = {1: "one", 2: "two", 3: "three"}
 
 WELCOME_KEYS = "↑↓ enter choose"
 KEY_KEYS = "enter store it  o enter another provider  esc back"
+NO_KEY_KEYS = "enter store it, or go on without one  o enter another provider  esc back"
+"""The key screen's keys with no key stored: an empty Enter goes on without
+one (the plan, step 6)."""
+NO_KEY_SAID = "no key: the free checks work; drafting and the agents wait for one"
+"""Said for a moment on the next screen's status row after an empty Enter on
+the key screen with no key stored: nothing stored, no provider recorded."""
 PROVIDER_KEYS = "↑↓ enter choose  esc back"
 ADDRESS_KEYS = "enter keep it  esc back"
 GOAL_KEYS = "enter draft it  empty enter: I write it myself  esc back"
@@ -4147,14 +4153,16 @@ def guide_steps(facts: GuideFacts) -> tuple[str, ...]:
     """The screens after the welcome, each only while its fact is missing:
     `key`, `goal`, and `ready` until the setup is recorded -- the budget
     (S1, item 3 of the plan) before it where the provider
-    sends a price, since elsewhere the guide asks no price."""
+    sends a price, since elsewhere the guide asks no price, and only while a
+    key is held: without one nothing can spend (the plan, step
+    6). A key typed at the key screen adds it then (`_guide`)."""
     steps = []
     if not facts.keyed:
         steps.append("key")
     if facts.goal != "own":
         steps.append("goal")
     if not facts.set_up:
-        if facts.priced:
+        if facts.priced and facts.keyed:
             steps.append("budget")
         steps.append("ready")
     return tuple(steps)
@@ -4178,16 +4186,18 @@ def welcome_status(facts: GuideFacts, steps: Sequence[str]) -> str:
 
 
 def key_plain(provider: providers.Provider, *, stored: str | None, refused: bool = False) -> str:
-    """The key screen's one plain line (screen G2): where to get a key; that
-    the provider refused the one typed; or that one is stored already."""
+    """The key screen's one plain line (screen G2): where to get a key, and
+    that Enter goes on without one; that the provider refused the one typed;
+    or that one is stored already. Wrapped at 80 columns like every plain
+    line (`guide_screen`)."""
     label = provider.label
     if refused:
         return f"{label} refused that key. Paste it again, or another."
     if stored:
         return f"One is stored in {stored}. Enter keeps it."
     if provider.name == providers.DEFAULT:
-        return "No key yet? Make one at openrouter.ai/keys."
-    return f"No key yet? Make one in your {label} account."
+        return "No key yet? Make one at openrouter.ai/keys, or press Enter to go on without one."
+    return f"No key yet? Make one in your {label} account, or press Enter to go on without one."
 
 
 def store_words() -> str:
@@ -4338,6 +4348,10 @@ def _guide(root: Path, talk: Talk, *, start: str, home: bool) -> None:
         step, mark = steps[at], guide_mark(at + 1, len(steps))
         if step == "key":
             went = "next" if _guide_key(root, talk, mark, guided) else "back"
+            if went == "next":
+                # The steps after the key follow what it left: the budget
+                # only once a key is held (`guide_steps`).
+                steps = steps[: at + 1] + tuple(s for s in guide_steps(guide_facts(root)) if s != "key")
         elif step == "goal":
             went = _guide_goal(root, talk, guided, mark)
         elif step == "budget":
@@ -4370,7 +4384,10 @@ def _guide_key(root: Path, talk: Talk, mark: str, guided: Guided) -> bool:
     as setup stores it; on a provider whose list reads the key, the list is
     asked for free and a refusal asks again. The model is said, not asked:
     the measured default, which Settings, Setup changes. Accepted, the next
-    screen opens at once and its status row says where the key went."""
+    screen opens at once and its status row says where the key went. An
+    empty Enter with no key stored goes on without one (the plan,
+    step 6): nothing stored, the provider chosen here not recorded, and the
+    next screen's status row says what works without one."""
     selection = selected(root)
     provider = selection.provider
     refused = False
@@ -4386,7 +4403,7 @@ def _guide_key(root: Path, talk: Talk, mark: str, guided: Guided) -> bool:
         held = keystore.held().get(name)
         guide_screen(
             talk,
-            KEY_KEYS,
+            KEY_KEYS if held else NO_KEY_KEYS,
             mark,
             f"Paste your {provider.label} key",
             key_plain(provider, stored=held.where if held else None, refused=refused),
@@ -4412,7 +4429,13 @@ def _guide_key(root: Path, talk: Talk, mark: str, guided: Guided) -> bool:
             if held is not None:
                 pick(providers.Chosen(provider.name, provider.base_url or ""))
                 break
-            continue
+            # No key yet: go on without one. Nothing is stored and the
+            # provider chosen here is not recorded.
+            pick(None)
+            guided.said = NO_KEY_SAID
+            if talk.page is None:
+                talk.say(f"{screen.INDENT}{NO_KEY_SAID}")
+            return True
         if len(value) > setup_module.MAX_KEY or any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in value):
             talk.say(f"{screen.INDENT}{setup_module.BAD_KEY}")
             continue
@@ -4980,7 +5003,10 @@ def _guide_consent(root: Path, budget: float | None = None) -> Consent:
     where a model resolves -- where automatic work goes, with the key in use
     bound to it, as setup records them at a terminal. With a `budget` (a yes
     at S1) and a destination: Automatic with it as its daily limit (item 3
-    of the plan, question 4: one number)."""
+    of the plan, question 4: one number). With no key for a
+    provider that reads one, no destination: setup without a key records
+    nothing paid (the plan, step 6), and a key added later
+    through setup records it then."""
     selection = selected(root)
     found = resolution(None, root)
     destination_ = None
@@ -4989,7 +5015,9 @@ def _guide_consent(root: Path, budget: float | None = None) -> Consent:
         destination_ = Destination(provider=selection.provider.name, model=found.model, base_url=selection.base_url)
         if selection.provider.key_env is not None:
             in_use = credential(selection)
-            if in_use.value is not None:
+            if in_use.value is None:
+                destination_ = None
+            else:
                 try:
                     bound = keystore.digest(selection.provider.key_env, in_use.value, create=True)
                 except keystore.KeystoreError:
