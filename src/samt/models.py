@@ -498,7 +498,7 @@ def anchored(criterion: str) -> bool:
 # once that string was checked. An unquoted symbol (contains def login) is
 # prose, not an anchor: the outline is then the only source a `contains` may
 # quote, and a deleted symbol and a guessed one look the same. `samt doctor`
-# may one day say so; today the README does.
+# may one day say so; today docs/guide.md does.
 #
 # Backticks alone are not enough. People backtick everything -- a key (`r`), a
 # flag (`--run`), a command (`samt watch`), a tag (`[unexamined]`), a bare word

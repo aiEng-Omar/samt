@@ -1448,7 +1448,7 @@ def test_the_readme_quotes_the_screens_as_they_are_printed():
     import samt.draft
     import samt.setup
 
-    readme = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
+    readme = (Path(__file__).resolve().parents[1] / "docs" / "guide.md").read_text(encoding="utf-8")
     for line in (
         samt.cli.CHECK_TITLE,
         samt.draft.OFFER_TITLE,

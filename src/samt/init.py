@@ -294,7 +294,7 @@ def goal_text(name: str, runner: Runner | None, today: date) -> str:
     drops, one TODO phase, and the runner's bullet when there is one."""
     # Short on purpose (the plan, step 3): the four shapes with
     # one example each, the backtick rule in one line, and the three rules a
-    # goal file cannot do without. The longer explanation is the README's.
+    # goal file cannot do without. The longer explanation is docs/guide.md's.
     comment = [
         f"<!-- Written by `samt init` on {today}. Replace every {TODO}, then run `samt check`.",
         "A phase is a `## ` heading; each `- ` bullet under it is one criterion, in one of four shapes:",

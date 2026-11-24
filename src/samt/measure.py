@@ -1229,7 +1229,7 @@ measure since the resume shipped. The limit is the trust file's
 (`trust.seal`): the manifest is not a secret and not a signature, it
 catches a transcript written or edited alone, and an agent that writes
 both the transcript and its digest is not caught -- what stops that agent
-is isolation (README, "Samt and an agent determined to cheat"). The four
+is isolation (docs/guide.md, "Samt and an agent determined to cheat"). The four
 runs recorded before the manifest existed cannot be sealed after the fact:
 Samt has no witness that the bytes on disk now are the ones it wrote, and
 sealing them now would be the agent's path with one step more; the next

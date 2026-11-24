@@ -58,7 +58,7 @@ so `unchecked_symbols` keeps the line at `[symbol not claimed]` until
 something looked. The run sees to it that something does: code builds the
 check for every quoted head the model left out (`cli._anchoring`), and this
 module judges nothing about who wrote a claim. An unquoted symbol is prose,
-not an anchor: the README says why.
+not an anchor: docs/guide.md says why.
 
 No disk, no LLM: this module imports the standard library and `samt.models`,
 and nothing else. A test asserts that neither the SDK nor any other stage of

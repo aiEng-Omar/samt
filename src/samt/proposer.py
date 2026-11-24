@@ -1230,7 +1230,7 @@ def no_credentials(selection: Selection, root: Path | None = None) -> str:
     -- and one line saying what fixes it: `samt setup` on the folder as it
     was given, or the provider's variable. The other ways in (another
     provider's key, a local server) are `samt setup`'s first question and
-    the providers table in the README, not this screen."""
+    the providers table in docs/guide.md, not this screen."""
     provider = selection.provider
     return screen.said(
         "no_key",

@@ -141,7 +141,7 @@ def test_opencode_is_named_as_a_reader_of_agents_md_in_the_choice_and_the_readme
 
     assert "OpenCode" in READERS["AGENTS.md"]
     assert "OpenCode" in choices_lines()[5] and choices_lines()[5].endswith("  AGENTS.md")
-    readme = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
+    readme = (Path(__file__).resolve().parents[1] / "docs" / "guide.md").read_text(encoding="utf-8")
     assert "| `AGENTS.md` | Codex, Cursor, Copilot, OpenCode and the others that read it" in readme
 
 
@@ -481,5 +481,5 @@ def test_the_trapped_offer_says_why_this_file(tmp_path):
 
 
 def test_the_readme_carries_the_note_word_for_word():
-    readme = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
+    readme = (Path(__file__).resolve().parents[1] / "docs" / "guide.md").read_text(encoding="utf-8")
     assert "\n".join(NOTE) in readme  # universal newlines: a CRLF checkout reads the same

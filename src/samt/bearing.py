@@ -38,7 +38,7 @@ exists for. Until 2026-10-01 that last case was `not probed`, because a test
 that loads some *other* copy of the project looks the same from here; but
 either way the run proved nothing about the file under review, and a paired
 line that cannot be shown to depend on its subject is not met. The price is
-said in the README: a test that reaches its subject by a path the copy cannot
+said in docs/guide.md: a test that reaches its subject by a path the copy cannot
 intercept reads hollow, and the way out is to unpair the line.
 
 **A probe that errors or times out is not an outcome.** `not probed`, with the

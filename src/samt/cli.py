@@ -3998,7 +3998,7 @@ GUIDE_COMMAND = "samt"
 WELCOME_TITLE = "Set up this folder?"
 WELCOME = "samt checks your coding agent's work against your goal."
 """The welcome (the plan, screen G1): one question, one
-plain line. What samt does in full is the README's."""
+plain line. What samt does in full is docs/guide.md's."""
 
 SET_UP_ROW = "Set up this folder"
 NOT_NOW_HOME = "Not now"

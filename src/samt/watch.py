@@ -2394,8 +2394,8 @@ MCP = (
     "",
     "MCP",
     "  Another program (Claude Code, Cursor) can ask samt over MCP: it starts `samt mcp` with "
-    "this folder itself, from its own configuration, which samt does not write. See the "
-    'README, "MCP server".',
+    "this folder itself, from its own configuration, which samt does not write. See "
+    'docs/guide.md, "MCP server".',
 )
 """What a tab of Settings adds under its command's lines: under the Hooks
 tab's status, how another program starts samt's MCP server, which neither
@@ -3406,7 +3406,7 @@ MOVED_KEYS = (
     ("ctrl+a", "copy the whole report as text, as samt check prints it"),
 )
 """The keys the hints row no longer lists (the plan, item
-4: at most four keys a screen), in `samt watch --help` and the README's
+4: at most four keys a screen), in `samt watch --help` and docs/guide.md's
 window section."""
 
 
