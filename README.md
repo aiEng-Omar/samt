@@ -23,6 +23,7 @@ First, an API key, for the steps that use an AI model.
 No key? Press Enter and go on. The free checks work from the first minute.
 Then samt writes two small files: one for your goal, one for your agent's notes.
 Keep the window open beside your editor while your agent works.
+It works with any coding agent that writes to your files; Claude Code, Codex CLI, Gemini CLI and Copilot CLI also hear from samt when they stop.
 
 You need Python 3.12 or newer, on Linux, macOS or Windows.
 If you use uv, `uvx samt` does the same without an install.
@@ -53,10 +54,13 @@ Each line is **met** or **not met**.
 When the agent's notes say a line is done and the code says it is not, samt says **CONTRADICTED**.
 That is the case samt was built for.
 
+The checks work in eleven languages; breaking a function on a copy and sealed tests are Python only for now.
+
 ## What it catches
 
 **A "done" that is not done.**
-We added `flask routes --json` to Flask, then broke it on purpose: it printed an empty list.
+In a copy of Flask, a coding agent added `flask routes --json`.
+Then we broke it on purpose: it printed an empty list.
 The notes still said it was done.
 samt ran the tests, saw them fail, and said CONTRADICTED.
 No AI model was used for that check.
@@ -69,9 +73,12 @@ We read the file: it only builds the command's settings and never runs its body.
 
 **Something to look at again.**
 samt has three reviewer agents. They read the change, and a fourth decides which findings to keep.
-In Rich, they noticed that a new Markdown export handled `\n` but not a lone `\r`, and pointed to the line.
-samt passed it to the coding agent as "check this", never as an order.
-The agent found the case cannot happen in practice, and added a safeguard with a test anyway.
+In an expense tracker built by a coding agent, the goal had a principle: the app makes no network request.
+The agent added a feature that fetched exchange rates online.
+samt's agents pointed at the exact line that called `urlopen`.
+When the coding agent stopped, samt handed it the finding as "check this", never as an order.
+The agent removed the fetch.
+It was caught once the principle was written as a rule. While it said only "works offline", the agents let the fetch pass.
 
 Your project itself is never changed. Breaking a function happens on a copy.
 
@@ -110,7 +117,7 @@ samt showed that the new tests really run the new code, and that all six behavio
 click, Jinja, attrs, Werkzeug, more-itertools and FastAPI.
 samt found two public functions that no test runs at all: `click.get_app_dir` and `jinja2.clear_caches`.
 We confirmed both by breaking each one and running the library's whole test suite.
-Every "not really tested" answer samt gave was true for the test file it was given.
+samt raised no false alarm.
 [Details.](https://github.com/aiEng-Omar/samt/blob/main/docs/launch-notes.md#six-libraries-110-functions-2026-11-16)
 
 ## Built with Claude Code
