@@ -3706,6 +3706,7 @@ cannot be contradicted by a failing command.
 - 2026-11-23 -- step 7 of the plan, the README, the picture, the guide, the launch notes (Q16, Q18, Q20; offline, no model called), on the `launch-no-key-readme` branch: `docs/guide.md` -- the README of 1,915 lines moved here word for word (`git mv`; it had no relative link to fix); `README.md` -- new: the text approved in the plan, copied from its block byte for byte, the name's eight code points as the old README held them; `docs/images/caught.svg` -- new: Textual's `save_screenshot` of the window at 100 by 30 on the Phases pane, a small notes project in a temporary folder (the goal quotes `def save` and `pytest tests/test_store.py`, the Done line says save() is done, the disk has no `def save`), the check run by code with its test command run for real and no model call; the script that makes it is in the scratchpad, not committed, and the README's last line says how; `docs/launch-notes.md` -- the plan's Flask section before Rich and its six-libraries section after it; `SECURITY.md` -- new, the plan's three lines; the ideas list -- "A softer tag for code that exists but is untested", from the Flask trial; `tests/test_readme.py` -- new: strict UTF-8 with no byte-order mark and NFC, the name's code points, every link and the picture a full `https://` address, each page and anchor it links in this repository there, the picture Textual's with no path of this machine in it; `tests/test_hooks.py`, `tests/test_notes.py` (two), `tests/test_screens.py` -- read `docs/guide.md`, where the words they pin now live; `src/samt/bearing.py`, `cli.py`, `init.py`, `measure.py`, `models.py`, `proposer.py`, `report.py`, `watch.py` -- docstrings and comments that sent a reader to the README point at docs/guide.md, and so does Settings' MCP line in the window.
 - 2026-11-24 -- the user's README review, five changes (offline, no model called), on the `launch-no-key-readme` branch: `README.md` -- the Flask example says a coding agent added `flask routes --json` in a copy of Flask; the third example of "What it catches" is the masroof trial (a principle that the app makes no network request, a feature that fetched exchange rates, the agents pointing at the `urlopen` line, the stop hook handing it over, the fetch removed, caught once the principle was written as a rule) in place of Rich's, which stays under "Does it work on real code?"; "Start" says it works with any coding agent that writes to the files and that four hear from samt when they stop; "How it works" ends with the eleven languages and the two Python-only parts; the six-libraries paragraph says samt raised no false alarm.
 - 2026-11-24 -- the masroof evidence and two docs edits (offline, no model called), on the `launch-no-key-readme` branch: `docs/launch-notes.md` -- new: a masroof section before Flask, from masroof's git log (`73b5882` the fetch, `9327d14` the fetch removed) and samt's agents store for it (the run under "Works offline." with nothing raised, the drift finding quoting the `urlopen` line in `masroof/rates.py` delivered once, the run after `9327d14` with nothing raised), with the honest part and the draft's fix; `README.md` -- "sealed tests" becomes "tests your agent never sees".
+- 2026-11-24 -- three README changes (offline, no model called), on the `launch-no-key-readme` branch: `docs/images/logo-beige-on-black-1024.png` -- new: the logo the user supplied; `README.md` -- the logo above the title, 120 px wide by its raw https address; the name written as سمت; a "What's inside" section after "What it costs", one row per feature with its command and cost, each linking to its section of docs/guide.md, the draft's rows checked against the code, the guide and this machine's ledger and corrected where they were not true; `tests/test_readme.py` -- pins the name's three code points.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -3859,20 +3860,20 @@ the draft offered with that key, `samt doctor`, `samt setup --show`,
 Non-negotiables, evidence types table, verdict names, scope boundaries: see CLAUDE.md.
 Never change without explicit approval.
 
-<!-- samt:derived begin 2026-11-23 -->
+<!-- samt:derived begin 2026-11-24 -->
 ## Derived from the disk
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 781 files in 194 directories; 3079 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
-- languages by extension: 273 .json, 263 .py, 167 .md, 40 .txt, 10 (no extension), 6 .reflog, 3 .cs, 3 .php, 2 .java, 2 .rb, 2 .swift, 2 .ts, 1 .example, 1 .kt, 1 .lock, 1 .prompt, 1 .svg, 1 .toml, 1 .tsx, 1 .yml
+- 782 files in 194 directories; 3079 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
+- languages by extension: 273 .json, 263 .py, 167 .md, 40 .txt, 10 (no extension), 6 .reflog, 3 .cs, 3 .php, 2 .java, 2 .rb, 2 .swift, 2 .ts, 1 .example, 1 .kt, 1 .lock, 1 .png, 1 .prompt, 1 .svg, 1 .toml, 1 .tsx, 1 .yml
 - `./` — 12 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, LICENSE, PROJECT_STATE.md, README.md, SECURITY.md, pyproject.toml, uv.lock
 - `.github/` — 2 files; 2 subdirectories: scripts, workflows (2 top-level symbols)
 - `.github/scripts/` — 1 file: wheel_has_every_file.py (2 top-level symbols)
 - `.github/workflows/` — 1 file: ci.yml
-- `docs/` — 48 files; 3 subdirectories: boundaries, images; 4 files here: guide.md, launch-notes.md
+- `docs/` — 49 files; 3 subdirectories: boundaries, images; 4 files here: guide.md, launch-notes.md
 - `docs/boundaries/` — 21 files
-- `docs/images/` — 1 file: caught.svg
+- `docs/images/` — 2 files: caught.svg, logo-beige-on-black-1024.png
 - `src/` — 334 files, 25 test functions; 1 subdirectory: samt (1886 top-level symbols)
 - `src/samt/` — 334 files, 25 test functions; 2 subdirectories: agent_baselines, goldens; 42 files here (1886 top-level symbols)
 - `tests/` — 385 files, 3054 test functions; 2 subdirectories: fixtures, golden; 64 files here (3808 top-level symbols)

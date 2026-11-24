@@ -1,3 +1,5 @@
+<img src="https://raw.githubusercontent.com/aiEng-Omar/samt/main/docs/images/logo-beige-on-black-1024.png" alt="samt logo" width="120">
+
 # samt
 
 **Your coding agent says it is done. samt checks whether it really is.**
@@ -100,6 +102,25 @@ AI steps need an API key.
 OpenRouter is the default, and seven other providers work, or a model running on your own machine.
 You paste the key once. It is kept outside your project, in your system's keychain where there is one.
 
+## What's inside
+
+| | What it does | Cost |
+|---|---|---|
+| [Check](https://github.com/aiEng-Omar/samt/blob/main/docs/guide.md#verdicts) (`samt check`, or `shift+c` in the window) | checks every line of your goal, and your agent's notes, against the code; runs the tests the goal names once you allow it | free when every line quotes a command or a function; otherwise one AI call, under a cent to a few cents |
+| [Real-test check](https://github.com/aiEng-Omar/samt/blob/main/docs/guide.md#does-the-test-mean-anything-load-bearing-probes) (part of the check) | on a line that names a test command and a function, breaks the function on a copy and runs the tests again, to see if they really test it (Python) | free; takes test time |
+| [Reviewer agents](https://github.com/aiEng-Omar/samt/blob/main/docs/guide.md#agents) (`samt agents`) | three AI reviewers read what changed: does the code do what the goal says, can the tests fail, did the work break a rule your goal sets, such as "no network request"; a fourth keeps or drops what they found | a few cents |
+| [Next instruction](https://github.com/aiEng-Omar/samt/blob/main/docs/guide.md#next) (`samt next`) | writes the next instruction for your coding agent from what samt found; you approve each one before your agent sees it | under a cent each; free with `--template` |
+| [Goal draft](https://github.com/aiEng-Omar/samt/blob/main/docs/guide.md#drafting-the-goal) (`samt init --write --draft`, or the window's first questions) | turns a sentence or two about your project into a goal you read, change and approve | about a cent |
+| [Hooks](https://github.com/aiEng-Omar/samt/blob/main/docs/guide.md#hooks) (`samt hooks --install`) | samt runs before each commit and whenever your coding agent stops, and tells the agent what to look at | free; in Automatic mode, within your daily budget |
+| [The loop](https://github.com/aiEng-Omar/samt/blob/main/docs/guide.md#hooks) (Automatic mode, with the hooks) | when your agent stops after changing files, samt checks, reviews, and hands back what it found, up to three rounds a task | within your daily budget |
+| [Modes and budget](https://github.com/aiEng-Omar/samt/blob/main/docs/guide.md#setup-and-modes) (`samt setup`) | Manual: you start every step. Balanced: free checks run on their own; tests and AI steps wait for you. Automatic: AI steps run on their own within a daily amount you type; a few always ask | you set the amount |
+| [Ask in plain words](https://github.com/aiEng-Omar/samt/blob/main/docs/guide.md#the-window) | type "check" or "run the agents" in the window, in any language; samt starts that step, or answers your question | under a cent to read what you typed; the step costs what it costs |
+| [Hidden tests](https://github.com/aiEng-Omar/samt/blob/main/docs/guide.md#a-check-the-agent-cannot-see-or-edit-sealed-tests) (`samt seal`) | a test you approve, kept outside your project and out of everything samt shows your agent (Python) | about a cent to write |
+| [History](https://github.com/aiEng-Omar/samt/blob/main/docs/guide.md#history) (`samt history`) | every run, each line of your goal over time, and what samt spent | free |
+| [Doctor](https://github.com/aiEng-Omar/samt/blob/main/docs/guide.md#doctor) (`samt doctor`) | checks that samt can run here: your key, your model and the two files | free with `--offline`; otherwise one tiny AI call |
+| [MCP server](https://github.com/aiEng-Omar/samt/blob/main/docs/guide.md#mcp-server) (`samt mcp`) | lets your coding agent ask samt where the project stands | free; a full report costs what a check costs |
+| [Measure](https://github.com/aiEng-Omar/samt/blob/main/docs/guide.md#measure) (`samt measure`) | tests the AI model you chose on samt's sample projects before you trust it | cents; said before it asks |
+
 ## Does it work on real code?
 
 **Flask.**
@@ -146,7 +167,7 @@ The [guide](https://github.com/aiEng-Omar/samt/blob/main/docs/guide.md) has ever
 
 ## The name
 
-*Samt* (السَّمْت) is the Arabic root of "azimuth": the angle between where you are and where you are going.
+*Samt* (سمت) is the Arabic root of "azimuth": the angle between where you are and where you are going.
 
 ## License
 

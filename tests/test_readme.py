@@ -4,7 +4,7 @@
 PyPI shows the README as the project page and resolves no relative link, so
 every link and the picture are full `https://` addresses; each one into this
 repository names a file that exists, and an anchor a heading of it. The
-name's Arabic is pinned as bytes: eight code points, in NFC, in a file that
+name's Arabic is pinned as bytes: three code points, in NFC, in a file that
 decodes as strict UTF-8 with no byte-order mark.
 """
 
@@ -19,8 +19,8 @@ README = REPO / "README.md"
 BLOB = "https://github.com/aiEng-Omar/samt/blob/main/"
 RAW = "https://raw.githubusercontent.com/aiEng-Omar/samt/main/"
 
-NAME = "السَّمْت"
-"""السَّمْت: ALEF, LAM, SEEN, FATHA, SHADDA, MEEM, SUKUN, TEH."""
+NAME = "سمت"
+"""سمت: SEEN, MEEM, TEH; no article, no diacritics."""
 
 
 def text() -> str:
@@ -54,10 +54,8 @@ def test_the_readme_is_strict_utf8_with_no_byte_order_mark_and_in_nfc():
     assert unicodedata.normalize("NFC", decoded) == decoded
 
 
-def test_the_name_is_its_eight_code_points():
-    assert [f"U+{ord(ch):04X}" for ch in NAME] == [
-        "U+0627", "U+0644", "U+0633", "U+064E", "U+0651", "U+0645", "U+0652", "U+062A",
-    ]
+def test_the_name_is_its_three_code_points():
+    assert [f"U+{ord(ch):04X}" for ch in NAME] == ["U+0633", "U+0645", "U+062A"]
     assert f"*Samt* ({NAME}) is the Arabic root of" in text()
     assert NAME.encode("utf-8") in README.read_bytes()
 
