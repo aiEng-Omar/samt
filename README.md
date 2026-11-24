@@ -115,7 +115,7 @@ You paste the key once. It is kept outside your project, in your system's keycha
 | [The loop](https://github.com/aiEng-Omar/samt/blob/main/docs/guide.md#hooks) (Automatic mode, with the hooks) | when your agent stops after changing files, samt checks, reviews, and hands back what it found, up to three rounds a task | within your daily budget |
 | [Modes and budget](https://github.com/aiEng-Omar/samt/blob/main/docs/guide.md#setup-and-modes) (`samt setup`) | Manual: you start every step. Balanced: free checks run on their own; tests and AI steps wait for you. Automatic: AI steps run on their own within a daily amount you type; a few always ask | you set the amount |
 | [Ask in plain words](https://github.com/aiEng-Omar/samt/blob/main/docs/guide.md#the-window) | type "check" or "run the agents" in the window, in any language; samt starts that step, or answers your question | under a cent to read what you typed; the step costs what it costs |
-| [Hidden tests](https://github.com/aiEng-Omar/samt/blob/main/docs/guide.md#a-check-the-agent-cannot-see-or-edit-sealed-tests) (`samt seal`) | a test you approve, kept outside your project and out of everything samt shows your agent (Python) | about a cent to write |
+| [Hidden tests](https://github.com/aiEng-Omar/samt/blob/main/docs/guide.md#a-check-the-agent-cannot-see-or-edit-sealed-tests) (`samt seal`) | a test you approve, kept outside your project and out of everything samt shows your agent (Python) | cents to write |
 | [History](https://github.com/aiEng-Omar/samt/blob/main/docs/guide.md#history) (`samt history`) | every run, each line of your goal over time, and what samt spent | free |
 | [Doctor](https://github.com/aiEng-Omar/samt/blob/main/docs/guide.md#doctor) (`samt doctor`) | checks that samt can run here: your key, your model and the two files | free with `--offline`; otherwise one tiny AI call |
 | [MCP server](https://github.com/aiEng-Omar/samt/blob/main/docs/guide.md#mcp-server) (`samt mcp`) | lets your coding agent ask samt where the project stands | free; a full report costs what a check costs |
@@ -156,14 +156,8 @@ The log is in [PROJECT_STATE.md](https://github.com/aiEng-Omar/samt/blob/main/PR
 
 ## More
 
-The [guide](https://github.com/aiEng-Omar/samt/blob/main/docs/guide.md) has everything else:
-
-- every command, and the window's keys;
-- the three modes: samt asks before every AI step, or only for some, or runs on its own inside a budget;
-- hooks for Claude Code, Codex CLI, Gemini CLI and Copilot CLI, so your agent hears from samt when it stops;
-- the MCP server, so your agent can ask samt where the project stands;
-- tests you approve and your agent never sees;
-- how to measure a model on samt's sample projects before you trust it.
+The [guide](https://github.com/aiEng-Omar/samt/blob/main/docs/guide.md) has every command, every option and the window's keys.
+How samt did on real projects is in the [launch notes](https://github.com/aiEng-Omar/samt/blob/main/docs/launch-notes.md).
 
 ## The name
 
