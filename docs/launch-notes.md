@@ -3,6 +3,51 @@
 Trials of Samt on real open-source projects before launch: what was run,
 what Samt said, and what it got right and wrong.
 
+## masroof (2026-11-10)
+
+**Setup.** masroof is a small expense tracker, built from an empty folder
+with samt. samt drafted the goal, and its first principle read
+`- Works offline.` Claude Code, on Sonnet, wrote the code. samt's agents
+ran with `openai/gpt-6-luna` as the three specialists and `openai/gpt-4.1`
+as the judge, both through OpenRouter.
+
+**The work.** The coding agent added expenses in USD and EUR (commit
+`73b5882`). `masroof/rates.py` fetched each rate from open.er-api.com with
+`urlopen`, saved it, and fell back to the newest saved rate with a warning
+when offline. The Done line for that commit said so.
+
+**The miss.** samt's agents reviewed that commit under "Works offline."
+and raised nothing. The words are still true of a fetch with a saved
+fallback: the app keeps working without a connection. The scope agent did
+what it was asked; the principle gave it nothing to hold the code to.
+
+**The catch.** We rewrote the principle by hand as a rule: "Works offline:
+it makes no network request, and nothing it does leaves this machine."
+The agents ran again on the same commit. The scope specialist raised one
+drift finding against that principle, in `masroof/rates.py`, quoting the
+line:
+
+```
+with urlopen(API_URL.format(currency=currency), timeout=TIMEOUT_SECONDS) as resp:
+```
+
+The judge kept it, and the stop hook handed it to the coding agent once,
+as "check this". The agent made the rates local-only (commit `9327d14`):
+the fetch is gone, the user types the rates, a test fails if any module
+imports a network library, and the tests block sockets. The agents' run
+after that commit raised nothing.
+
+**The honest part.** The vague "Works offline." let the fetch pass. samt
+caught it only after the principle was written as a rule that a line of
+code can break.
+
+**What the trial found in Samt.** Fixed on `window-and-principles`, before
+launch: the draft taught the vague shape. Its own example was "works
+offline", and a principle was free text the gate checked only for shape.
+The draft now writes each principle as a name and its rule, `<name>:
+<rule>.`, drops a rule that is empty, a question or the name again, and
+shows each principle beside its rule at review.
+
 ## Flask (2026-11-12)
 
 **Setup.** Flask's main branch at `49943b5a`, cloned fresh. Every line of

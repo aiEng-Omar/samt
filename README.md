@@ -54,7 +54,7 @@ Each line is **met** or **not met**.
 When the agent's notes say a line is done and the code says it is not, samt says **CONTRADICTED**.
 That is the case samt was built for.
 
-The checks work in eleven languages; breaking a function on a copy and sealed tests are Python only for now.
+The checks work in eleven languages; breaking a function on a copy and tests your agent never sees are Python only for now.
 
 ## What it catches
 
