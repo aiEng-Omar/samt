@@ -1801,7 +1801,7 @@ def test_importing_setup_pulls_in_no_llm_sdk_and_not_the_proposer(isolated_env):
         "import sys; import samt.setup; "
         "assert 'openai' not in sys.modules and 'samt.proposer' not in sys.modules; "
         "bad = [m for m in sys.modules if m.startswith('samt.') and m not in ('samt.setup', 'samt.trust', 'samt.hooks', 'samt.sync', 'samt.loader', 'samt.models', 'samt.snapshot', 'samt.languages', 'samt.providers', "
-        "'samt.findings', 'samt.baseline', 'samt.reads', 'samt.measure', 'samt.instructions', 'samt.report', 'samt.screen', 'samt.loop')]; "
+        "'samt.findings', 'samt.baseline', 'samt.reads', 'samt.measure', 'samt.instructions', 'samt.report', 'samt.screen', 'samt.loop', 'samt.programs')]; "
         "assert not bad, bad"
     )
     subprocess.run([sys.executable, "-c", script], check=True, env=isolated_env)

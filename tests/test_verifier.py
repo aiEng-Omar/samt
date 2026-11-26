@@ -733,7 +733,9 @@ def test_an_exit_code_the_runner_does_not_use_for_failures_is_inconclusive(tmp_p
 
 
 def test_a_runner_not_on_path_is_inconclusive(tmp_path: Path, monkeypatch):
-    monkeypatch.setattr(shutil, "which", lambda name: None)
+    from samt import programs
+
+    monkeypatch.setattr(programs, "find", lambda name: None)
     runner = CommandRunner(tmp_path)
     result = verify_claim(command("gradle", "test"), EMPTY, tmp_path, runner)
     assert result.checks[0].inconclusive

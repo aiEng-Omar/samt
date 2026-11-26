@@ -147,6 +147,7 @@ import typer
 
 from samt import agents as agents_module
 from samt import baseline
+from samt import programs
 from samt import findings
 from samt import instructions as instructions_module
 from samt import report as report_module
@@ -4878,7 +4879,7 @@ def gitignore_names(root: Path, commands: Sequence[str]) -> tuple[str, ...]:
 
 def git_on_path() -> bool:
     """Is `git` here to run? The git line is shown only then (rule 5)."""
-    return shutil.which(GIT_INIT[0]) is not None
+    return programs.find(GIT_INIT[0]) is not None
 
 
 def git_init(root: Path) -> str | None:
@@ -4886,8 +4887,11 @@ def git_init(root: Path) -> str | None:
     went wrong, said on its line without stopping the rest."""
     import subprocess
 
+    git = programs.find(GIT_INIT[0])
+    if git is None:
+        return f"{GIT_INIT[0]} is not on PATH"
     try:
-        done = subprocess.run(list(GIT_INIT), cwd=root, capture_output=True, text=True, timeout=60)
+        done = subprocess.run([git, *GIT_INIT[1:]], cwd=root, capture_output=True, text=True, timeout=60)
     except (OSError, subprocess.SubprocessError) as exc:
         return str(exc)
     if done.returncode != 0:
@@ -4913,7 +4917,7 @@ def git_ignored(root: Path, paths: Sequence[str]) -> frozenset[str] | None:
     overridden: a repository someone else owns is not trusted to say."""
     if not deep_module.reads.in_git_tree(Path(root)):
         return frozenset()
-    git = shutil.which("git")
+    git = programs.find("git")
     if git is None:
         return frozenset()
     import subprocess

@@ -881,7 +881,7 @@ def test_git_that_cannot_answer_withholds_and_a_dot_git_that_is_no_repository_do
 
     root = tmp_path / "project"
     write(root, ".git/HEAD", "ref: refs/heads/main\n")
-    monkeypatch.setattr(samt.cli.shutil, "which", lambda name: "git")
+    monkeypatch.setattr(samt.cli.programs, "find", lambda name: "git")
 
     def answered(stderr: bytes):
         def run(argv, **options):

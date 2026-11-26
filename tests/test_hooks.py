@@ -1494,7 +1494,7 @@ def test_the_pre_commit_script_resolves_the_same_way_and_only_a_1_refuses(tmp_pa
 def test_what_the_install_bakes_for_each_way_samt_was_installed(monkeypatch, tmp_path):
     from samt import hooks
 
-    monkeypatch.setattr(hooks.shutil, "which", lambda name, *a, **k: None)
+    monkeypatch.setattr(hooks.programs, "find", lambda name, *a, **k: None)
     monkeypatch.delenv("UV_CACHE_DIR", raising=False)
     exe = "python.exe" if os.name == "nt" else "python"
 
@@ -1527,7 +1527,7 @@ def test_what_the_install_bakes_for_each_way_samt_was_installed(monkeypatch, tmp
     on_path = tmp_path / ".local" / "bin" / ("samt.exe" if exe.endswith(".exe") else "samt")
     on_path.parent.mkdir(parents=True)
     on_path.write_bytes(b"")
-    monkeypatch.setattr(hooks.shutil, "which", lambda name, *a, **k: str(on_path) if name == "samt" else None)
+    monkeypatch.setattr(hooks.programs, "find", lambda name, *a, **k: str(on_path) if name == "samt" else None)
     which = install_under(tmp_path / "tools" / "samt")
     assert which == Baked(launcher=on_path.as_posix(), uvx=None)
     # Never a path under the cache, even when PATH says so.
@@ -1535,7 +1535,7 @@ def test_what_the_install_bakes_for_each_way_samt_was_installed(monkeypatch, tmp
     cached.parent.mkdir(parents=True)
     cached.write_bytes(b"")
     monkeypatch.setenv("UV_CACHE_DIR", str(tmp_path / "cache"))
-    monkeypatch.setattr(hooks.shutil, "which", lambda name, *a, **k: str(cached) if name == "samt" else None)
+    monkeypatch.setattr(hooks.programs, "find", lambda name, *a, **k: str(cached) if name == "samt" else None)
     which = install_under(tmp_path / "cache" / "archive-v0" / "Zz")
     assert which.launcher is None and "archive-v0" not in script(which) and "archive-v0" not in launch_line("claude", "sh", which)
 
@@ -1594,17 +1594,17 @@ def test_status_names_the_samt_a_hook_would_run_and_broken_when_there_is_none(mo
     assert "claude stop hook  installed; runs the same" in out
     # That samt gone and none on PATH: BROKEN, with what was tried.
     other.unlink()
-    monkeypatch.setattr(hooks.shutil, "which", lambda name, *a, **k: None)
+    monkeypatch.setattr(hooks.programs, "find", lambda name, *a, **k: None)
     out = status_of(root)
     assert out.count(f"BROKEN: nothing to run -- tried {other.as_posix()}, PATH") == 1 and "runs the same" in out
     assert "installed;" in out and "never runs" not in out
     # Gone, but a samt on PATH: that one runs, and is named as not this one.
-    monkeypatch.setattr(hooks.shutil, "which", lambda name, *a, **k: str(tmp_path / "path" / "samt") if name == "samt" else None)
+    monkeypatch.setattr(hooks.programs, "find", lambda name, *a, **k: str(tmp_path / "path" / "samt") if name == "samt" else None)
     out = status_of(root)
     assert out.count(f"runs samt on PATH, {(tmp_path / 'path' / 'samt').as_posix()} (NOT the samt printing this") == 1
     # A uvx install: the hook runs uvx, and says so.
     (root / PRE_COMMIT).write_text(script(Baked(None, "samt")), encoding="utf-8", newline="\n")
-    monkeypatch.setattr(hooks.shutil, "which", lambda name, *a, **k: "/usr/bin/uvx" if name == "uvx" else None)
+    monkeypatch.setattr(hooks.programs, "find", lambda name, *a, **k: "/usr/bin/uvx" if name == "uvx" else None)
     out = status_of(root)
     assert "git pre-commit    installed; runs uvx --from samt samt:" in out
     # --install from this samt rewrites both to this one.

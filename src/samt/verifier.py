@@ -45,7 +45,7 @@ shaped by `models.py` (argv tuple, ASCII tokens, allowlisted runner, no `..`, no
 absolute path); this module re-checks every one of those before running, then
 adds what needs a root: every path-shaped part of every token must resolve
 inside the project, `cwd` is the project root, `argv[0]` is resolved with
-`shutil.which`, the child's environment loses every provider key name in
+`programs.find` -- PATH's own folders, never the current one (L2) -- the child's environment loses every provider key name in
 `providers.KEY_NAMES` and every `SAMT_*` variable, stdin is closed, output is captured (never streamed — stdout
 carries the report and nothing else), and on timeout the whole process tree is
 killed before the pipes are drained. That last point is not optional: on
@@ -58,7 +58,6 @@ otherwise — see docs/boundaries/commands.md.
 
 import os
 import re
-import shutil
 import signal
 import subprocess
 import time
@@ -68,6 +67,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 from typing import Protocol
 
+from samt import programs
 from samt.loader import casefolds
 from samt.providers import KEY_NAMES
 from samt.models import (
@@ -895,11 +895,11 @@ def run_command(
         # A path-shaped runner (`./gradlew`, `vendor/bin/phpunit`) is the
         # project's own file: resolved under the root, never on PATH. The
         # token rules already keep it relative and inside (`token_problem`).
-        binary = shutil.which(str(root / argv[0]))
+        binary = programs.find(str(root / argv[0]))
         if binary is None:
             return Run(argv=argv, problem=f"{argv[0]} is not in the project")
     else:
-        binary = shutil.which(argv[0])
+        binary = programs.find(argv[0])
         if binary is None:
             return Run(argv=argv, problem=f"{argv[0]} is not on PATH")
 
@@ -962,8 +962,9 @@ def _decode(raw: bytes | None) -> str:
 def _kill_tree(process: subprocess.Popen) -> None:
     """Kill the process and everything it started."""
     if os.name == "nt":
+        # By its full path: a `taskkill.exe` in the current folder is not it (L2).
         subprocess.run(
-            ["taskkill", "/F", "/T", "/PID", str(process.pid)],
+            [programs.find("taskkill") or "taskkill.exe", "/F", "/T", "/PID", str(process.pid)],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,

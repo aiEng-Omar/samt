@@ -62,7 +62,10 @@ because another seems to cover it:
    command (see "Grounding") is grounded by construction: its argv is a
    backticked span of that criterion, read by code.
 5. **Confinement.** `cwd` is the project root; no `..` component, no absolute
-   path in any token; `argv[0]` is resolved with `shutil.which`; the child's
+   path in any token; `argv[0]` is resolved with `programs.find` -- PATH's
+   absolute folders, never the current one, which Windows' own lookup
+   tries first (the security review of 2026-11-25, L2; every program samt
+   starts by name is found there, `taskkill` and git included); the child's
    environment has every provider key name in the providers table
    (`providers.KEY_NAMES`, not only the default row's) and every `SAMT_*`
    variable removed;

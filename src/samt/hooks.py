@@ -58,7 +58,6 @@ import importlib.metadata
 import json
 import os
 import re
-import shutil
 import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -66,7 +65,7 @@ from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
-from samt import findings, instructions, loop, measure, screen, trust
+from samt import findings, instructions, loop, measure, programs, screen, trust
 from samt.loader import PROJECT_STATE, casefolds, load
 from samt.loop import LOOP_ROUNDS, LOOP_TIMEOUT
 from samt.reads import digest as digest_listed
@@ -195,7 +194,7 @@ def launcher() -> str | None:
     activated venv); never one under a cache. Symlinks are kept as spelled:
     `~/.local/bin/samt` outlives the venv it points into."""
     candidates: list[Path] = []
-    found = shutil.which("samt")
+    found = programs.find("samt")
     if found:
         candidates.append(Path(found))
     exe = Path(sys.executable)
@@ -566,9 +565,12 @@ def _git(root: Path, *args: str, stdin: bytes | None = None, env: Mapping[str, s
     on the command line but the state file's own name."""
     import subprocess
 
+    git = programs.find("git")
+    if git is None:
+        raise _GitFailed("git is not on PATH")
     try:
         done = subprocess.run(
-            ["git", *args], cwd=root, input=stdin, capture_output=True, timeout=GIT_TIMEOUT, env=env
+            [git, *args], cwd=root, input=stdin, capture_output=True, timeout=GIT_TIMEOUT, env=env
         )
     except (OSError, subprocess.SubprocessError) as exc:
         raise _GitFailed(str(exc)) from None
@@ -1511,7 +1513,7 @@ OLDER_INTERPRETER = (
 def runs(which: Baked) -> str:
     """The status words for a hook carrying `which`: what it would run from
     here, and whether that is the samt printing this."""
-    found = resolve(which, shutil.which("samt"), shutil.which("uvx") is not None)
+    found = resolve(which, programs.find("samt"), programs.find("uvx") is not None)
     if found.kind == "none":
         return f"BROKEN: nothing to run -- tried {which.tried}; `samt hooks --install` rewrites it"
     if found.kind == "uvx":
