@@ -86,7 +86,11 @@ CONTRADICTED first appeared in. The whole feature rests on one rule:
   and raises nothing; a failed write is a stderr note or a footer line, with
   every verdict and exit code exactly as they were. One file per run, written
   temp-then-`os.replace`, pruned to `history.KEEP`; the trend says what the
-  window still holds.
+  window still holds. Only inside the project (the security review of
+  2026-11-25, L1): a `.samt` or `.samt/history` that is a link or a
+  junction, or resolves outside the root, is refused as a failed write
+  (`history._inside`), and the reader and the prune take only names in the
+  entry's own shape (`history.ENTRY`), so no other `.json` is ever deleted.
 - **It is Samt's own directory and it ignores itself.** The first write drops
   `.samt/.gitignore` holding `*` — the convention pytest and ruff use — so
   history never reaches `git status` and Samt never edits a file the user

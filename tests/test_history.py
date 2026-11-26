@@ -1394,3 +1394,46 @@ def test_an_outright_failure_beside_a_timed_out_sibling_is_still_a_regression():
     )
     [notice] = history.notices(now, [then])
     assert notice.kind == "regression"
+
+
+# --- L1 of the security review of 2026-11-25: history never written through a link
+
+
+def _link_folder(link: Path, target: Path) -> None:
+    """`link` pointing at the folder `target`: a junction on Windows, which
+    needs no privilege, a symlink elsewhere -- what a cloned repository can
+    ship (git checks a symlink out as one on Linux and macOS)."""
+    if sys.platform == "win32":
+        import _winapi
+
+        _winapi.CreateJunction(str(target), str(link))
+    else:
+        link.symlink_to(target, target_is_directory=True)
+
+
+@pytest.mark.parametrize("linked", [".samt", ".samt/history"])
+def test_history_is_never_written_or_pruned_through_a_link(tmp_path: Path, linked: str):
+    root = tmp_path / "cloned"
+    elsewhere = tmp_path / "somewhere-else"
+    elsewhere.mkdir(parents=True)
+    # A folder the repository chose, holding more `.json` than the prune keeps.
+    for number in range(3):
+        (elsewhere / f"setting-{number}.json").write_text("{}", encoding="utf-8")
+    link = root / linked
+    link.parent.mkdir(parents=True, exist_ok=True)
+    _link_folder(link, elsewhere)
+    before = sorted(path.name for path in elsewhere.rglob("*"))
+    with pytest.raises(OSError, match="is a link; samt writes its history only inside the project"):
+        history.write(root, make_report([(True, Verdict.VERIFIED)]), source="cli", run_tests=False, model=None, keep=1)
+    assert sorted(path.name for path in elsewhere.rglob("*")) == before
+
+
+def test_the_prune_deletes_only_samt_s_own_entries(tmp_path: Path):
+    folder = tmp_path / history.DIRECTORY / history.RUNS
+    folder.mkdir(parents=True)
+    (folder / "notes.json").write_text("{}", encoding="utf-8")
+    (folder / "00000000T000000Z-x.json").write_text("{}", encoding="utf-8")
+    for minute in range(3):
+        history.write(tmp_path, make_report([(True, Verdict.VERIFIED)]), source="cli", run_tests=False, model=None, now=START + timedelta(minutes=minute), keep=1)
+    left = sorted(path.name for path in folder.iterdir())
+    assert left == ["00000000T000000Z-x.json", (START + timedelta(minutes=2)).strftime("%Y%m%dT%H%M%SZ") + ".json", "notes.json"]

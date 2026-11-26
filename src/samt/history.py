@@ -252,8 +252,10 @@ def write(
     at = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     base = Path(root) / DIRECTORY
     directory = base / RUNS
+    _inside(root, base, directory)
     created = not directory.exists()
     directory.mkdir(parents=True, exist_ok=True)
+    _inside(root, base, directory)
     _ignore_self(base)
 
     entry = entry_now(
@@ -313,6 +315,29 @@ def entry_now(
         report=report,
         files=files,
     )
+
+
+def _inside(root: Path, *paths: Path) -> None:
+    """Raise `OSError` unless each of `paths` is the project's own folder:
+    not a link or a junction, and inside `root` once resolved. A cloned
+    repository can ship `.samt` or `.samt/history` as a link (the security
+    review of 2026-11-25, L1): followed, an entry would be written, and old
+    `.json` files pruned, in a folder the repository chose. The caller warns
+    and carries on, as for any history that cannot be written."""
+    top = Path(root).resolve()
+    for path in paths:
+        if path.is_symlink() or path.is_junction():
+            raise OSError(f"{path} is a link; samt writes its history only inside the project")
+        if path.exists():
+            resolved = path.resolve()
+            if resolved != top and top not in resolved.parents:
+                raise OSError(f"{path} resolves outside the project ({resolved}); no history written")
+
+
+ENTRY = re.compile(r"^\d{8}T\d{6}Z(?:-\d+)?\.json$")
+"""An entry's filename as `write` names it (`_STAMP`, then `-2`, `-3` within
+one second): the only files the reader opens and the prune deletes, so no
+other `.json` in the folder is ever touched."""
 
 
 def _ignore_self(base: Path) -> None:
@@ -416,7 +441,7 @@ def _names(directory: Path) -> list[str]:
     """Entry filenames in time order. Raises `OSError` (`FileNotFoundError`
     when there is no history at all)."""
     return sorted(
-        (item.name for item in directory.iterdir() if item.name.endswith(SUFFIX)),
+        (item.name for item in directory.iterdir() if ENTRY.match(item.name)),
         key=_key,
     )
 
