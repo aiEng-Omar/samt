@@ -3721,6 +3721,7 @@ cannot be contradicted by a failing command.
 - 2026-11-26 -- after L1 of the security review of 2026-11-25, `samt init` and the agent note never write through a link (offline, no model called), on the `security-review-fixes` branch: `src/samt/loader.py` -- new `unwritable`: a link of any kind (dangling included), a hard link, or a path resolving outside the project; `src/samt/init.py` -- `LINKED`, `_linked`: a link where an input file would go is a skip in words, and `write` asks `unwritable` before each file; `src/samt/notes.py` -- `install` asks `unwritable` before any write; `docs/boundaries/init.md` -- "Never through a link"; `tests/test_init.py` -- a hard link to a file outside (runs on Windows), symlinks out, dangling and inside (POSIX), the plan's and the write's rule with `is_symlink` patched
 - 2026-11-26 -- `CLAUDE.md` -- the module map's `screen.py` line: pure but for `emit`, the package's one `print`, which strips control characters (M1 of the security review of 2026-11-25 made it so)
 - 2026-11-26 -- a linked goal file is never read by `samt init` and never replaced by the draft (found by the WSL run of the link tests; offline, no model called), on the `security-review-fixes` branch: `src/samt/cli.py` -- `init_body` reads FINAL_RESULT.md only when no link stands there, a linked one is no scaffold, and `--draft` on one is refused in words, and "nothing to do" names a link where it said both files exist; `src/samt/init.py` -- `_linked` is `linked`; `src/samt/draft.py` -- `write` asks `loader.unwritable` first; `docs/boundaries/init.md` -- the draft in "Never through a link"; `tests/test_init.py` -- the draft refused on a linked goal file and `draft.write` refused, the file untouched
+- 2026-11-26 -- step 8 of the plan, CI for a public repo and the release workflow, written and not run (offline, no model called, nothing tagged or uploaded), on the `launch-ci` branch: `.github/workflows/ci.yml` -- `push`, `pull_request` and `workflow_dispatch`, a concurrency group that cancels a branch's older run, the `ubuntu-26.04` rows dropped, Python 3.13 and 3.14 on ubuntu-latest and windows-latest in the test job, `--runslow` on ubuntu-latest with 3.12 alone and passed through `env:`, every action pinned by commit, `persist-credentials: false`, jobs named for the matrix, the doctor check moved into a script; `.github/workflows/release.yml` -- new: `build` (refuses a ref that is not a tag, the tag checked against pyproject's version, `uv build`, the wheel checks, the `dist` artifact), `testpypi` and `pypi` (download and publish only, `id-token: write` on these two alone, `pypi` for a final release), `verify` on three systems from the index just uploaded to; `permissions: {}`, `enable-cache: false`, no expression in any `run:`; `.github/scripts/release_tag.py` -- new: the tag is `v` + the version in PEP 440's normal form, `version` and `prerelease` written for later jobs; `.github/scripts/doctor_on_a_copy.py` -- new: `samt doctor --offline` on a sample project copied out of an install, every FAIL or warn but the key's and every dark language named; `tests/test_workflows.py` -- new: both workflows' pins, checkouts, triggers, permissions, scripts and the release's jobs read as text, and both scripts run; `tests/test_keystore.py` -- the matrix line without `ubuntu-26.04`; the plan -- the README block replaced by README.md as it stands and its notes made to match, and step 8's "Built" section.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -3879,18 +3880,18 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 784 files in 194 directories; 3117 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
-- languages by extension: 273 .json, 265 .py, 167 .md, 40 .txt, 10 (no extension), 6 .reflog, 3 .cs, 3 .php, 2 .java, 2 .rb, 2 .swift, 2 .ts, 1 .example, 1 .kt, 1 .lock, 1 .png, 1 .prompt, 1 .svg, 1 .toml, 1 .tsx, 1 .yml
+- 788 files in 194 directories; 3142 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
+- languages by extension: 273 .json, 268 .py, 167 .md, 40 .txt, 10 (no extension), 6 .reflog, 3 .cs, 3 .php, 2 .java, 2 .rb, 2 .swift, 2 .ts, 2 .yml, 1 .example, 1 .kt, 1 .lock, 1 .png, 1 .prompt, 1 .svg, 1 .toml, 1 .tsx
 - `./` — 12 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, LICENSE, PROJECT_STATE.md, README.md, SECURITY.md, pyproject.toml, uv.lock
-- `.github/` — 2 files; 2 subdirectories: scripts, workflows (2 top-level symbols)
-- `.github/scripts/` — 1 file: wheel_has_every_file.py (2 top-level symbols)
-- `.github/workflows/` — 1 file: ci.yml
+- `.github/` — 5 files; 2 subdirectories: scripts, workflows (6 top-level symbols)
+- `.github/scripts/` — 3 files: doctor_on_a_copy.py, release_tag.py, wheel_has_every_file.py (6 top-level symbols)
+- `.github/workflows/` — 2 files: ci.yml, release.yml
 - `docs/` — 49 files; 3 subdirectories: boundaries, images; 4 files here: guide.md, launch-notes.md
 - `docs/boundaries/` — 21 files
 - `docs/images/` — 2 files: caught.svg, logo-beige-on-black-1024.png
 - `src/` — 335 files, 25 test functions; 1 subdirectory: samt (1905 top-level symbols)
 - `src/samt/` — 335 files, 25 test functions; 2 subdirectories: agent_baselines, goldens; 43 files here (1905 top-level symbols)
-- `tests/` — 386 files, 3092 test functions; 2 subdirectories: fixtures, golden; 65 files here (3857 top-level symbols)
+- `tests/` — 387 files, 3117 test functions; 2 subdirectories: fixtures, golden; 66 files here (3893 top-level symbols)
 - `tests/fixtures/` — 234 files; 11 subdirectories: agents, deep, draft, gemini, golden, hooks, next, observe, pick, plain, probe; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 87 files, 117 test functions; 1 subdirectory: expected; 8 files here: __init__.py, test_agent_goldens.py, test_agents_measured.py, test_golden.py, test_investigated.py, test_next_recorded.py, test_observed.py, test_pick_recorded.py (200 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted
