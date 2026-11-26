@@ -67,8 +67,9 @@ Seven rules, and one on how every screen of the first minute reads:
   **Never through a link** (decided 2026-11-26, after L1 of the security
   review of 2026-11-25): a link of any kind where an input file would go --
   dangling included, which `exists()` calls absent and a write would create
-  at its target -- is a skip in words (`init.LINKED`), and `init.write` and
-  `notes.install` ask `loader.unwritable` before each write: a link, a hard
+  at its target -- is a skip in words (`init.LINKED`), is never read, and
+  `--draft` does not start on it; `init.write`, `notes.install` and
+  `draft.write` ask `loader.unwritable` before each write: a link, a hard
   link (another name for the same file) or a path that resolves outside the
   project is refused, never redirected. A link to a file inside the project
   is refused too; reading one is still the project's own (L3, `loader.outside`).

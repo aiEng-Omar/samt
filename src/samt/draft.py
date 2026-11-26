@@ -71,7 +71,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from samt import screen
 from samt.init import Runner, detect_runner
 from samt.languages import PROBED, for_path, probeable
-from samt.loader import FINAL_RESULT, PROJECT_STATE
+from samt.loader import FINAL_RESULT, PROJECT_STATE, unwritable
 from samt.models import (
     GUARD,
     WRAPPER,
@@ -1256,10 +1256,15 @@ def write(root: Path, text: str, expected: bytes | None) -> None:
     """Replace the goal file with the approved draft — only if it is still the
     bytes the session started from (`expected`; None means it did not exist).
     A file that changed or appeared underneath the conversation refuses with
-    nothing written. Temp file then `os.replace`, so a failure mid-write
-    leaves the old file whole."""
+    nothing written, and so does a goal file that is a link
+    (`loader.unwritable`): replaced, the link would be gone and the user's
+    file behind it never written. Temp file then `os.replace`, so a failure
+    mid-write leaves the old file whole."""
     root = Path(root)
     path = root / FINAL_RESULT
+    why = unwritable(path)
+    if why:
+        raise DraftError(f"{why}; nothing written")
     current = path.read_bytes() if path.exists() else None
     if current != expected:
         raise DraftError(f"{FINAL_RESULT} changed since the draft began; nothing written")

@@ -186,7 +186,8 @@ from samt import seal as seal_module
 from samt.draft import DraftError
 from samt import notes as notes_module
 from samt import init as init_module
-from samt.init import InitError, detect_runner, is_scaffold
+from samt.init import LINKED as INIT_LINKED
+from samt.init import InitError, detect_runner, is_scaffold, linked
 from samt.init import plan as plan_init
 from samt.init import write as write_init
 from samt import setup as setup_module
@@ -200,7 +201,7 @@ from samt.trust import key as trust_key
 from samt.trust import unconfirmed as trust_unconfirmed
 from samt.trust import pause as pause_trust
 from samt.trust import resume as resume_trust
-from samt.loader import FINAL_RESULT, PROJECT_STATE, LoaderError, casefolds, load, parse_final_result, parse_principles, parse_project_state, read_input
+from samt.loader import FINAL_RESULT, PROJECT_STATE, LoaderError, casefolds, load, parse_final_result, parse_principles, parse_project_state, read_input, unwritable
 from pydantic import ValidationError
 
 from samt.models import (
@@ -3689,8 +3690,14 @@ def init_body(root: Path, *, write: bool, draft: bool, details: bool, talk: Talk
         talk.say(traceback.format_exc(), file=sys.stderr, end="")
         raise typer.Exit(code=EXIT_NO_REPORT) from None
 
-    existing = (root / FINAL_RESULT).read_bytes() if planned.goal is None else None
-    scaffold = existing is None or is_scaffold(existing.decode("utf-8", "replace"))
+    # A goal file that is a link is neither read nor replaced (`loader.unwritable`):
+    # the plan left it alone, and the draft does not start on it.
+    goal_link = unwritable(root / FINAL_RESULT) if planned.goal is None and linked(root / FINAL_RESULT) else None
+    if draft and goal_link:
+        talk.say(f"samt: {goal_link}; no draft", file=sys.stderr)
+        raise typer.Exit(code=EXIT_NO_REPORT)
+    existing = (root / FINAL_RESULT).read_bytes() if planned.goal is None and goal_link is None else None
+    scaffold = goal_link is None and (existing is None or is_scaffold(existing.decode("utf-8", "replace")))
     if draft and not scaffold:
         talk.say(
             f"samt: {FINAL_RESULT} has criteria you wrote; refining an existing goal is a "
@@ -3711,7 +3718,12 @@ def init_body(root: Path, *, write: bool, draft: bool, details: bool, talk: Talk
     notes = notes_module.plan(root)
     if not planned.changed and not draft:
         talk.say(f"samt: {screen.said('nothing_to_do', file=f'{FINAL_RESULT} and {PROJECT_STATE}')}", file=sys.stderr)
-        talk.say(f"{screen.INDENT}both exist, and samt init never overwrites a file", file=sys.stderr)
+        links = [name for name, words in planned.skips if words == INIT_LINKED]
+        if links:
+            are = "is a link" if len(links) == 1 else "are links"
+            talk.say(f"{screen.INDENT}{' and '.join(links)} {are}; samt init writes only the project's own files, never through a link", file=sys.stderr)
+        else:
+            talk.say(f"{screen.INDENT}both exist, and samt init never overwrites a file", file=sys.stderr)
         # The two files are done; the note for the agent may not be.
         _note_step(root, notes, write=write, talk=talk)
         raise typer.Exit(code=EXIT_OK)

@@ -1224,7 +1224,8 @@ def test_init_never_creates_its_files_through_a_dangling_link(tmp_path):
     result = runner.invoke(init_app, [str(root), "--write"])
     assert result.exit_code == EXIT_OK, result.stderr
     assert list((tmp_path / "home").iterdir()) == []
-    assert flat_stderr(result.stdout + result.stderr).count("a link here; left as it is") == 2
+    assert "FINAL_RESULT.md and PROJECT_STATE.md are links; samt init writes only the project's own files, never through a link" in flat_stderr(result.stderr)
+    assert "both exist" not in result.stderr
 
 
 def test_init_s_rule_on_every_system_whether_or_not_links_can_be_made(tmp_path, monkeypatch):
@@ -1241,6 +1242,28 @@ def test_init_s_rule_on_every_system_whether_or_not_links_can_be_made(tmp_path, 
     with pytest.raises(InitError, match="is a link; Samt writes only the project's own files, never through a link; nothing was written"):
         write(made)
     assert not (root / FINAL_RESULT).exists() and not (root / PROJECT_STATE).exists()
+
+
+def test_the_draft_never_starts_on_or_replaces_a_goal_file_that_is_a_link(tty, tmp_path, monkeypatch):
+    # Found by the WSL run of 2026-11-26: init read the linked goal file to
+    # see whether it was the scaffold, and a dangling one stopped it with a
+    # traceback; a scaffold behind the link was offered to the draft, whose
+    # `os.replace` would have put a file where the user's link was.
+    from samt.draft import DraftError
+    from samt.draft import write as draft_write
+    from samt.init import goal_text
+
+    root = bare(tmp_path / "cloned")
+    scaffold = goal_text("cloned", None, date(2026, 11, 26)).encode("utf-8")
+    (root / FINAL_RESULT).write_bytes(scaffold)
+    linked = root / FINAL_RESULT
+    monkeypatch.setattr(Path, "is_symlink", lambda self: self == linked)
+    result = runner.invoke(init_app, [str(root), "--write", "--draft"])
+    assert result.exit_code == EXIT_NO_REPORT, result.stderr
+    assert "is a link; Samt writes only the project's own files, never through a link; no draft" in flat_stderr(result.stderr)
+    with pytest.raises(DraftError, match="is a link; .*; nothing written"):
+        draft_write(root, "# FINAL_RESULT\n", scaffold)
+    assert (root / FINAL_RESULT).read_bytes() == scaffold
 
 
 # The questions as asked on a folder already set up: a folder not set up

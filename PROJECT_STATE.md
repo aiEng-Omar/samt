@@ -3720,6 +3720,7 @@ cannot be contradicted by a failing command.
 - 2026-11-26 -- M3's follow-up, git that cannot answer is said on the screen (offline, no model called), on the `security-review-fixes` branch: `src/samt/cli.py` -- new `git_answer` (the ignored set and, when git could not say, one line; `git_ignored` is its set alone), `unanswered_line` (`UNANSWERED`, git's first line without `fatal:`, at most `GIT_SAID_MAX` characters, then the `git config ...` command git names, else `git -C <root> status`), `with_ignores` hands both to the snapshot, `_unasked` puts the line beneath the items of `deep_screen` and of `samt agents`' screen; `src/samt/models.py` -- `Snapshot._unasked`, a private attribute, its `unasked` property, `ignoring(paths, unasked=None)`; `docs/boundaries/investigation.md` -- the line in the withheld rule; `tests/test_reads.py` -- `DUBIOUS`, `TRUST_IT`, `refusing_git`, the line's words for a dubious-ownership refusal and any other, none where git answers or there is no work tree, nothing in the JSON, and real git's own refusal (`GIT_TEST_ASSUME_DIFFERENT_OWNER`) said with its fix; `tests/test_cli_deep.py`, `tests/test_cli_agents.py` -- the line beneath each screen's items
 - 2026-11-26 -- after L1 of the security review of 2026-11-25, `samt init` and the agent note never write through a link (offline, no model called), on the `security-review-fixes` branch: `src/samt/loader.py` -- new `unwritable`: a link of any kind (dangling included), a hard link, or a path resolving outside the project; `src/samt/init.py` -- `LINKED`, `_linked`: a link where an input file would go is a skip in words, and `write` asks `unwritable` before each file; `src/samt/notes.py` -- `install` asks `unwritable` before any write; `docs/boundaries/init.md` -- "Never through a link"; `tests/test_init.py` -- a hard link to a file outside (runs on Windows), symlinks out, dangling and inside (POSIX), the plan's and the write's rule with `is_symlink` patched
 - 2026-11-26 -- `CLAUDE.md` -- the module map's `screen.py` line: pure but for `emit`, the package's one `print`, which strips control characters (M1 of the security review of 2026-11-25 made it so)
+- 2026-11-26 -- a linked goal file is never read by `samt init` and never replaced by the draft (found by the WSL run of the link tests; offline, no model called), on the `security-review-fixes` branch: `src/samt/cli.py` -- `init_body` reads FINAL_RESULT.md only when no link stands there, a linked one is no scaffold, and `--draft` on one is refused in words, and "nothing to do" names a link where it said both files exist; `src/samt/init.py` -- `_linked` is `linked`; `src/samt/draft.py` -- `write` asks `loader.unwritable` first; `docs/boundaries/init.md` -- the draft in "Never through a link"; `tests/test_init.py` -- the draft refused on a linked goal file and `draft.write` refused, the file untouched
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -3878,7 +3879,7 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 784 files in 194 directories; 3116 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
+- 784 files in 194 directories; 3117 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
 - languages by extension: 273 .json, 265 .py, 167 .md, 40 .txt, 10 (no extension), 6 .reflog, 3 .cs, 3 .php, 2 .java, 2 .rb, 2 .swift, 2 .ts, 1 .example, 1 .kt, 1 .lock, 1 .png, 1 .prompt, 1 .svg, 1 .toml, 1 .tsx, 1 .yml
 - `./` — 12 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, LICENSE, PROJECT_STATE.md, README.md, SECURITY.md, pyproject.toml, uv.lock
 - `.github/` — 2 files; 2 subdirectories: scripts, workflows (2 top-level symbols)
@@ -3889,7 +3890,7 @@ Observations, not claims: nothing here says an acceptance criterion is met.
 - `docs/images/` — 2 files: caught.svg, logo-beige-on-black-1024.png
 - `src/` — 335 files, 25 test functions; 1 subdirectory: samt (1905 top-level symbols)
 - `src/samt/` — 335 files, 25 test functions; 2 subdirectories: agent_baselines, goldens; 43 files here (1905 top-level symbols)
-- `tests/` — 386 files, 3091 test functions; 2 subdirectories: fixtures, golden; 65 files here (3856 top-level symbols)
+- `tests/` — 386 files, 3092 test functions; 2 subdirectories: fixtures, golden; 65 files here (3857 top-level symbols)
 - `tests/fixtures/` — 234 files; 11 subdirectories: agents, deep, draft, gemini, golden, hooks, next, observe, pick, plain, probe; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 87 files, 117 test functions; 1 subdirectory: expected; 8 files here: __init__.py, test_agent_goldens.py, test_agents_measured.py, test_golden.py, test_investigated.py, test_next_recorded.py, test_observed.py, test_pick_recorded.py (200 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted

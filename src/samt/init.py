@@ -198,7 +198,7 @@ def plan(root: Path = Path("."), today: date | None = None) -> Plan:
     diffs: list[str] = []
 
     goal = runner = None
-    if _linked(root / FINAL_RESULT):
+    if linked(root / FINAL_RESULT):
         skips.append((FINAL_RESULT, LINKED))
     elif (root / FINAL_RESULT).exists():
         skips.append((FINAL_RESULT, LEFT))
@@ -220,7 +220,7 @@ def plan(root: Path = Path("."), today: date | None = None) -> Plan:
         )
 
     state = None
-    if _linked(root / PROJECT_STATE):
+    if linked(root / PROJECT_STATE):
         skips.append((PROJECT_STATE, LINKED))
     elif (root / PROJECT_STATE).exists():
         adds = screen.door("samt sync --write", terminal=f"`samt sync --write` adds {sync.KEPT}", window=f"sync adds {sync.KEPT} ({{place}})")
@@ -253,7 +253,7 @@ would go (`loader.unwritable`): a dangling link looks absent to `exists()`,
 and writing it would create the file at the link's target."""
 
 
-def _linked(path: Path) -> bool:
+def linked(path: Path) -> bool:
     """Whether a link of any kind stands at `path`, dangling or not."""
     try:
         return path.is_symlink() or path.is_junction()
@@ -293,7 +293,7 @@ def write(planned: Plan) -> tuple[str, ...]:
             raise InitError(f"{why}; nothing was written")
     if planned.goal is not None:
         path = planned.root / FINAL_RESULT
-        if path.exists() or _linked(path):
+        if path.exists() or linked(path):
             raise InitError(f"{path} appeared since the plan was made; nothing was written")
         try:
             path.write_bytes(planned.goal)
@@ -304,7 +304,7 @@ def write(planned: Plan) -> tuple[str, ...]:
         why = unwritable(planned.state.path)
         if why:
             raise InitError(f"{why}; {PROJECT_STATE} was not written")
-        if planned.state.path.exists() or _linked(planned.state.path):
+        if planned.state.path.exists() or linked(planned.state.path):
             raise InitError(f"{planned.state.path} appeared since the plan was made; left as it is")
         sync.write(planned.state)
         created.append(PROJECT_STATE)
