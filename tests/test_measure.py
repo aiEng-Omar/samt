@@ -1939,8 +1939,12 @@ golden, and the checks' one where a model is asked (six of the thirteen)."""
 
 
 def shown_line(root: Path, path: str) -> str:
-    """A line a `read_file` of `path` shows a specialist: what it may cite."""
-    lines = reads.read_file(reads.shelf(root, take(root)), path).shown[path]
+    """A line a `read_file` of `path` shows a specialist: what it may cite.
+    The golden sits inside this repository's work tree, so git is asked what
+    it ignores, as every run that reads does (`cli.with_ignores`)."""
+    from samt.cli import with_ignores
+
+    lines = reads.read_file(reads.shelf(root, with_ignores(root, take(root))), path).shown[path]
     return max(lines, key=len)
 
 

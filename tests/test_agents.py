@@ -942,7 +942,7 @@ def test_the_screens_words_name_everything_before_the_question_and_no_metric():
     assert "then conformance and tests read" in agents.does_words(("conformance", "tests"), calls=15, checks="x", principles=0, first_run=False)
     sent = agents.sent_words(480_000, changed="18 files changed since the baseline of 2026-10-02 (+340 -95 lines, 22 kB)", log=None, log_bytes=0, since=None, off=False)
     assert sent == (
-        "up to 480.0 kB of file text, secrets written into source code included; .env and key-shaped files are never sent; "
+        "up to 480.0 kB of file text, secrets written into source code included; .env files, files named as keys or credentials, and files git ignores are never sent; "
         "the diff of the 18 files changed since the baseline of 2026-10-02 (+340 -95 lines, 22 kB); no commit subjects (no .git here)"
     )
     for line in (does, sent):

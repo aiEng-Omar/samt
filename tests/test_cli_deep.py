@@ -112,7 +112,7 @@ def test_the_price_and_what_leaves_the_machine_are_said_before_the_first_call(mo
     assert items["Model"] == f"{tagged(MODEL)} on OpenRouter (https://openrouter.ai/api/v1)"
     assert items["Sent"] == (
         "the file tree, symbol names and up to 120.0 kB of file text, secrets written into source code included; "
-        ".env and key-shaped files are never sent"
+        ".env files, files named as keys or credentials, and files git ignores are never sent"
     )
     assert items["Cost"] == "priced by the provider (no listed price to estimate with); today $0.00 so far"
     # Before the call, never only after: all of it was on the stream when

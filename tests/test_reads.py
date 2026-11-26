@@ -13,6 +13,7 @@ check is the raw material of an accusation.
 """
 
 import ast
+import shutil
 import os
 import subprocess
 import sys
@@ -795,3 +796,128 @@ def test_the_source_of_reads_writes_nothing_and_starts_nothing():
         "rglob",
         "walk",
     }
+
+
+# --- M3 of the security review of 2026-11-25: the withheld list, and what git ignores
+
+NEWLY_WITHHELD = [
+    ".envrc",
+    "deploy/prod.env",
+    ".git-credentials",
+    "infra/prod.tfvars",
+    "infra/prod.tfvars.json",
+    "kubeconfig",
+    "ops/cluster.kubeconfig",
+    "service-account.json",
+    "gcp/service-account-prod.json",
+    "config/credentials.yml",
+    "AuthKey_ABC123.p8",
+    ".pgpass",
+    ".vault-token",
+]
+
+
+@pytest.mark.parametrize("path", NEWLY_WITHHELD)
+def test_a_credential_name_the_review_found_is_never_read(project: Path, path: str):
+    write(project, path, "API_TOKEN=SECRET_CREDENTIAL_VALUE_1234\n")
+    result = reads.read_file(shelf(project), path)
+    assert result.refused == reads.CREDENTIALS and "SECRET" not in result.text
+
+
+def test_the_screens_sentence_names_what_the_list_holds_back():
+    # True to the list: .env files, key and credential names, git's ignores.
+    assert ".env files" in reads.NEVER_SENT and "keys or credentials" in reads.NEVER_SENT
+    assert "files git ignores" in reads.NEVER_SENT
+    from samt import agents, deep
+
+    assert deep.sent_words().endswith(reads.NEVER_SENT)
+    assert reads.NEVER_SENT in agents.sent_words(1, changed=None, log=None, log_bytes=0, since=None, off=True)
+
+
+needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="git is not on PATH")
+
+
+def git_project(root: Path) -> Path:
+    write(root, "src/app.py", "def serve():\n    return 'a line long enough to be a quote'\n")
+    write(root, "notes/private.md", "the password is SECRET_IN_AN_IGNORED_FILE\n")
+    write(root, "app.local", "TOKEN = 'SECRET_IN_AN_IGNORED_FILE'\n")
+    write(root, ".gitignore", "notes/\n*.local\n")
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    return root
+
+
+@needs_git
+def test_a_file_git_ignores_is_never_read_and_never_found(tmp_path: Path):
+    from samt.cli import with_ignores
+
+    root = git_project(tmp_path / "project")
+    asked = with_ignores(root, take(root))
+    assert asked.ignored == frozenset({"notes/private.md", "app.local"})
+    built = reads.shelf(root, asked)
+    for path in ("notes/private.md", "app.local"):
+        result = reads.read_file(built, path)
+        assert result.refused == reads.IGNORED and "SECRET" not in result.text
+    assert reads.read_file(built, "src/app.py").refused is None
+    found = reads.search(built, "SECRET_IN_AN_IGNORED_FILE")
+    assert "SECRET" not in found.text.replace("SECRET_IN_AN_IGNORED_FILE", "", 1)
+    # Its name is still listed; only its text is held back.
+    assert reads.list_dir(built, "notes").text.count("private.md") == 1
+
+
+@needs_git
+def test_a_shelf_never_told_what_git_ignores_serves_nothing_inside_a_work_tree(tmp_path: Path):
+    root = git_project(tmp_path / "project")
+    unasked = reads.shelf(root, take(root))
+    assert unasked.in_git and unasked.ignored is None
+    assert reads.read_file(unasked, "src/app.py").refused == reads.UNASKED
+    # Outside a work tree there is nothing to ask, and a file is served as before.
+    plain = tmp_path / "plain"
+    write(plain, "src/app.py", "def serve():\n    return 'a line long enough to be a quote'\n")
+    assert reads.read_file(reads.shelf(plain, take(plain)), "src/app.py").refused is None
+
+
+def test_git_that_cannot_answer_withholds_and_a_dot_git_that_is_no_repository_does_not(monkeypatch, tmp_path: Path):
+    import samt.cli
+
+    root = tmp_path / "project"
+    write(root, ".git/HEAD", "ref: refs/heads/main\n")
+    monkeypatch.setattr(samt.cli.shutil, "which", lambda name: "git")
+
+    def answered(stderr: bytes):
+        def run(argv, **options):
+            # The folder's own fsmonitor is switched off on the command line.
+            assert argv[:3] == ["git", "-c", "core.fsmonitor=false"] and options["env"]["LC_ALL"] == "C"
+            return subprocess.CompletedProcess(argv, 128, b"", stderr)
+
+        return run
+
+    monkeypatch.setattr(subprocess, "run", answered(b"fatal: detected dubious ownership in repository at '/x'\n"))
+    assert samt.cli.git_ignored(root, ["a.py"]) is None
+    monkeypatch.setattr(subprocess, "run", answered(b"fatal: not a git repository (or any of the parent directories): .git\n"))
+    assert samt.cli.git_ignored(root, ["a.py"]) == frozenset()
+
+
+@needs_git
+def test_the_folder_s_own_fsmonitor_never_runs_when_git_is_asked(tmp_path: Path):
+    # A folder can carry its own `.git/config`; `core.fsmonitor` names a
+    # command git runs when it reads the index -- `git check-ignore` does.
+    from samt.cli import git_ignored
+
+    root = git_project(tmp_path / "project")
+    marker = tmp_path / "fsmonitor-ran"
+    command = f"{Path(sys.executable).as_posix()} -c \"open(r'{marker.as_posix()}', 'w').close()\""
+    subprocess.run(["git", "-C", str(root), "config", "core.fsmonitor", command], check=True)
+    subprocess.run(["git", "-C", str(root), "add", "src/app.py"], check=True, env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"})
+    marker.unlink(missing_ok=True)
+    assert git_ignored(root, ["src/app.py", "app.local"]) == frozenset({"app.local"})
+    assert not marker.exists()
+
+
+def test_what_git_ignores_never_reaches_a_snapshot_s_json():
+    # The chat's and the MCP server's `snapshot` are JSON a model reads: the
+    # set is a private attribute, so they are byte for byte what they were.
+    from samt.models import FileEntry, Snapshot
+
+    told = Snapshot(root="p", files=[FileEntry(path="a.local")]).ignoring(frozenset({"a.local"}))
+    assert told.ignored == frozenset({"a.local"})
+    assert told.model_dump_json() == Snapshot(root="p", files=[FileEntry(path="a.local")]).model_dump_json()

@@ -91,6 +91,8 @@ TARGET_CHARS = 120
 WITHHELD = (
     ".env",
     ".env.*",
+    "*.env",
+    ".envrc",
     "*.pem",
     "*.key",
     "*.p12",
@@ -109,13 +111,44 @@ WITHHELD = (
     "*.tfstate.*",
     "credentials",
     "credentials.json",
+    "credentials.yml",
+    "credentials.yaml",
+    "credentials.toml",
+    "credentials.ini",
+    "credentials.yml.enc",
+    "*-credentials.json",
+    "*_credentials.json",
+    "service-account*.json",
+    "serviceaccount*.json",
     "secrets.json",
     "secrets.yaml",
     "secrets.yml",
     "secrets.toml",
+    "secrets.ini",
+    "*.secret",
+    "*.secrets",
+    ".git-credentials",
+    "*.tfvars",
+    "*.tfvars.json",
+    "kubeconfig",
+    "*.kubeconfig",
+    "*.p8",
+    "*.ppk",
+    "*.keytab",
+    "*.ovpn",
+    ".pgpass",
+    ".my.cnf",
+    ".s3cfg",
+    ".boto",
+    ".dockercfg",
+    ".vault-token",
 )
 """File names, matched whole and without regard to case, that are never read:
-where credentials are kept by convention. A closed list, extended on purpose.
+where credentials are kept by convention. A closed list, extended on purpose:
+on 2026-11-26 (M3 of the security review of 2026-11-25) with `.envrc`,
+`*.env`, `.git-credentials`, Terraform's variables, `kubeconfig`,
+service-account keys and the other names tools keep a token under. With git
+present a file git ignores is never read either (`Shelf.ignored`).
 It is names, not contents -- a secret written into source code is read like
 any line, and the line before the first call says so."""
 
@@ -149,6 +182,11 @@ OUTSIDE = "outside the project: a path is relative to the project root, with no 
 UNLISTED = "not in the listing of the project's files"
 A_DIRECTORY = "a directory: list it, or read a file inside it"
 CREDENTIALS = "withheld: a file that holds credentials is never read"
+IGNORED = "withheld: git ignores this file, so it is never read"
+UNASKED = "withheld: git could not say which files it ignores here, so no file is read"
+NEVER_SENT = ".env files, files named as keys or credentials, and files git ignores are never sent"
+"""What every screen before a run that sends file text says is held back:
+true to `WITHHELD` and `Shelf.ignored`, the one sentence for all of them."""
 AN_INPUT = "withheld: the goal and the state file are already in front of you"
 SAMT_OWN = "withheld: Samt's own files are never read"
 LINKED = "not read: it is a link, or not a regular file"
@@ -175,6 +213,16 @@ class Shelf:
     casefold: bool = False
     """Whether the disk under `root` folds case (`loader.casefolds`): then
     a lookup folds it too, and only then."""
+
+    ignored: frozenset[str] | None = None
+    """The listed files git ignores, as the snapshot was told by
+    `cli.with_ignores` (`Snapshot.ignored`): never served. None when git was
+    never asked, or could not answer -- then, inside a git work tree
+    (`in_git`), no file is served at all, so a run that forgot to ask
+    withholds rather than sends (M3 of the security review of 2026-11-25)."""
+
+    in_git: bool = False
+    """Whether `root` is inside a git work tree (`in_git_tree`)."""
 
     _known: frozenset[str] = field(default=frozenset(), repr=False)
     _folded: Mapping[str, str] = field(default_factory=dict, repr=False)
@@ -222,6 +270,8 @@ def shelf(root: Path, snapshot: Snapshot) -> Shelf:
         files=files,
         directories=frozenset(directories),
         casefold=casefold,
+        ignored=snapshot.ignored,
+        in_git=in_git_tree(Path(root)),
         _known=frozenset(files),
         _folded={path.lower(): path for path in files} if casefold else {},
         _folded_directories={name.lower(): name for name in directories} if casefold else {},
@@ -464,6 +514,19 @@ def _lexical(path: object) -> tuple[str, str | None]:
     return "/".join(parts), None
 
 
+def in_git_tree(root: Path) -> bool:
+    """Is `root`, or a folder above it, a git work tree's top -- a `.git`
+    directory or file there? Asked of the disk alone (`os.lstat`), no
+    process: whether git must be asked what it ignores."""
+    for folder in (root, *root.resolve().parents):
+        try:
+            os.lstat(folder / ".git")
+        except OSError:
+            continue
+        return True
+    return False
+
+
 def withheld(path: str) -> str | None:
     """Why a listed file is never read, by its name alone, or None."""
     if path.lower() in (FINAL_RESULT.lower(), PROJECT_STATE.lower()):
@@ -492,6 +555,10 @@ def served(shelf: Shelf, listed: str) -> tuple[bytes | None, str | None]:
     why = withheld(listed)
     if why:
         return None, why
+    if shelf.ignored is None and shelf.in_git:
+        return None, UNASKED
+    if shelf.ignored and listed in shelf.ignored:
+        return None, IGNORED
     data, why = _vet(shelf, listed)
     if data is None:
         return None, why

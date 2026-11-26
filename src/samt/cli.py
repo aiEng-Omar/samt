@@ -354,7 +354,8 @@ DeepOption = Annotated[
             "let one agent read the project before it proposes: up to 5 model "
             "calls and 20 file reads instead of 1 call. File text leaves this "
             "machine for the model's provider, and can include secrets written "
-            "into source code -- only .env and key-shaped files are withheld. "
+            "into source code -- .env files, files named as keys or credentials, "
+            "and files git ignores are withheld. "
             "Every verdict is still decided by code."
         ),
     ),
@@ -1221,6 +1222,7 @@ def investigator(
     rounds = talk.more(details).tell if talk is not None else told if details else lambda line: None
 
     def investigate(snapshot: Snapshot, inputs: Inputs, opened: tuple[tuple[int, int], ...]) -> Proposed:
+        snapshot = with_ignores(root, snapshot)  # file text leaves: git's ignores asked first
         model = resolve_model(root=root)
         flag = observe
         permit_call(root, consent, ask=talk.ask if talk is not None else None, say=talk.say if talk is not None else emit)
@@ -3470,7 +3472,7 @@ def loop_agents(root: Path, consent: Consent, report: Report, record_lines: Sequ
     # the same row and key.
     if not (judging.destination == where or (judging.chosen and not judging.own)):
         return LoopAgents(loop_module.AGENTS_SKIPPED)
-    snapshot = take(root)
+    snapshot = with_ignores(root, take(root))
     commit = history.head(root)
     found_baseline, _ = baseline.read(root)
     taken = None
@@ -4893,6 +4895,59 @@ def git_init(root: Path) -> str | None:
     return None
 
 
+GIT_IGNORED_TIMEOUT = 30
+"""Seconds `git check-ignore` gets; past it, git could not answer."""
+
+
+def git_ignored(root: Path, paths: Sequence[str]) -> frozenset[str] | None:
+    """Which of `paths` (listed, relative to `root`) git ignores: the empty
+    set where there is no git work tree or no git to ask (git is an
+    enhancer, rule 5), None where git is there and could not answer -- a
+    repository another user owns, a timeout -- so `reads` serves nothing
+    (M3 of the security review of 2026-11-25).
+
+    One `git check-ignore --stdin -z`, never a shell, the paths on stdin.
+    `core.fsmonitor` is switched off on the command line: a folder can carry
+    its own `.git/config`, and that setting names a command git runs when
+    it reads the index. Git's own `safe.directory` refusal is kept, never
+    overridden: a repository someone else owns is not trusted to say."""
+    if not deep_module.reads.in_git_tree(Path(root)):
+        return frozenset()
+    git = shutil.which("git")
+    if git is None:
+        return frozenset()
+    import subprocess
+
+    argv = [git, "-c", "core.fsmonitor=false", "-C", str(root), "check-ignore", "--stdin", "-z"]
+    feed = "".join(f"{path}\0" for path in paths).encode("utf-8")
+    # git's own words in English, whatever the user's language: the one
+    # message read below is git's for a `.git` that is no repository.
+    env = {**os.environ, "LC_ALL": "C", "LANGUAGE": "C"}
+    try:
+        done = subprocess.run(argv, input=feed, capture_output=True, timeout=GIT_IGNORED_TIMEOUT, env=env)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if done.returncode in (0, 1):  # 1: none of them is ignored
+        return frozenset(path for path in done.stdout.decode("utf-8", "replace").split("\0") if path)
+    if NOT_A_REPOSITORY in done.stderr.decode("utf-8", "replace"):
+        # A `.git` git does not take for a repository (the sample projects'
+        # copies carry only HEAD and a reflog): no git here, nothing it ignores.
+        return frozenset()
+    return None
+
+
+NOT_A_REPOSITORY = "not a git repository"
+"""git's message, under `LC_ALL=C`, for a folder whose `.git` is no repository."""
+
+
+def with_ignores(root: Path, snapshot: Snapshot) -> Snapshot:
+    """`snapshot`, told which of its listed files git ignores
+    (`Snapshot.ignored`): what every run that sends or keeps file text --
+    the investigator, the agents, their baseline -- takes its shelves from,
+    so a file git ignores is never read (`reads.served`)."""
+    return snapshot.ignoring(git_ignored(root, [entry.path for entry in snapshot.files]))
+
+
 def _ready_facts(root: Path) -> tuple[setup_module.ReadyFacts, tuple[Any, ...]]:
     """Screen 4's facts, gathered now: git, the `.gitignore`, the note, the
     goal's commands, the coding agents found and whether a pre-commit can go in."""
@@ -5256,7 +5311,7 @@ def _guide_do(root: Path, talk: Talk, facts: setup_module.ReadyFacts, *, line_by
         doing.skip("state")
     if wanted("Take the snapshot samt compares later changes with?"):
         try:
-            taken = baseline.take(root, take(root), commit=history.head(root))
+            taken = baseline.take(root, with_ignores(root, take(root)), commit=history.head(root))
             count = len(taken.baseline.files)
             doing.tick("snapshot", f"{screen.plural(count, 'file')}, {baseline.size_words(taken.bytes)}, kept outside this folder")
         except (baseline.BaselineError, SnapshotError) as exc:
@@ -6677,7 +6732,7 @@ def measure_body(
                 continue
             copy = replica.make(measure_module.GOLDENS / name)
             copies[name] = copy
-            snapshot = take(copy)
+            snapshot = with_ignores(copy, take(copy))
             inputs = load(copy)
             open_ = _open(
                 copy,
@@ -8654,7 +8709,7 @@ def agents_body(
         judging, own_line = default_judge(root, consent, where, judging, specialists=model)
 
     try:
-        snapshot = take(root)
+        snapshot = with_ignores(root, take(root))
     except SnapshotError as exc:
         talk.say(f"samt: {exc}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT) from None
@@ -9425,7 +9480,7 @@ def agents_copy(name: str) -> Path:
     shutil.copytree(measure_module.AGENT_BASELINES / name / measure_module.BEFORE, root, ignore=ignore)
     if name in measure_module.REFLOGS:
         _place_git(root, (measure_module.AGENT_BASELINES / name / measure_module.BEFORE_REFLOG).read_text(encoding="utf-8"))
-    baseline.take(root, take(root), commit=history.head(root))
+    baseline.take(root, with_ignores(root, take(root)), commit=history.head(root))
     shutil.rmtree(root)
     shutil.copytree(measure_module.GOLDENS / name, root, ignore=ignore)
     if name in measure_module.REFLOGS:
@@ -9518,7 +9573,7 @@ def measure_agents(
     could not be made at all raises, the caller's refusal. Writes nothing
     into the config directory but the copy's own record of work."""
     inputs = load(copy)
-    snapshot = take(copy)
+    snapshot = with_ignores(copy, take(copy))
     found_baseline, note = baseline.read(copy)
     if found_baseline is None:
         raise replica.ReplicaError(note or f"the copy of {name} has no baseline")

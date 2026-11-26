@@ -842,9 +842,9 @@ def does_words(criteria: int, budget: Budget = DEFAULT) -> str:
 def sent_words(budget: Budget = DEFAULT) -> str:
     """The `Sent:` item of `samt . --deep`: project text leaves the machine,
     how much at most, and what is not held back -- a secret written into
-    source code is sent like any line; only .env and key-shaped files are
-    withheld, by name. Replaced `price_lines`' two lines on 2026-10-24."""
+    source code is sent like any line; what is withheld is `reads.NEVER_SENT`,
+    true to its list. Replaced `price_lines`' two lines on 2026-10-24."""
     return (
         f"the file tree, symbol names and up to {size_text(budget.bytes)} of file text, "
-        "secrets written into source code included; .env and key-shaped files are never sent"
+        f"secrets written into source code included; {reads.NEVER_SENT}"
     )

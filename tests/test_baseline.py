@@ -561,3 +561,21 @@ def test_the_record_holds_no_verdict_word(project: Path):
     assert json.loads(raw.splitlines()[0])["criteria"][0]["stamps"].keys() == {"src/auth.py"}
     for word in ("VERIFIED", "CONTRADICTED", '"met"', '"verdict"', '"checks"'):
         assert word not in raw, word
+
+
+# --- M3 of the security review of 2026-11-25: a file git ignores is not kept
+
+
+@pytest.mark.skipif(__import__("shutil").which("git") is None, reason="git is not on PATH")
+def test_the_baseline_keeps_no_text_of_a_file_git_ignores(tmp_path: Path):
+    from samt import reads
+    from samt.cli import with_ignores
+    from test_reads import git_project
+
+    root = git_project(tmp_path / "project")
+    taken = baseline.take(root, with_ignores(root, snapshot.take(root)), commit=None)
+    states = {state.path: state for state in taken.baseline.files}
+    assert not states["notes/private.md"].text and states["notes/private.md"].why == reads.IGNORED
+    assert not states["app.local"].text and states["src/app.py"].text
+    kept = [path.read_bytes() for path in baseline.directory(root).rglob("*") if path.is_file()]
+    assert not any(b"SECRET_IN_AN_IGNORED_FILE" in data for data in kept)

@@ -132,7 +132,8 @@ The command adds no evidence type, no claim and no verdict word. Its rules:
   provider and base URL, and the judge's (`there` on the same row, its own
   provider and base URL on another), said chosen when code chose it;
   `Sent:` -- the bytes of file text, that it can include secrets written
-  into source code and that .env and key-shaped files are withheld, the
+  into source code and what is withheld (`reads.NEVER_SENT`: .env files,
+  files named as keys or credentials, and files git ignores), the
   diff of the files changed since the baseline, and what of `.git` is sent
   (`agents.sent_words`); `Cost:` -- typically what the recorded agents runs
   shipped with Samt spent per project, `measure.TYPICAL_AGENTS`, and at most

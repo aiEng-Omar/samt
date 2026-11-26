@@ -758,7 +758,7 @@ def test_the_items_before_the_first_call_say_what_it_does_and_what_leaves_the_ma
     )
     assert deep.sent_words() == (
         "the file tree, symbol names and up to 120.0 kB of file text, secrets written into source code included; "
-        ".env and key-shaped files are never sent"
+        ".env files, files named as keys or credentials, and files git ignores are never sent"
     )
 
 

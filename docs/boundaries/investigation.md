@@ -55,7 +55,13 @@ for the answer key. Thirteen rules:
   resolves outside the root or under `trust.config_dir()` — the sealed
   directory, the trust file and the ledger, even when the root contains
   them; a closed, case-insensitive list of names that hold secrets
-  (`reads.WITHHELD`: `.env` and `.env.*`, key and credential files); the two
+  (`reads.WITHHELD`: `.env`, `.env.*`, `*.env` and `.envrc`, key and credential
+  files, extended on 2026-11-26 by the security review's M3); where the
+  root is inside a git work tree, every file git ignores (`Shelf.ignored`,
+  asked by `cli.with_ignores` with `git check-ignore`, the folder's own
+  `core.fsmonitor` switched off) -- and when git was not asked or could not
+  answer, every file (`reads.UNASKED`), so a run that forgot to ask
+  withholds rather than sends; the two
   input files (the goal is already on the wire, the state file is
   testimony); bytes that are not UTF-8; a file over `reads.MAX_FILE_BYTES`.
   A search goes through the same checks file by file, and a withheld file
@@ -78,7 +84,8 @@ for the answer key. Thirteen rules:
   so far (agent-layer rule 5) — and one line that is new, because the thing
   is: up to 120 kB of file text leaves this machine for the model's
   provider, and that text can include secrets written into source code,
-  since only `.env` and key-shaped files are withheld. `ledger.permit` is
+  since what is withheld is `reads.NEVER_SENT`: .env files, files named
+  as keys or credentials, and files git ignores. `ledger.permit` is
   asked before *each* call with the trust file read afresh, so protection 8
   holds per call and a limit reached mid-run stops the looking. The first
   call is typed; the rest are the agent's, so calls after the first honour

@@ -772,8 +772,8 @@ samt check: checks FINAL_RESULT.md against the disk
   Model:  openai/gpt-6-luna (the measured default) on OpenRouter
           (https://openrouter.ai/api/v1)
   Sent:   the file tree, symbol names and up to 120.0 kB of file text, secrets
-          written into source code included; .env and key-shaped files are never
-          sent
+          written into source code included; .env files, files named as keys or
+          credentials, and files git ignores are never sent
   Cost:   typically under a cent, at most $0.03, priced by the provider; today
           $0.00 so far
   observations off -- openai/gpt-6-luna on openrouter did not clear the bar on

@@ -20,7 +20,7 @@ from enum import Enum
 from pathlib import PurePosixPath
 from typing import Annotated, Literal, Union
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_validator, model_validator
 
 # Reject unknown keys instead of dropping them silently, and refuse attribute
 # reassignment so a proposed claim is not edited between proposal and verdict.
@@ -1075,6 +1075,24 @@ class Snapshot(BaseModel):
     notes: list[str] = []
     """One line per omission, in the model's words as well as the user's. These
     are put in front of the model verbatim: a partial view must announce itself."""
+
+    _ignored: frozenset[str] | None = PrivateAttr(default=None)
+
+    @property
+    def ignored(self) -> frozenset[str] | None:
+        """The listed files git ignores, once a run that sends file text has
+        asked git (`cli.with_ignores`); None when it has not, or git could not
+        answer. A private attribute, never a field: no JSON a model reads --
+        the chat's and the MCP server's `snapshot` -- changes for it, and
+        `reads.shelf` takes it from here (M3 of the security review of
+        2026-11-25)."""
+        return self._ignored
+
+    def ignoring(self, paths: frozenset[str] | None) -> "Snapshot":
+        """A copy of this snapshot that knows which listed files git ignores."""
+        copy = self.model_copy()
+        copy._ignored = paths
+        return copy
 
 
 # --- what the report renders --------------------------------------------------

@@ -298,7 +298,7 @@ def test_the_screen_is_the_four_items_before_the_question_and_n_spends_nothing(m
     ) in text
     assert " on OpenRouter (https://openrouter.ai/api/v1); judge the same model; " in text
     assert (
-        "Sent: up to 480.0 kB of file text, secrets written into source code included; .env and key-shaped files are never "
+        "Sent: up to 480.0 kB of file text, secrets written into source code included; .env files, files named as keys or credentials, and files git ignores are never "
         "sent; no commit subjects (no .git here) Cost: "
     ) in text
     # Offline no list answers, so no price: no figure, and the line says why.

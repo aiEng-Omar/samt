@@ -728,7 +728,7 @@ def test_the_whole_screen_of_samt_agents_as_the_user_sees_it(monkeypatch, tmp_pa
     # of the drift golden's recorded run, the baseline's date substituted.
     result = drift_run(monkeypatch)
     assert result.exit_code == 0, result.stderr
-    when = re.search(r"since the baseline of (\d{4}-\d\d-\d\d)", result.stderr).group(1)
+    when = re.search(r"since the\s+baseline of (\d{4}-\d\d-\d\d)", result.stderr).group(1)
     assert result.stderr.replace(when, "<date>").splitlines() == [
         "samt agents: three agents look at this project; what they find is opinion",
         "  Does:   the checks first (no model call, no test command: pass --run-tests),",
@@ -739,10 +739,11 @@ def test_the_whole_screen_of_samt_agents_as_the_user_sees_it(monkeypatch, tmp_pa
         "          openai/gpt-4.1 there, chosen because it cleared the bar with these",
         "          agents on the sample projects",
         "  Sent:   up to 480.0 kB of file text, secrets written into source code",
-        "          included; .env and key-shaped files are never sent; the diff of the 3",
-        "          files changed since the baseline of <date> (50 lines added, 0",
-        "          removed); the subjects of the 2 entries that moved HEAD since 13d9c74",
-        "          (191 B; --no-git leaves them out)",
+        "          included; .env files, files named as keys or credentials, and files",
+        "          git ignores are never sent; the diff of the 3 files changed since the",
+        "          baseline of <date> (50 lines added, 0 removed); the subjects of",
+        "          the 2 entries that moved HEAD since 13d9c74 (191 B; --no-git leaves",
+        "          them out)",
         "  Cost:   typically under a cent, at most $0.10, priced by the provider; today",
         "          $0.00 so far",
         "The agents",

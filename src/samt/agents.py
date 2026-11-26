@@ -1189,7 +1189,8 @@ def judge(
     if not ids:
         return Judgement()
     cited = {finding.path for finding in ids.values() if finding.path}
-    shelf = reads.shelf(root, Snapshot(root=snapshot.root, files=[FileEntry(path=entry.path) for entry in snapshot.files if entry.path in cited]))
+    cited_only = Snapshot(root=snapshot.root, files=[FileEntry(path=entry.path) for entry in snapshot.files if entry.path in cited])
+    shelf = reads.shelf(root, cited_only.ignoring(snapshot.ignored))
     context = context_text(root, snapshot, ids)
     talk = _Talk(budget=budget, clock=clock, started=clock())
     turn, failed = _converse(
@@ -1380,8 +1381,7 @@ def sent_words(
     the diff since the baseline (`changed`, `baseline.changed_words`); and
     what of `.git` goes -- the subjects of what moved HEAD, or why none."""
     parts = [
-        f"up to {size_text(budget_bytes)} of file text, secrets written into source code included; "
-        ".env and key-shaped files are never sent"
+        f"up to {size_text(budget_bytes)} of file text, secrets written into source code included; {reads.NEVER_SENT}"
     ]
     if changed:
         parts.append(f"the diff of the {changed}")
