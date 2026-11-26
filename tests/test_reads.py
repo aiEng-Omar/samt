@@ -897,6 +897,83 @@ def test_git_that_cannot_answer_withholds_and_a_dot_git_that_is_no_repository_do
     assert samt.cli.git_ignored(root, ["a.py"]) == frozenset()
 
 
+DUBIOUS = (
+    b"fatal: detected dubious ownership in repository at '/mnt/c/Users/someone/project'\n"
+    b"To add an exception for this directory, call:\n\n"
+    b"\tgit config --global --add safe.directory /mnt/c/Users/someone/project\n"
+)
+"""What git says, under `LC_ALL=C`, for a repository another user owns: WSL's /mnt/c."""
+
+TRUST_IT = "git config --global --add safe.directory /mnt/c/Users/someone/project"
+
+
+def refusing_git(monkeypatch, root: Path, stderr: bytes = DUBIOUS) -> None:
+    """`root` is a git work tree, and git refuses to say what it ignores
+    there, as it does for a repository another user owns. Every other
+    process runs as it would."""
+    import samt.cli
+
+    (root / ".git").mkdir(exist_ok=True)
+    (root / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+    real_find, real_run = samt.cli.programs.find, subprocess.run
+    monkeypatch.setattr(samt.cli.programs, "find", lambda name: "git" if name == "git" else real_find(name))
+
+    def run(argv, *args, **options):
+        if list(argv[:1]) == ["git"] and "check-ignore" in argv:
+            return subprocess.CompletedProcess(argv, 128, b"", stderr)
+        return real_run(argv, *args, **options)
+
+    monkeypatch.setattr(subprocess, "run", run)
+
+
+def test_git_that_cannot_answer_is_one_line_with_git_s_reason_and_its_fix(monkeypatch, tmp_path: Path):
+    # Decided 2026-11-26: a run that reads nothing because git would not say
+    # is said in one line, so the agents are not taken for broken.
+    import samt.cli
+
+    root = tmp_path / "project"
+    write(root, "a.py", "x = 1\n")
+    refusing_git(monkeypatch, root)
+    ignored, line = samt.cli.git_answer(root, ["a.py"])
+    assert ignored is None
+    assert line == (
+        f"{samt.cli.UNANSWERED} (detected dubious ownership in repository at '/mnt/c/Users/someone/project'); "
+        f"to trust this folder: {TRUST_IT}"
+    )
+    assert "\n" not in line
+    told = samt.cli.with_ignores(root, take(root))
+    assert told.ignored is None and told.unasked == line
+    # Not a field: no JSON a model reads carries it.
+    assert "dubious" not in told.model_dump_json()
+    # Any other refusal: git's first line, and the command that shows the rest.
+    refusing_git(monkeypatch, root, b"fatal: unable to read index: Permission denied\nmore detail\n")
+    assert samt.cli.git_answer(root, ["a.py"])[1] == (
+        f"{samt.cli.UNANSWERED} (unable to read index: Permission denied); to see why: git -C {root} status"
+    )
+    # Git that answers, or no work tree at all: no line.
+    refusing_git(monkeypatch, root, b"")
+    monkeypatch.setattr(subprocess, "run", lambda argv, **options: subprocess.CompletedProcess(argv, 1, b"", b""))
+    assert samt.cli.git_answer(root, ["a.py"]) == (frozenset(), None)
+    plain = tmp_path / "plain"
+    write(plain, "a.py", "x = 1\n")
+    assert samt.cli.with_ignores(plain, take(plain)).unasked is None
+
+
+@needs_git
+def test_real_git_s_refusal_of_a_repository_another_user_owns_is_said_with_its_fix(monkeypatch, tmp_path: Path):
+    # git's own switch for its ownership check: the repository is taken as
+    # another user's, as WSL's /mnt/c or a shared drive can be.
+    from samt.cli import with_ignores
+
+    root = git_project(tmp_path / "project")
+    monkeypatch.setenv("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1")
+    told = with_ignores(root, take(root))
+    assert told.ignored is None
+    assert told.unasked.startswith("No file is read: git could not say which files it ignores here (detected dubious ownership in repository at ")
+    assert told.unasked.endswith(f"; to trust this folder: git config --global --add safe.directory {root.resolve().as_posix()}")
+    assert reads.read_file(reads.shelf(root, told), "src/app.py").refused == reads.UNASKED
+
+
 @needs_git
 def test_the_folder_s_own_fsmonitor_never_runs_when_git_is_asked(tmp_path: Path):
     # A folder can carry its own `.git/config`; `core.fsmonitor` names a

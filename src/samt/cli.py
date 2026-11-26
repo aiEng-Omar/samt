@@ -1395,8 +1395,14 @@ def deep_screen(
             screen.Item("Sent", deep_module.sent_words(budget)),
             screen.Item("Cost", cost),
         ),
-        body=(*notes, observing.line),
+        body=(*notes, *_unasked(snapshot), observing.line),
     )
+
+
+def _unasked(snapshot: Snapshot) -> tuple[str, ...]:
+    """The line beneath a screen's items when git could not say which files
+    it ignores, so no file is read (`Snapshot.unasked`); none otherwise."""
+    return (snapshot.unasked,) if snapshot.unasked else ()
 
 
 def observation_lines(run: Run) -> tuple[str, ...]:
@@ -4904,8 +4910,16 @@ GIT_IGNORED_TIMEOUT = 30
 
 
 def git_ignored(root: Path, paths: Sequence[str]) -> frozenset[str] | None:
-    """Which of `paths` (listed, relative to `root`) git ignores: the empty
-    set where there is no git work tree or no git to ask (git is an
+    """`git_answer`'s set alone."""
+    return git_answer(root, paths)[0]
+
+
+def git_answer(root: Path, paths: Sequence[str]) -> tuple[frozenset[str] | None, str | None]:
+    """Which of `paths` (listed, relative to `root`) git ignores, and, when
+    git could not say, the one line a screen says for it (`unanswered_line`):
+    git's reason and the fix, so a run that reads nothing is not taken for a
+    broken one. The set is the empty set where there is no git work tree or
+    no git to ask (git is an
     enhancer, rule 5), None where git is there and could not answer -- a
     repository another user owns, a timeout -- so `reads` serves nothing
     (M3 of the security review of 2026-11-25).
@@ -4914,12 +4928,13 @@ def git_ignored(root: Path, paths: Sequence[str]) -> frozenset[str] | None:
     `core.fsmonitor` is switched off on the command line: a folder can carry
     its own `.git/config`, and that setting names a command git runs when
     it reads the index. Git's own `safe.directory` refusal is kept, never
-    overridden: a repository someone else owns is not trusted to say."""
+    overridden: a repository someone else owns is not trusted to say; the
+    screen names the fix git gives, and the user decides."""
     if not deep_module.reads.in_git_tree(Path(root)):
-        return frozenset()
+        return frozenset(), None
     git = programs.find("git")
     if git is None:
-        return frozenset()
+        return frozenset(), None
     import subprocess
 
     argv = [git, "-c", "core.fsmonitor=false", "-C", str(root), "check-ignore", "--stdin", "-z"]
@@ -4929,27 +4944,55 @@ def git_ignored(root: Path, paths: Sequence[str]) -> frozenset[str] | None:
     env = {**os.environ, "LC_ALL": "C", "LANGUAGE": "C"}
     try:
         done = subprocess.run(argv, input=feed, capture_output=True, timeout=GIT_IGNORED_TIMEOUT, env=env)
-    except (OSError, subprocess.SubprocessError):
-        return None
+    except subprocess.TimeoutExpired:
+        return None, unanswered_line(root, f"git check-ignore gave no answer in {GIT_IGNORED_TIMEOUT} s")
+    except (OSError, subprocess.SubprocessError) as exc:
+        return None, unanswered_line(root, str(exc))
     if done.returncode in (0, 1):  # 1: none of them is ignored
-        return frozenset(path for path in done.stdout.decode("utf-8", "replace").split("\0") if path)
-    if NOT_A_REPOSITORY in done.stderr.decode("utf-8", "replace"):
+        return frozenset(path for path in done.stdout.decode("utf-8", "replace").split("\0") if path), None
+    said = done.stderr.decode("utf-8", "replace")
+    if NOT_A_REPOSITORY in said:
         # A `.git` git does not take for a repository (the sample projects'
         # copies carry only HEAD and a reflog): no git here, nothing it ignores.
-        return frozenset()
-    return None
+        return frozenset(), None
+    return None, unanswered_line(root, said or f"git check-ignore exited {done.returncode}")
 
 
 NOT_A_REPOSITORY = "not a git repository"
 """git's message, under `LC_ALL=C`, for a folder whose `.git` is no repository."""
+
+UNANSWERED = "No file is read: git could not say which files it ignores here"
+"""The start of `unanswered_line`: what a run inside a git work tree does
+when git cannot answer (`reads.UNASKED`, decided 2026-11-26)."""
+
+GIT_SAID_MAX = 200
+"""Characters of git's reason a screen line carries at most."""
+
+
+def unanswered_line(root: Path, said: str) -> str:
+    """The one line a screen says when git could not answer: git's reason,
+    the first line of what it said without its `fatal:`, and the fix -- the
+    command git itself names when it gives one (`git config --global --add
+    safe.directory ...` for a repository another user owns: WSL's /mnt/c, a
+    shared drive), else the command that shows git's own words."""
+    lines = [line.strip() for line in said.splitlines() if line.strip()]
+    reason = lines[0] if lines else "git gave no reason"
+    for prefix in ("fatal: ", "error: "):
+        reason = reason.removeprefix(prefix)
+    if len(reason) > GIT_SAID_MAX:
+        reason = reason[: GIT_SAID_MAX - 3] + "..."
+    named = next((line for line in lines if line.startswith("git config ")), None)
+    fix = f"to trust this folder: {named}" if named else f"to see why: git -C {root} status"
+    return f"{UNANSWERED} ({reason}); {fix}"
 
 
 def with_ignores(root: Path, snapshot: Snapshot) -> Snapshot:
     """`snapshot`, told which of its listed files git ignores
     (`Snapshot.ignored`): what every run that sends or keeps file text --
     the investigator, the agents, their baseline -- takes its shelves from,
-    so a file git ignores is never read (`reads.served`)."""
-    return snapshot.ignoring(git_ignored(root, [entry.path for entry in snapshot.files]))
+    so a file git ignores is never read (`reads.served`). When git could not
+    say, the snapshot carries the line the screen says (`Snapshot.unasked`)."""
+    return snapshot.ignoring(*git_answer(root, [entry.path for entry in snapshot.files]))
 
 
 def _ready_facts(root: Path) -> tuple[setup_module.ReadyFacts, tuple[Any, ...]]:
@@ -8758,7 +8801,7 @@ def agents_body(
             same_row = judging.destination.provider.lower() == where.provider.lower() and judging.destination.base_url == where.base_url
             there = "there" if same_row else f"on {judging.selection.provider.label} ({judging.selection.base_url or 'no base URL'})"
             named += f"; judge {judging.model} {there}" + (f", {JUDGE_CHOSEN}" if judging.chosen else "")
-        body: list[str] = [*notes]
+        body: list[str] = [*notes, *_unasked(snapshot)]
         if taken is not None:
             body.append(baseline.taken_line(taken))
         if excluded:

@@ -314,6 +314,19 @@ def test_the_screen_is_the_four_items_before_the_question_and_n_spends_nothing(m
     assert baseline.exists(planted)
 
 
+def test_when_git_cannot_say_what_it_ignores_the_screen_says_so_with_the_fix(monkeypatch, planted: Path):
+    # Decided 2026-11-26: the agents read nothing then, and one line says
+    # why and what to type, so they are not taken for broken.
+    from test_reads import TRUST_IT, refusing_git
+
+    refusing_git(monkeypatch, planted)
+    result = agents_run(monkeypatch, planted, client=ScriptedClient(), answer="n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    shown = flat(before(result))
+    said = f"No file is read: git could not say which files it ignores here (detected dubious ownership in repository at '/mnt/c/Users/someone/project'); to trust this folder: {TRUST_IT}"
+    assert said in shown and shown.index("Cost:") < shown.index(said)
+
+
 def test_the_moved_facts_of_the_screen_are_under_details(monkeypatch, planted: Path):
     # Rule 11, the plan's moved-facts table for step 6: the data screen's
     # listing line and the cost's derivation are --details' (the principles,

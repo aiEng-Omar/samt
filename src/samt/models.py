@@ -1088,10 +1088,21 @@ class Snapshot(BaseModel):
         2026-11-25)."""
         return self._ignored
 
-    def ignoring(self, paths: frozenset[str] | None) -> "Snapshot":
-        """A copy of this snapshot that knows which listed files git ignores."""
+    _unasked: str | None = PrivateAttr(default=None)
+
+    @property
+    def unasked(self) -> str | None:
+        """The one line a screen says when git was asked and could not answer
+        (`cli.git_answer`): git's reason and the fix. None otherwise. Private,
+        as `ignored` is."""
+        return self._unasked
+
+    def ignoring(self, paths: frozenset[str] | None, unasked: str | None = None) -> "Snapshot":
+        """A copy of this snapshot that knows which listed files git ignores,
+        and, when git could not say, why (`unasked`)."""
         copy = self.model_copy()
         copy._ignored = paths
+        copy._unasked = unasked if paths is None else None
         return copy
 
 

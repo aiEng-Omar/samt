@@ -61,7 +61,12 @@ for the answer key. Thirteen rules:
   asked by `cli.with_ignores` with `git check-ignore`, the folder's own
   `core.fsmonitor` switched off) -- and when git was not asked or could not
   answer, every file (`reads.UNASKED`), so a run that forgot to ask
-  withholds rather than sends; the two
+  withholds rather than sends. When git was asked and could not answer,
+  the screen before the first call says so in one line beneath its items
+  (`cli.unanswered_line`, carried as `Snapshot.unasked`): git's reason and
+  the fix, the `git config --global --add safe.directory` command git names
+  for a repository another user owns, else `git -C <root> status` (decided
+  2026-11-26, so a run that reads nothing is not taken for broken); the two
   input files (the goal is already on the wire, the state file is
   testimony); bytes that are not UTF-8; a file over `reads.MAX_FILE_BYTES`.
   A search goes through the same checks file by file, and a withheld file

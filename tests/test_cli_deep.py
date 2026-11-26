@@ -123,6 +123,22 @@ def test_the_price_and_what_leaves_the_machine_are_said_before_the_first_call(mo
     assert "deep 1/5" not in before_first
 
 
+def test_when_git_cannot_say_what_it_ignores_the_screen_says_so_with_the_fix(monkeypatch, planted: Path):
+    from test_reads import TRUST_IT, refusing_git
+
+    refusing_git(monkeypatch, planted)
+    use_client(monkeypatch, ScriptedClient(*SCRIPT))
+    result = runner.invoke(app, [str(planted), "--deep"])
+    assert result.exit_code == EXIT_CONTRADICTED, result.stderr
+    shown = " ".join(result.stderr.split())
+    said = f"No file is read: git could not say which files it ignores here (detected dubious ownership in repository at '/mnt/c/Users/someone/project'); to trust this folder: {TRUST_IT}"
+    # Beneath the items, before the investigator's summary.
+    assert shown.index("Cost:") < shown.index(said) < shown.index("investigat")
+    # And it is true: the read the model asked for was withheld.
+    refused = [entry.refused for entry in ledger.read(planted)[0] if entry.kind == "read"]
+    assert reads.UNASKED in refused
+
+
 def test_samt_check_deep_says_beneath_its_items_that_check_has_a_goal_of_its_own(monkeypatch, planted: Path):
     write(planted, "check/FINAL_RESULT.md", "# Another goal\n\n## Phase 1: one\n- it works\n")
     monkeypatch.chdir(planted)
