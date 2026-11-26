@@ -255,11 +255,36 @@ def _fence_problem(what: str) -> str:
 # --- the dumb bits ------------------------------------------------------------
 
 
+def outside(path: Path) -> str | None:
+    """Why the input file `path` (in the project root, `path.parent`) is not
+    read: it is a link whose target is outside the project; None when it is
+    the project's own (a link to a file inside it included) or not there.
+
+    A cloned repository can ship FINAL_RESULT.md or PROJECT_STATE.md as a
+    link to a file elsewhere on the machine, and their text goes to the
+    model, to the MCP client and, for the state file, back to the disk under
+    `samt sync --write` (the security review of 2026-11-25, L3). Read
+    through `read_input` and `sync`'s own reader, so neither follows one."""
+    try:
+        if not path.is_symlink():
+            return None
+        target = path.resolve()
+        root = path.parent.resolve()
+    except (OSError, RuntimeError):
+        return f"{path} is a link that could not be followed; Samt reads only the project's own files"
+    if root in target.parents:
+        return None
+    return f"{path} is a link to {target}, outside the project; Samt reads only the project's own files"
+
+
 def read_input(path: Path) -> str:
     """One input file's text, or `LoaderError` naming the file: not found,
     unreadable, or empty. `load` reads both files through it; `samt doctor`
     reads each on its own, so a missing goal file cannot hide a bad state
     file."""
+    why = outside(path)
+    if why:
+        raise LoaderError(why)
     # utf-8-sig: plain UTF-8 plus a BOM if an editor left one, so a stray BOM
     # cannot hide the first heading.
     try:

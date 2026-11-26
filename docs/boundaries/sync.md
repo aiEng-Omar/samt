@@ -59,6 +59,13 @@ Samt half-wrote:
   after the report is built and print beside it, never into it; see "History
   notices".)
 
+- **Only the project's own file.** A PROJECT_STATE.md or FINAL_RESULT.md
+  that is a link to a file outside the project is neither read nor
+  written (`loader.outside`, asked by `read_input` and by `sync`'s reader;
+  the security review of 2026-11-25, L3): a cloned repository could
+  otherwise put a file elsewhere on the machine in front of the model, or
+  under `samt sync --write`. A link to a file inside the project is fine.
+
 `samt check` re-derives the derived block in memory and warns on stderr when the
 file's copy is behind — a note, not a verdict. The MCP server has no sync
 tool. `samt sync` calls no model, reads no key and takes no flag but

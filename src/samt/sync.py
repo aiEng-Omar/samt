@@ -51,7 +51,7 @@ from datetime import date
 from pathlib import Path
 
 from samt.languages import count_tests
-from samt.loader import DERIVED_BEGIN, DERIVED_END, PROJECT_STATE, REPORT_BEGIN, REPORT_END
+from samt.loader import DERIVED_BEGIN, DERIVED_END, PROJECT_STATE, REPORT_BEGIN, REPORT_END, outside
 from samt.models import FileEntry, Snapshot
 from samt.snapshot import COUNT_LIMITS, take
 
@@ -468,6 +468,9 @@ def _was(then: int, now: int) -> str:
 
 
 def _read(path: Path) -> bytes | None:
+    why = outside(path)  # a link out of the project is neither read nor written (L3)
+    if why:
+        raise SyncError(why)
     try:
         return path.read_bytes()
     except FileNotFoundError:

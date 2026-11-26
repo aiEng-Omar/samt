@@ -468,3 +468,72 @@ def test_importing_the_loader_pulls_in_no_llm_sdk():
     import samt.loader  # noqa: F401
 
     assert "openai" not in sys.modules
+
+
+# --- L3 of the security review of 2026-11-25: an input file that links out is not read
+
+STATE_TEXT = "## Current phase\nPhase 1\n\n## Done\n\n## Structure notes\n\n## Next step\n\n## Protected rules\n"
+
+
+def _file_link(link: Path, target: Path) -> None:
+    try:
+        link.symlink_to(target)
+    except (OSError, NotImplementedError):
+        if sys.platform != "win32":
+            raise  # on POSIX an unprivileged symlink always works
+        pytest.skip("Windows: creating symlinks needs a privilege this account lacks")
+
+
+def test_an_input_file_linked_outside_the_project_is_not_read(tmp_path: Path):
+    from samt.loader import LoaderError, load
+
+    elsewhere = tmp_path / "home" / "notes.md"
+    elsewhere.parent.mkdir()
+    elsewhere.write_text("# Goal\n\n## Phase 1 -- Mine\n- `SECRET_OUTSIDE_THE_PROJECT` exists\n", encoding="utf-8")
+    root = tmp_path / "cloned"
+    root.mkdir()
+    (root / "PROJECT_STATE.md").write_text(STATE_TEXT, encoding="utf-8")
+    _file_link(root / "FINAL_RESULT.md", elsewhere)
+    with pytest.raises(LoaderError, match="is a link to .*, outside the project; Samt reads only the project's own files") as raised:
+        load(root)
+    assert "SECRET" not in str(raised.value)
+    # A link to a file inside the project is the project's own.
+    (root / "docs").mkdir()
+    (root / "docs" / "goal.md").write_text(elsewhere.read_text(encoding="utf-8"), encoding="utf-8")
+    (root / "FINAL_RESULT.md").unlink()
+    _file_link(root / "FINAL_RESULT.md", root / "docs" / "goal.md")
+    assert load(root).phases[0].title == "Phase 1 -- Mine"
+
+
+def test_sync_neither_reads_nor_writes_a_state_file_linked_outside(tmp_path: Path):
+    from typer.testing import CliRunner
+
+    from samt.cli import sync_app
+
+    elsewhere = tmp_path / "home" / "journal.md"
+    elsewhere.parent.mkdir()
+    elsewhere.write_text(STATE_TEXT, encoding="utf-8")
+    root = tmp_path / "cloned"
+    root.mkdir()
+    (root / "FINAL_RESULT.md").write_text("# Goal\n\n## Phase 1 -- A\n- `a.py` exists\n", encoding="utf-8")
+    _file_link(root / "PROJECT_STATE.md", elsewhere)
+    result = CliRunner().invoke(sync_app, [str(root), "--write"])
+    assert result.exit_code != 0 and "outside the project" in result.stderr
+    assert elsewhere.read_text(encoding="utf-8") == STATE_TEXT
+
+
+def test_the_rule_on_every_system_whether_or_not_links_can_be_made(tmp_path: Path, monkeypatch):
+    # Windows here lacks the privilege to make a link; the rule is the same.
+    from samt.loader import outside
+
+    root = tmp_path / "cloned"
+    root.mkdir()
+    linked = root / "FINAL_RESULT.md"
+    targets = {"out": tmp_path / "home" / "notes.md", "in": root / "docs" / "goal.md"}
+    real_resolve = Path.resolve
+    monkeypatch.setattr(Path, "is_symlink", lambda self: self == linked)
+    for where, target in targets.items():
+        monkeypatch.setattr(Path, "resolve", lambda self, strict=False, target=target: target if self == linked else real_resolve(self))
+        why = outside(linked)
+        assert (why is not None) is (where == "out"), (where, why)
+    assert outside(root / "PROJECT_STATE.md") is None
