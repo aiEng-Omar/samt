@@ -1560,3 +1560,40 @@ def test_a_command_a_line_names_is_the_window_s_place_in_the_window_and_the_comm
 # The questions as asked on a folder already set up: a folder not set up
 # opens on the guide at a terminal (tests/test_guide.py).
 pytestmark = pytest.mark.usefixtures("asked_as_before")
+
+
+# --- M1 of the security review of 2026-11-25: one rule, one print
+
+
+def test_printable_drops_c0_but_tab_and_newline_and_c1():
+    assert screen.printable("a\tb\nc") == "a\tb\nc"
+    assert screen.printable("\x1b]52;c;aGVsbG8=\x07\x1b[2K\r\x9b31m\x85x") == "]52;c;aGVsbG8=[2K31mx"
+    assert screen.CONTROL == frozenset(set(range(0x20)) - {0x09, 0x0A}) | frozenset(range(0x80, 0xA0))
+    assert screen.printable("سمت ✓ é") == "سمت ✓ é"
+
+
+def test_emit_is_the_one_print_in_the_package():
+    # Every line printed at a terminal goes through `screen.emit`, so the rule
+    # holds by construction: a bare `print` anywhere else is a line that
+    # could carry an escape sequence from a goal, a file or a model.
+    found = []
+    for path in sorted(Path(screen.__file__).parent.glob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        owners = {}
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                for inner in ast.walk(node):
+                    owners[id(inner)] = node.name
+        found += [
+            (path.name, owners.get(id(node)))
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Name) and node.id == "print"
+        ]
+    assert found == [("screen.py", "emit")]
+
+
+def test_a_prompt_is_printable_before_it_is_asked(monkeypatch):
+    asked = []
+    monkeypatch.setattr("builtins.input", lambda prompt: asked.append(prompt) or "y")
+    assert samt.setup.read_line("Seal `def save` \x1b]52;c;aGVsbG8=\x07? [y/N] ") == "y"
+    assert asked == ["Seal `def save` ]52;c;aGVsbG8=? [y/N] "]

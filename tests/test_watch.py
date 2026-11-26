@@ -9167,3 +9167,34 @@ async def test_the_next_step_facts_read_after_a_check_redraw_home_and_leave_the_
         await pilot.pause()
         assert app.session.steps is not None  # read again
         assert [id(item) for item in row_items(app)] == before  # and the rows not rebuilt
+
+
+# --- M1 of the security review of 2026-11-25: no escape sequence reaches the terminal
+
+
+def terminal_text(app) -> str:
+    """What the window would write to the terminal for its whole screen now:
+    the compositor's full update rendered as a real terminal's driver would."""
+    update = app.screen._compositor.render_update(full=True)
+    console = Console(file=io.StringIO(), force_terminal=True, color_system="truecolor", legacy_windows=False)
+    return "".join(update.render_segments(console))
+
+
+@pytest.mark.anyio
+async def test_a_criterion_carrying_an_escape_sequence_draws_harmless(tmp_path: Path):
+    from test_cli import CONTROL_CODES, VISIBLE, escaped_project
+
+    root = escaped_project(tmp_path)
+    app, calls, _ = make_app(root)
+    async with app.run_test(size=(120, 30)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await pilot.press("P")
+        await settle(app, pilot, lambda: app.session.pane == "phases")
+        assert VISIBLE in body_shown(app)
+        drawn = terminal_text(app)
+    assert VISIBLE in drawn
+    # The window's own styling is CSI sequences; the criterion's OSC 52, its
+    # line erase and its C1 CSI must not be among what it writes.
+    assert "\x1b]" not in drawn and "\x1b[2K" not in drawn
+    assert not {ord(ch) for ch in drawn} & (CONTROL_CODES - {0x1B})
+    assert calls == []

@@ -1749,3 +1749,41 @@ def test_full_run_says_each_stage_in_order_and_the_report_is_the_same_without_it
     assert told.index(tests[-1]) < told.index(probes[0]) < told.index("writing the report")
     assert render_text(with_it.report) == render_text(without.report) and first == ran
     assert [run.argv for run in with_it.commands] == [run.argv for run in without.commands]
+
+
+# --- M1 of the security review of 2026-11-25: no escape sequence reaches the terminal
+
+
+ESCAPE = "\x1b]52;c;aGVsbG8=\x07\x1b[2K\x9b31m"
+"""An OSC 52 clipboard write, a line erase and a C1 CSI, as a goal line
+could carry them."""
+
+CONTROL_CODES = frozenset(set(range(0x20)) - {0x09, 0x0A}) | frozenset(range(0x80, 0xA0))
+"""C0 but tab and newline, and C1: the set no printed line may carry,
+spelled out here so the test does not lean on the code it tests."""
+
+VISIBLE = "]52;c;aGVsbG8="
+"""What is left of `ESCAPE` once its control characters are gone."""
+
+
+def escaped_project(root: Path) -> Path:
+    """A project whose one criterion carries `ESCAPE` after its anchors: the
+    goal is anchored end to end, so `samt check` calls no model."""
+    write(root, "FINAL_RESULT.md", f"# Goal\n\n## Phase 1 -- Notes\n- `src/notes.py` defines `def save` {ESCAPE}\n")
+    write(
+        root,
+        "PROJECT_STATE.md",
+        "## Current phase\nPhase 1\n\n## Done\n\n## Structure notes\n\n## Next step\n\n## Protected rules\n",
+    )
+    write(root, "src/notes.py", "def save():\n    pass\n")
+    return root
+
+
+def test_a_criterion_carrying_an_escape_sequence_prints_harmless(monkeypatch, tmp_path: Path):
+    root = escaped_project(tmp_path)
+    use_client(monkeypatch, _Untouchable())
+    result = runner.invoke(app, [str(root)])
+    assert result.exit_code == EXIT_OK, result.stderr
+    printed = result.stdout + result.stderr
+    assert "1.1 [met]" in result.stdout and VISIBLE in result.stdout
+    assert not {ord(ch) for ch in printed} & CONTROL_CODES

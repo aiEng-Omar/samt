@@ -388,7 +388,7 @@ def read_line(prompt: str) -> str:
     caller decides what a non-answer means. A y or n typed on another
     keyboard layout is no answer to a yes-or-no question: it is said, and the
     question asked again (`screen.in_latin`)."""
-    return screen.in_latin(lambda question: input(question).rstrip("\r\n"), print, prompt)
+    return screen.in_latin(lambda question: input(screen.printable(question)).rstrip("\r\n"), screen.emit, prompt)
 
 
 def terminal() -> bool:
@@ -427,7 +427,7 @@ def resolve(
     *,
     tty: bool,
     ask: Callable[[str], str] = read_line,
-    say: Callable[[str], None] = print,
+    say: Callable[[str], None] = screen.emit,
     provider: Provider | None = None,
     model: str | None = None,
     base_url: str | None = None,
@@ -657,7 +657,7 @@ The opening screen (`OPENING`) says what setup asks before it; setup then
 does not say it again."""
 
 
-def offer(ask: Callable[[str], str] = read_line, say: Callable[[str], None] = print) -> bool:
+def offer(ask: Callable[[str], str] = read_line, say: Callable[[str], None] = screen.emit) -> bool:
     """`samt init`'s closing question, at a terminal only (the caller checks).
     Enter means yes; end of input means no, never a hang."""
     say(OPENING.render())
@@ -1240,7 +1240,7 @@ def read_secret(prompt: str) -> str:
     with warnings.catch_warnings():
         warnings.simplefilter("error", getpass.GetPassWarning)
         try:
-            return getpass.getpass(prompt)
+            return getpass.getpass(screen.printable(prompt))
         except getpass.GetPassWarning:
             raise Unhidden from None
 

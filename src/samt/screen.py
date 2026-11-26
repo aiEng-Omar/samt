@@ -41,6 +41,38 @@ INDENT = "  "
 PREFIX = "samt: "
 """The prefix of a line that stands alone outside a screen (rule 1)."""
 
+CONTROL: frozenset[int] = frozenset(
+    [code for code in range(0x20) if code not in (0x09, 0x0A)] + list(range(0x80, 0xA0))
+)
+"""The code points no line samt draws may carry: C0 but tab and newline --
+ESC among them -- and C1. Found by the security review of 2026-11-25: a
+criterion carrying `\\x1b]52;...\\x07\\x1b[2K` reached the terminal as written,
+so a goal or state file could write to the clipboard or draw over a
+verdict. The window's widgets strip the same set (`watch.harden_widgets`)."""
+
+_CONTROL_TRANSLATE = {code: None for code in CONTROL}
+
+
+def printable(text: str) -> str:
+    """`text` without the code points in `CONTROL`: what is left of an escape
+    sequence is its visible tail (`]52;c;...`), harmless and still a sign
+    that someone tried. The one rule for every line printed at a terminal
+    (`cli.emit`) -- the report, a screen, a warning quoting a file or a
+    model -- applied where the line is printed, never to what a verifier
+    checks or a model reads."""
+    return text.translate(_CONTROL_TRANSLATE)
+
+
+def emit(*values: object, **options: object) -> None:
+    """Every line samt prints at a terminal: `print`, each value passed
+    through `printable` first, so a goal, a state file, a file name, a
+    command's output or a model's words can carry no escape sequence to the
+    terminal (the security review of 2026-11-25, M1). The package's one
+    `print`; `tests/test_screens.py` pins that no other is called. `sep`,
+    `end`, `file` and `flush` are samt's own and pass as given."""
+    print(*(printable(str(value)) for value in values), **options)  # type: ignore[call-overload]
+
+
 LABELS: tuple[str, ...] = ("Does", "Model", "Sent", "Cost")
 """The four items before a question, in this order (rule 3)."""
 

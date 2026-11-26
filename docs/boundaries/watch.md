@@ -506,3 +506,11 @@ becoming a second judge or a quiet spender:
   so `samt check` never pays for either. A watcher that cannot start is a footer
   note; `shift+l` and `shift+c` still work. The pipeline stays synchronous: one thread
   worker at a time, gated by `Session.busy`, never cancelled mid-call.
+- **No control character reaches the terminal** (the security review of
+  2026-11-25, M1). Every string a widget draws becomes a Textual `Content`
+  or a Rich `Text`, and `watch.harden_widgets`, run once when `watch.py` is
+  imported, extends the control codes both strip to `screen.CONTROL` (C0
+  but tab and newline, ESC among them, and C1). A goal line, a file name,
+  a model's words or a command's output is drawn without its escape
+  sequences, in every pane, a pane added later included.
+  `tests/test_watch.py` renders the window's terminal bytes and pins it.

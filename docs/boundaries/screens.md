@@ -374,6 +374,22 @@ old screen stands; the ratchets below make sure it gets no worse.
     one clause of what the command does, then the flags.
     *Test:* the help ratchet.
 
+## What a printed line may carry
+
+Added by the security review of 2026-11-25 (M1). A line samt prints at a
+terminal carries no control character but tab and newline:
+`screen.printable` drops C0 (ESC among them) and C1, and `screen.emit`,
+the package's one `print`, applies it to every value it prints -- the
+report, a screen, a warning, a hook's line, a prompt (`setup.read_line`,
+`setup.read_secret`). What is left of an escape sequence is its visible
+tail. The rule is applied where a line is printed, never to what a
+verifier checks or a model reads: `report.render_text` and every prompt
+are unchanged, so no recorded transcript moves. `tests/test_screens.py`
+pins that `emit` is the only `print`; the window holds the same set
+(`docs/boundaries/watch.md`). The MCP server's results are data for a
+client and are not changed: `check_claim` takes heads copied from
+`snapshot` byte for byte.
+
 ## What this boundary does not touch
 
 The report (its verdict lines changed on 2026-10-25 under

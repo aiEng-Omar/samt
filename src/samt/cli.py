@@ -289,6 +289,11 @@ from samt.verifier import (
 )
 from samt.verifier import Run as CommandRun
 
+
+emit = screen.emit
+"""Every line this module prints goes through it (`screen.emit`)."""
+
+
 EXIT_OK = 0
 EXIT_CONTRADICTED = 1
 EXIT_NO_REPORT = 2
@@ -426,7 +431,7 @@ def show_version(asked: bool) -> None:
     or any other flag is read: it reads no project, calls no model, writes
     nothing, and `main` sends it here and never to the window."""
     if asked:
-        print(f"samt {history.version()}")
+        emit(f"samt {history.version()}")
         raise typer.Exit()
 
 
@@ -489,7 +494,7 @@ def run(
     _utf8(sys.stderr)
     if observe is not None and not deep:
         # Before anything is read or spent: neither flag has a meaning alone.
-        print(f"samt: {OBSERVE_NEEDS_DEEP}", file=sys.stderr)
+        emit(f"samt: {OBSERVE_NEEDS_DEEP}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
     check_body(
         root,
@@ -792,7 +797,7 @@ def permit_call(root: Path, consent: Consent) -> None:
         raise Held(why)
 
 
-def consent_for(root: Path, run_tests_flag: bool, *, say: Callable[..., None] = print) -> tuple[Consent, bool]:
+def consent_for(root: Path, run_tests_flag: bool, *, say: Callable[..., None] = emit) -> tuple[Consent, bool]:
     """The project's `samt setup` answers, read once at launch, and whether
     commands may run: the typed flag, or the standing yes the answers hold.
 
@@ -807,7 +812,7 @@ def consent_for(root: Path, run_tests_flag: bool, *, say: Callable[..., None] = 
 
 
 def unanswered(
-    root: Path, consent: Consent, kind: ledger.Kind, exc: TimedOut, *, model: str | None = None, say: Callable[..., None] = print
+    root: Path, consent: Consent, kind: ledger.Kind, exc: TimedOut, *, model: str | None = None, say: Callable[..., None] = emit
 ) -> None:
     """The ledger line for a call no attempt answered: no count, no price --
     the provider may have billed any attempt, so the day's total is a floor
@@ -1080,7 +1085,7 @@ def investigator(
     done: Callable[[str], None] | None = None,
     aside: tuple[str, ...] = (),
     shown: list[str] | None = None,
-    say: Callable[..., None] = print,
+    say: Callable[..., None] = emit,
     ask: Callable[[str], str] | None = None,
     counted: Callable[[int], None] | None = None,
     talk: "Talk | None" = None,
@@ -2562,11 +2567,11 @@ def warning_lines(proposed: Proposed) -> list[str]:
     return ordered
 
 
-def _warn(line: str, *, say: Callable[..., None] = print) -> None:
+def _warn(line: str, *, say: Callable[..., None] = emit) -> None:
     say(f"samt: warning: {line}", file=sys.stderr)
 
 
-def _tell(line: str, *, say: Callable[..., None] = print) -> None:
+def _tell(line: str, *, say: Callable[..., None] = emit) -> None:
     """A line that is neither a warning nor an outcome: what is about to
     happen and what it will cost in time. Flushed, so it is on screen before
     the wait it announces."""
@@ -2800,7 +2805,7 @@ class Talk:
 def at_terminal() -> Talk:
     """The command line's `Talk`: `setup.read_line`, `print`,
     `setup.read_secret`, and whether a person is at the terminal now."""
-    return Talk(ask=read_line, say=print, ask_secret=setup_module.read_secret, tty=setup_module.interactive())
+    return Talk(ask=read_line, say=emit, ask_secret=setup_module.read_secret, tty=setup_module.interactive())
 
 
 def converse(body: Callable[[Talk], None], talk: Talk) -> int:
@@ -2821,7 +2826,7 @@ def _tell_wrapped(text: str) -> None:
     import textwrap
 
     for line in textwrap.wrap(text, width=74, break_long_words=False, break_on_hyphens=False):
-        print(f"samt: {line}", file=sys.stderr)
+        emit(f"samt: {line}", file=sys.stderr)
 
 
 def _utf8(stream: TextIO) -> None:
@@ -2868,7 +2873,7 @@ def mcp(
     """
     _utf8(sys.stderr)  # stdout is the protocol's; the SDK owns it
     if not root.is_dir():
-        print(f"samt: {root} is not a directory", file=sys.stderr)
+        emit(f"samt: {root} is not a directory", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
     # The launch flags, or the project's standing answers -- read here, once.
     consent, run_tests = consent_for(root, run_tests)
@@ -3055,13 +3060,13 @@ def hooks(
     _utf8(sys.stderr)
     if (stop_hook or pre_commit) and (install or uninstall or (stop_hook and pre_commit)):
         which = "--stop-hook" if stop_hook else "--pre-commit"
-        print(f"samt: {which} is the installed command itself and takes no other option", file=sys.stderr)
+        emit(f"samt: {which} is the installed command itself and takes no other option", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
     if install and uninstall:
-        print("samt: --install and --uninstall are opposites; pick one", file=sys.stderr)
+        emit("samt: --install and --uninstall are opposites; pick one", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
     if agent is not None and not install:
-        print("samt: --agent says which agents --install writes a stop hook for; it takes --install", file=sys.stderr)
+        emit("samt: --agent says which agents --install writes a stop hook for; it takes --install", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
 
     if pre_commit:
@@ -3077,7 +3082,7 @@ def hooks(
             raise typer.Exit(code=EXIT_OK) from None
         for line in lines:
             # A warning comes whole from `screen.warning`; every other line is the hook's own.
-            print(line if line.startswith(screen.PREFIX) else f"samt: {line}", file=sys.stderr)
+            emit(line if line.startswith(screen.PREFIX) else f"samt: {line}", file=sys.stderr)
         raise typer.Exit(code=code)
 
     if stop_hook:
@@ -3086,16 +3091,16 @@ def hooks(
         # (printed to stderr, which every agent keeps for its logs) can never
         # block by accident -- fail open, never hold the agent hostage.
         try:
-            code, answer = stop_hook_check(root, sys.stdin.read(), closed=stop_loop(), err=lambda line: print(line, file=sys.stderr))
+            code, answer = stop_hook_check(root, sys.stdin.read(), closed=stop_loop(), err=lambda line: emit(line, file=sys.stderr))
         except Exception:
             traceback.print_exc()
             raise typer.Exit(code=EXIT_OK) from None
         if answer is not None:
-            print(answer)
+            emit(answer)
         raise typer.Exit(code=code)
 
     if not install and not uninstall:
-        print(hooks_status(root, automatic=_automatic(root)), end="")
+        emit(hooks_status(root, automatic=_automatic(root)), end="")
         raise typer.Exit(code=EXIT_OK)
     hooks_body(root, install=install, agent=agent, talk=at_terminal())
 
@@ -3202,13 +3207,13 @@ def _pre_commit_run(root: Path) -> Callable[[], int] | None:
     # A hook has no terminal: the same question every paid call asks.
     ok, why = ledger.permit(consent, ledger.today(root), terminal=False, wire=wire(root))
     if not ok:
-        print(f"samt: pre-commit: no model call: {why}", file=sys.stderr)
+        emit(f"samt: pre-commit: no model call: {why}", file=sys.stderr)
         return None
 
     def run() -> int:
         _, env_problem = apply_env_file(root)
         if env_problem:
-            print(f"samt: warning: {env_problem}", file=sys.stderr)
+            emit(f"samt: warning: {env_problem}", file=sys.stderr)
 
         def announce(before: Before) -> None:
             line = ledger.price_line(
@@ -3218,7 +3223,7 @@ def _pre_commit_run(root: Path) -> Callable[[], int] | None:
                 via=selected(root).wire,
                 priced=ledger.price_words(wire(root), consent),
             )
-            print(f"samt: pre-commit: {line}", file=sys.stderr)
+            emit(f"samt: pre-commit: {line}", file=sys.stderr)
 
         # The limit the project's tests get, where they run: the one `samt
         # setup` recorded, said before the run -- a hook has no flag to type
@@ -3227,11 +3232,11 @@ def _pre_commit_run(root: Path) -> Callable[[], int] | None:
         timeout = timeout_for(consent, None)
         if run_tests:
             words = timeout_words(consent.timeout) + ("" if consent.timeout is not None else f" ({TIMEOUT_HINT})")
-            print(f"samt: pre-commit: timeout {words}", file=sys.stderr)
+            emit(f"samt: pre-commit: timeout {words}", file=sys.stderr)
         # No probes: a commit stays quick (the closed loop and shift+c probe).
         completed = full_run(root, run_tests=run_tests, timeout=timeout, warn=_warn, announce=announce, tell=_tell, probe=False)
         for line in record(root, completed, source="cli", run_tests=run_tests, ledger_source="hook"):
-            print(f"samt: {line}", file=sys.stderr)
+            emit(f"samt: {line}", file=sys.stderr)
         return EXIT_CONTRADICTED if completed.report.contradicted else EXIT_OK
 
     return run
@@ -5396,20 +5401,20 @@ def setup(
             price_out=price_out, show=show, store=store,
         )
     if not Path(root).is_dir():
-        print(f"samt: {root} is not a directory", file=sys.stderr)
+        emit(f"samt: {root} is not a directory", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
     if mode is not None and mode not in MODES:
-        print(f"samt: --mode must be one of {', '.join(MODES)}; got {mode!r}", file=sys.stderr)
+        emit(f"samt: --mode must be one of {', '.join(MODES)}; got {mode!r}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
     if store is not None and store not in keystore.CHOICES:
-        print(f"samt: --store must be one of {', '.join(keystore.CHOICES)}; got {store!r}", file=sys.stderr)
+        emit(f"samt: --store must be one of {', '.join(keystore.CHOICES)}; got {store!r}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
     current, note = load_trust(root)
     if show:
         # The project's .env as every run reads it, for the key line: names
         # and places, never a value, and the store is not asked.
         apply_env_file(root)
-        print(render_setup(root, current, note, key_line(root), expert=True), end="")
+        emit(render_setup(root, current, note, key_line(root), expert=True), end="")
         raise typer.Exit(code=EXIT_OK)
     given = Answers(  # type: ignore[arg-type]
         mode=mode,
@@ -5640,23 +5645,23 @@ def _forget_keys(**others: Any) -> None:
     environment and every `.env` are left as they are, and said."""
     given = [f"--{name.replace('_', '-')}" for name, value in others.items() if value not in (None, False)]
     if given:
-        print(f"samt: {FORGET_ALONE} (also given: {', '.join(given)})", file=sys.stderr)
+        emit(f"samt: {FORGET_ALONE} (also given: {', '.join(given)})", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
     labels = {row.key_env: row.label for row in providers.PROVIDERS.values() if row.key_env}
     forgotten = keystore.forget(providers.KEY_NAMES)
     for name, where in forgotten.removed:
-        print(
+        emit(
             f"samt: removed the {labels.get(name, name)} key from {where}; every project on this machine now "
             f"reads {name} from the shell or a .env, or asks at the next samt setup",
             file=sys.stderr,
         )
     for name in dict.fromkeys(name for name, _ in forgotten.removed):
         if os.environ.get(name):
-            print(f"samt: {name} is still set in this shell; samt never changes the environment or a .env", file=sys.stderr)
+            emit(f"samt: {name} is still set in this shell; samt never changes the environment or a .env", file=sys.stderr)
     for problem in forgotten.problems:
-        print(f"samt: {problem}", file=sys.stderr)
+        emit(f"samt: {problem}", file=sys.stderr)
     if not forgotten.removed and not forgotten.problems:
-        print("samt: nothing removed: no key is stored", file=sys.stderr)
+        emit("samt: nothing removed: no key is stored", file=sys.stderr)
     raise typer.Exit(code=EXIT_NO_REPORT if forgotten.problems else EXIT_OK)
 
 
@@ -5919,7 +5924,7 @@ def watch(
     """
     _utf8(sys.stderr)
     if not root.is_dir():
-        print(f"samt: {root} is not a directory", file=sys.stderr)
+        emit(f"samt: {root} is not a directory", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
     # Once, before the screen is taken: under the TUI stderr is invisible, so
     # the problem also becomes a note on screen. What it set is the Health
@@ -5959,9 +5964,9 @@ def watch(
         # A bug inside the window is kept, not shown over the screen; it is
         # printed once the terminal is ours again. Hide nothing.
         for crash in window.session.crashes:
-            print(crash, file=sys.stderr, end="")
+            emit(crash, file=sys.stderr, end="")
     if window.session.crashes:
-        print("samt: internal error, this is a bug in Samt", file=sys.stderr)
+        emit("samt: internal error, this is a bug in Samt", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
 
 
@@ -6017,16 +6022,16 @@ def history_command(
     _utf8(sys.stderr)
     if spend_flag:
         if criterion is not None or json_output:
-            print("samt: --spend stands alone; it takes neither --criterion nor --json", file=sys.stderr)
+            emit("samt: --spend stands alone; it takes neither --criterion nor --json", file=sys.stderr)
             raise typer.Exit(code=EXIT_NO_REPORT)
         entries, skipped = ledger.read(root)
-        print(ledger.render_days(root, ledger.by_day(entries), skipped), end="")
+        emit(ledger.render_days(root, ledger.by_day(entries), skipped), end="")
         raise typer.Exit(code=EXIT_OK)
     pair = None
     if criterion is not None:
         pair = _criterion_pair(criterion)
         if pair is None:
-            print(
+            emit(
                 f"samt: --criterion takes a phase and a criterion number like 8.1, not {criterion!r}",
                 file=sys.stderr,
             )
@@ -6034,19 +6039,19 @@ def history_command(
 
     entries, notes = history.read(root)
     for line in notes:
-        print(f"samt: warning: {line}", file=sys.stderr)
+        emit(f"samt: warning: {line}", file=sys.stderr)
     kept = baseline.kept_line(root)
     if kept is not None:
-        print(f"samt: {kept}", file=sys.stderr)
+        emit(f"samt: {kept}", file=sys.stderr)
     kept_next = instructions_module.kept_line(root)
     if kept_next is not None:
-        print(f"samt: {kept_next}", file=sys.stderr)
+        emit(f"samt: {kept_next}", file=sys.stderr)
     # The agents' stored results: a section of their own, never an entry.
     results, result_notes = findings.read(root)
     for line in result_notes:
-        print(f"samt: warning: {line}", file=sys.stderr)
+        emit(f"samt: warning: {line}", file=sys.stderr)
     if not entries:
-        print(
+        emit(
             f"samt: no history in {Path(root) / history.DIRECTORY / history.RUNS}; "
             "`samt check` and `samt watch` write an entry on every full run",
             file=sys.stderr,
@@ -6061,12 +6066,12 @@ def history_command(
         )
         if not pair:
             document["agents"] = findings.history_json(results)
-        print(json.dumps(document, indent=2))
+        emit(json.dumps(document, indent=2))
     else:
         lines = history.timeline(entries, *pair) if pair else history.trend(entries)
         if not pair:
             lines.extend(findings.history_lines(results))
-        print("\n".join(lines))
+        emit("\n".join(lines))
     raise typer.Exit(code=EXIT_OK)
 
 
@@ -6365,14 +6370,14 @@ def progress_words(layer: str, run: str, number: int, total: int, name: str) -> 
     return f"{measure_module.LAYER_WORDS[layer]}, {measure_module.run_words(run)}, {name} ({number} of {total})"
 
 
-def _running(text: str, *, say: Callable[..., None] = print) -> None:
+def _running(text: str, *, say: Callable[..., None] = emit) -> None:
     """A line under `Running` that is not a project's own: a reply that
     failed, a difference, a retry -- indented under the project above it."""
     for line in screen.wrap(text, indent=screen.INDENT * 3, first=screen.INDENT * 2):
         say(line, file=sys.stderr, flush=True)
 
 
-def _rounds(line: str, *, say: Callable[..., None] = print) -> None:
+def _rounds(line: str, *, say: Callable[..., None] = emit) -> None:
     """Under `--details`: an agent's round or its one line, as `samt agents`
     says them, indented under the project (`agents:` is the section's)."""
     _running(line.removeprefix("agents: "), say=say)
@@ -6469,11 +6474,11 @@ def measure_command(
     layers = tuple(dict.fromkeys(layer or DEFAULT_LAYERS))
     for each in layers:
         if each not in LAYERS:
-            print(f"samt: --layer takes {', '.join(LAYERS[:-1])} or {LAYERS[-1]}, not {each}", file=sys.stderr)
+            emit(f"samt: --layer takes {', '.join(LAYERS[:-1])} or {LAYERS[-1]}, not {each}", file=sys.stderr)
             raise typer.Exit(code=EXIT_NO_REPORT)
     agents = measure_module.AGENTS_LAYER in layers
     if (judge_model is not None or judge_provider is not None) and not agents:
-        print(f"samt: {JUDGE_FOR_AGENTS}", file=sys.stderr)
+        emit(f"samt: {JUDGE_FOR_AGENTS}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
     measure_body(
         root,
@@ -7182,7 +7187,7 @@ def seal_command(
     _utf8(sys.stderr)
     actions = [name for name, on in (("--list", list_flag), ("--show", show), ("--run", run_flag), ("--remove", remove)) if on]
     if len(actions) > 1:
-        print(f"samt: {' and '.join(actions)} cannot be combined", file=sys.stderr)
+        emit(f"samt: {' and '.join(actions)} cannot be combined", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT)
     seal_body(
         root,
@@ -7725,7 +7730,7 @@ def doctor_checks(
     offline: bool,
     applied: Sequence[str],
     env_problem: str | None,
-    say: Callable[..., None] = print,
+    say: Callable[..., None] = emit,
     ask: Callable[[str], str] | None = None,
 ) -> list[doctor.Check]:
     """`samt doctor`'s checks, in its order: the command's body, and the
@@ -9627,16 +9632,16 @@ def _agents_models(result: findings.Result) -> str:
     )
 
 
-def _say(lines: Sequence[str], *, say: Callable[..., None] = print) -> None:
+def _say(lines: Sequence[str], *, say: Callable[..., None] = emit) -> None:
     say("\n".join(lines), file=sys.stderr, flush=True)
 
 
-def _say_body(text: str, *, say: Callable[..., None] = print) -> None:
+def _say_body(text: str, *, say: Callable[..., None] = emit) -> None:
     """One body line of the section on screen, indented and wrapped."""
     _say(screen.wrap(text), say=say)
 
 
-def _say_text(text: str, *, source: str, say: Callable[..., None] = print) -> None:
+def _say_text(text: str, *, source: str, say: Callable[..., None] = emit) -> None:
     """An instruction's text, whole, on stderr between two marker lines."""
     say(NEXT_TEXT_BEGIN.format(source=source), file=sys.stderr)
     for line in text.splitlines():
@@ -9645,7 +9650,7 @@ def _say_text(text: str, *, source: str, say: Callable[..., None] = print) -> No
     _say_local(text, say=say)
 
 
-def _say_local(text: str, *, say: Callable[..., None] = print) -> None:
+def _say_local(text: str, *, say: Callable[..., None] = emit) -> None:
     """Beneath an instruction's text and outside its markers, the UTC time
     it holds in this machine's time (`instructions.local_line`), where it
     differs: the text keeps UTC, which the coding agent reads (item 10)."""
@@ -10348,7 +10353,7 @@ def main() -> None:
     """Console-script entry point: `samt = "samt.cli:main"` in pyproject.toml."""
     if sys.argv[1:] in HELP_ASKED:
         _utf8(sys.stdout)
-        print(short_help(), end="")
+        emit(short_help(), end="")
         return
     if sys.argv[1:2] == ["agents"]:
         agents_app(sys.argv[2:], prog_name="samt agents")

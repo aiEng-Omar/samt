@@ -384,6 +384,31 @@ from samt.views import (
 )
 from samt.views import text as plain_lines
 
+
+def harden_widgets() -> None:
+    """Make every string the window draws obey `screen.printable`'s rule.
+
+    Every string a widget draws becomes a Textual `Content` or a Rich `Text`,
+    and each strips control codes as it is built -- but only five (bell,
+    backspace, the vertical tab, form feed, carriage return): ESC and C1 went
+    through to the terminal, so a criterion carrying `\\x1b]52;...` could write
+    to the clipboard or draw over a verdict (the security review of
+    2026-11-25, M1). Each library binds its table as a default argument
+    when the function is defined, so the table is extended in place, once,
+    when this module is imported; every widget, a pane added later
+    included, is covered. Private names, so `tests/test_watch.py` renders
+    the window's terminal bytes and fails if an upgrade moves them."""
+    from rich import control as rich_control
+    from textual import content as textual_content
+
+    from samt.screen import CONTROL
+
+    for table in (rich_control._CONTROL_STRIP_TRANSLATE, textual_content._CONTROL_STRIP_TRANSLATE):
+        table.update(dict.fromkeys(CONTROL))
+
+
+harden_widgets()
+
 DEBOUNCE = 0.3
 
 AUTO_INTERVAL = 15 * 60
