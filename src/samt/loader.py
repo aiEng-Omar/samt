@@ -277,6 +277,33 @@ def outside(path: Path) -> str | None:
     return f"{path} is a link to {target}, outside the project; Samt reads only the project's own files"
 
 
+def unwritable(path: Path) -> str | None:
+    """Why Samt does not write `path`, a file in the project root it would
+    create or change: a link of any kind, whatever it points at -- dangling
+    included, which `exists()` calls absent and a write would create at its
+    target -- a hard link (another name for the same file, possibly outside
+    the project), or a path that resolves outside the project. None when it
+    is the project's own file, or not there at all.
+
+    A cloned repository can ship CLAUDE.md, AGENTS.md, GEMINI.md or the two
+    input files as a link, and `samt init --write` and the agent note write
+    them (the follow-up to L1 of the security review of 2026-11-25). Asked
+    before each write, never once for a whole run: a write is refused, not
+    redirected."""
+    try:
+        if path.is_symlink() or path.is_junction():
+            return f"{path} is a link; Samt writes only the project's own files, never through a link"
+        if path.exists() and path.stat().st_nlink > 1:
+            return f"{path} has another name on this disk (a hard link); Samt writes only the project's own files"
+        root = path.parent.resolve()
+        target = path.resolve()
+    except (OSError, RuntimeError):
+        return f"{path} could not be resolved; Samt writes only the project's own files"
+    if target.parent != root:
+        return f"{path} resolves to {target}, outside the project; Samt writes only the project's own files"
+    return None
+
+
 def read_input(path: Path) -> str:
     """One input file's text, or `LoaderError` naming the file: not found,
     unreadable, or empty. `load` reads both files through it; `samt doctor`

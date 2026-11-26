@@ -59,7 +59,7 @@ from datetime import date
 from pathlib import Path
 
 from samt import screen, sync
-from samt.loader import FINAL_RESULT, PROJECT_STATE, LoaderError, parse_final_result
+from samt.loader import FINAL_RESULT, PROJECT_STATE, LoaderError, parse_final_result, unwritable
 from samt.models import PLACEHOLDER, WRAPPER, placeholder
 
 TODO = PLACEHOLDER
@@ -198,7 +198,9 @@ def plan(root: Path = Path("."), today: date | None = None) -> Plan:
     diffs: list[str] = []
 
     goal = runner = None
-    if (root / FINAL_RESULT).exists():
+    if _linked(root / FINAL_RESULT):
+        skips.append((FINAL_RESULT, LINKED))
+    elif (root / FINAL_RESULT).exists():
         skips.append((FINAL_RESULT, LEFT))
     else:
         runner = detect_runner(root)
@@ -218,7 +220,9 @@ def plan(root: Path = Path("."), today: date | None = None) -> Plan:
         )
 
     state = None
-    if (root / PROJECT_STATE).exists():
+    if _linked(root / PROJECT_STATE):
+        skips.append((PROJECT_STATE, LINKED))
+    elif (root / PROJECT_STATE).exists():
         adds = screen.door("samt sync --write", terminal=f"`samt sync --write` adds {sync.KEPT}", window=f"sync adds {sync.KEPT} ({{place}})")
         skips.append((PROJECT_STATE, f"{LEFT} ({adds})"))
     else:
@@ -243,6 +247,19 @@ def plan(root: Path = Path("."), today: date | None = None) -> Plan:
 LEFT = "already here; left as it is"
 """The words for a file init does not touch: it never overwrites."""
 
+LINKED = "a link here; left as it is (Samt writes only the project's own files)"
+"""The words for a file init does not write because a link stands where it
+would go (`loader.unwritable`): a dangling link looks absent to `exists()`,
+and writing it would create the file at the link's target."""
+
+
+def _linked(path: Path) -> bool:
+    """Whether a link of any kind stands at `path`, dangling or not."""
+    try:
+        return path.is_symlink() or path.is_junction()
+    except OSError:
+        return True
+
 
 def goal_words(runner: Runner | None) -> str:
     """What the scaffolded goal file holds, in one clause: `the goal: 1
@@ -265,13 +282,18 @@ def write(planned: Plan) -> tuple[str, ...]:
     """Create what the plan says, goal first; the names created, in order.
 
     A file that appeared since the plan was made stops the write with nothing
-    of it touched: init never overwrites, not even by a race. Raises
+    of it touched: init never overwrites, not even by a race, and never writes
+    through a link (`loader.unwritable`). Raises
     `InitError` (goal half) or `SyncError` (state half) when a write fails.
     """
     created: list[str] = []
+    for name, wanted in ((FINAL_RESULT, planned.goal), (PROJECT_STATE, planned.state)):
+        why = unwritable(planned.root / name) if wanted is not None else None
+        if why:
+            raise InitError(f"{why}; nothing was written")
     if planned.goal is not None:
         path = planned.root / FINAL_RESULT
-        if path.exists():
+        if path.exists() or _linked(path):
             raise InitError(f"{path} appeared since the plan was made; nothing was written")
         try:
             path.write_bytes(planned.goal)
@@ -279,7 +301,10 @@ def write(planned: Plan) -> tuple[str, ...]:
             raise InitError(f"{path} could not be written: {exc}") from None
         created.append(FINAL_RESULT)
     if planned.state is not None:
-        if planned.state.path.exists():
+        why = unwritable(planned.state.path)
+        if why:
+            raise InitError(f"{why}; {PROJECT_STATE} was not written")
+        if planned.state.path.exists() or _linked(planned.state.path):
             raise InitError(f"{planned.state.path} appeared since the plan was made; left as it is")
         sync.write(planned.state)
         created.append(PROJECT_STATE)

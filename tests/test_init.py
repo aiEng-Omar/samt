@@ -1158,6 +1158,91 @@ def test_off_a_terminal_init_write_says_the_entry_once_before_the_next_line(tmp_
     assert next(at for at, line in enumerate(lines) if "cannot confirm it wrote" in line) < lines.index("Next")
 
 
+# --- after L1 of the security review of 2026-11-25: init and the note write
+# only the project's own files, never through a link (decided 2026-11-26)
+
+
+def _outside(tmp_path: Path, text: str = "# my own notes, elsewhere\n") -> Path:
+    elsewhere = tmp_path / "home" / "rules.md"
+    elsewhere.parent.mkdir(exist_ok=True)
+    elsewhere.write_bytes(text.encode("utf-8"))
+    return elsewhere
+
+
+def test_the_note_is_never_written_into_a_file_with_another_name_outside(tty, tmp_path):
+    # A hard link needs no privilege on Windows either: the same file under
+    # the project's CLAUDE.md and the user's ~/rules.md.
+    import os
+
+    from samt.notes import NotesError, install
+
+    root = bare(tmp_path / "cloned")
+    elsewhere = _outside(tmp_path)
+    os.link(elsewhere, root / "CLAUDE.md")
+    with pytest.raises(NotesError, match=r"has another name on this disk \(a hard link\); Samt writes only the project's own files"):
+        install(root, "CLAUDE.md")
+    assert elsewhere.read_bytes() == b"# my own notes, elsewhere\n"
+    # Through samt init --write at a terminal: offered, answered yes, refused in words.
+    result = runner.invoke(init_app, [str(root), "--write"], input="n\n\n")
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert "a hard link" in flat_stderr(result.stderr)
+    assert elsewhere.read_bytes() == b"# my own notes, elsewhere\n"
+
+
+def test_the_note_is_never_written_through_a_link(tmp_path):
+    from test_loader import _file_link
+
+    from samt.notes import NotesError, install
+
+    root = bare(tmp_path / "cloned")
+    elsewhere = _outside(tmp_path)
+    _file_link(root / "CLAUDE.md", elsewhere)
+    _file_link(root / "AGENTS.md", tmp_path / "home" / "agents.md")  # dangling: exists() calls it absent
+    for name in ("CLAUDE.md", "AGENTS.md"):
+        with pytest.raises(NotesError, match="is a link; Samt writes only the project's own files, never through a link"):
+            install(root, name)
+    assert elsewhere.read_bytes() == b"# my own notes, elsewhere\n"
+    assert not (tmp_path / "home" / "agents.md").exists()
+    # A link to a file inside the project is refused too: a write is never redirected.
+    (root / "docs").mkdir()
+    (root / "docs" / "gemini.md").write_bytes(b"# gemini\n")
+    _file_link(root / "GEMINI.md", root / "docs" / "gemini.md")
+    with pytest.raises(NotesError, match="is a link"):
+        install(root, "GEMINI.md")
+    assert (root / "docs" / "gemini.md").read_bytes() == b"# gemini\n"
+
+
+def test_init_never_creates_its_files_through_a_dangling_link(tmp_path):
+    # `exists()` is False for a link whose target is missing, and a write
+    # through it creates the target: wherever the cloned repository chose.
+    from test_loader import _file_link
+
+    root = bare(tmp_path / "cloned")
+    (tmp_path / "home").mkdir()
+    _file_link(root / FINAL_RESULT, tmp_path / "home" / "goal.md")
+    _file_link(root / PROJECT_STATE, tmp_path / "home" / "state.md")
+    result = runner.invoke(init_app, [str(root), "--write"])
+    assert result.exit_code == EXIT_OK, result.stderr
+    assert list((tmp_path / "home").iterdir()) == []
+    assert flat_stderr(result.stdout + result.stderr).count("a link here; left as it is") == 2
+
+
+def test_init_s_rule_on_every_system_whether_or_not_links_can_be_made(tmp_path, monkeypatch):
+    # Windows here lacks the privilege to make a symlink; the rule is the same.
+    from samt.init import InitError, plan, write
+
+    root = bare(tmp_path / "cloned")
+    linked = root / FINAL_RESULT
+    made = plan(root)
+    assert made.goal is not None and made.state is not None
+    monkeypatch.setattr(Path, "is_symlink", lambda self: self == linked)
+    # Planned now: left alone, in words. Planned before the link appeared: refused, nothing written.
+    assert (FINAL_RESULT, "a link here; left as it is (Samt writes only the project's own files)") in plan(root).skips
+    with pytest.raises(InitError, match="is a link; Samt writes only the project's own files, never through a link; nothing was written"):
+        write(made)
+    assert not (root / FINAL_RESULT).exists() and not (root / PROJECT_STATE).exists()
+
+
 # The questions as asked on a folder already set up: a folder not set up
 # opens on the guide at a terminal (tests/test_guide.py).
 pytestmark = pytest.mark.usefixtures("asked_as_before")

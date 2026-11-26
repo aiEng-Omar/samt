@@ -64,6 +64,14 @@ Seven rules, and one on how every screen of the first minute reads:
   skip (the other half is still created); both existing is "nothing to do"
   (`screen.said`'s one message for it, since step 3 of the plan);
   a file that appears between plan and write stops the write. No `--force`.
+  **Never through a link** (decided 2026-11-26, after L1 of the security
+  review of 2026-11-25): a link of any kind where an input file would go --
+  dangling included, which `exists()` calls absent and a write would create
+  at its target -- is a skip in words (`init.LINKED`), and `init.write` and
+  `notes.install` ask `loader.unwritable` before each write: a link, a hard
+  link (another name for the same file) or a path that resolves outside the
+  project is refused, never redirected. A link to a file inside the project
+  is refused too; reading one is still the project's own (L3, `loader.outside`).
   Bare `samt init` prints one screen -- `samt init would create 2 files here
   (nothing written; pass --write)`, then one row per file saying what it
   would hold (`init.goal_words`, `init.state_words`; the state half's counts

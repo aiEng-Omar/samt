@@ -46,7 +46,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from samt.loader import FINAL_RESULT, PROJECT_STATE
+from samt.loader import FINAL_RESULT, PROJECT_STATE, unwritable
 
 FILES: tuple[tuple[str, str], ...] = (
     ("CLAUDE.md", "Claude Code"),
@@ -202,12 +202,16 @@ def install(root: Path, name: str) -> str:
     """Put the block in `root/name`: appended to a file without one, replacing
     an `older` block in place, or as the whole of a file that does not exist.
     Returns the line to tell the user. Raises `NotesError` for a name outside
-    `NAMES`, a `current`, `edited` or `broken` block, or a write that fails.
+    `NAMES`, a `current`, `edited` or `broken` block, a file that is a link or
+    resolves outside the project (`loader.unwritable`), or a write that fails.
     Nothing else in `root` is read or written."""
     if name not in NAMES:
         raise NotesError(f"{name} is not a file a coding agent reads; one of {', '.join(NAMES)}")
     note = inspect(root, name)
     path = Path(root) / name
+    why = unwritable(path)
+    if why:
+        raise NotesError(why)
     new = block()
     if not note.exists:
         try:
