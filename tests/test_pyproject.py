@@ -81,3 +81,13 @@ def test_every_dependency_stops_below_its_next_major_version():
     unbounded = [d for d in PROJECT["dependencies"] if "<" not in d]
     assert not unbounded, unbounded
     assert "keyring>=25,<26" in PROJECT["dependencies"]
+
+
+def test_the_repository_ignores_what_samt_and_claude_code_keep_per_machine():
+    # The security review of 2026-11-25: `.claude/settings.local.json` holds
+    # this machine's paths once `samt hooks --install` writes a stop hook, and
+    # it was ignored only by one developer's global git ignore. The repository
+    # says it itself, for every clone.
+    ignored = (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+    for kept_here in (".env", ".samt/", ".claude/settings.local.json"):
+        assert kept_here in ignored, kept_here

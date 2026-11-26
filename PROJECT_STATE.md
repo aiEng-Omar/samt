@@ -3716,6 +3716,7 @@ cannot be contradicted by a failing command.
 - 2026-11-26 -- L2 of the security review of 2026-11-25, programs found on PATH and never in the current folder (offline, no model called), on the `security-review-fixes` branch: `src/samt/programs.py` -- new: `find`, PATH's absolute folders in order with PATHEXT on Windows, `shutil.which` over them elsewhere, a path with a folder in it checked as it stands; `src/samt/verifier.py` -- a runner and `taskkill` found by `programs.find`; `src/samt/hooks.py` -- the repair's git, the launcher's `samt` and `uvx` found by it; `src/samt/cli.py` -- `git_on_path`, `git_init` and `git_ignored` find git by it and start it by its full path; `docs/boundaries/commands.md` -- rule 5 says so; `CLAUDE.md` -- `programs.py` in the module map; `tests/test_programs.py` -- new: a program planted in the current folder (on POSIX through an empty PATH entry) is found by `shutil.which` and not by `find`, a planted git is not the git samt starts, a folder named on PATH in full is searched, a path is the caller's, PATHEXT is tried, and no module but `programs.py` calls `shutil.which` or starts a program by its bare name; `tests/test_hooks.py`, `tests/test_verifier.py`, `tests/test_reads.py` -- patch `programs.find`; `tests/test_setup.py` -- `samt.programs` among the modules setup may load.
 - 2026-11-26 -- L3 of the security review of 2026-11-25, an input file that links out of the project is not read (offline, no model called), on the `security-review-fixes` branch: `src/samt/loader.py` -- new `outside`: a FINAL_RESULT.md or PROJECT_STATE.md that is a link to a file outside the project, the reason; `read_input` raises it as a `LoaderError`; `src/samt/sync.py` -- its own reader raises it as a `SyncError`, so `samt sync --write` neither reads nor writes through the link; `docs/boundaries/sync.md` -- the rule; `tests/test_loader.py` -- a goal linked outside is refused and its text named nowhere, a link inside the project is read, sync leaves a state file linked outside as it was (both with a real link, skipped where Windows lacks the privilege), and the rule on every system with the link's two answers patched.
 - 2026-11-26 -- the dependencies of the security review of 2026-11-25 (offline, no model called), on the `security-review-fixes` branch: `uv.lock` -- `mcp` and `mcp-types` 2.1.1 to 2.3.0, `pyjwt` 2.13.0 to 2.15.1, `opentelemetry-api` 1.44.0 to 1.45.2, nothing else moved (`uv lock --upgrade-package`); pip-audit over the lock's export reports no known vulnerability.
+- 2026-11-26 -- the last item of the security review of 2026-11-25 (offline, no model called), on the `security-review-fixes` branch: `.gitignore` -- `.claude/settings.local.json`, until now ignored only by one machine's global git ignore; `tests/test_pyproject.py` -- the repository's own `.gitignore` names `.env`, `.samt/` and `.claude/settings.local.json`.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -3874,7 +3875,7 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 784 files in 194 directories; 3107 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
+- 784 files in 194 directories; 3108 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
 - languages by extension: 273 .json, 265 .py, 167 .md, 40 .txt, 10 (no extension), 6 .reflog, 3 .cs, 3 .php, 2 .java, 2 .rb, 2 .swift, 2 .ts, 1 .example, 1 .kt, 1 .lock, 1 .png, 1 .prompt, 1 .svg, 1 .toml, 1 .tsx, 1 .yml
 - `./` — 12 files here: .env, .env.example, .gitignore, .python-version, CLAUDE.md, FINAL_RESULT.md, LICENSE, PROJECT_STATE.md, README.md, SECURITY.md, pyproject.toml, uv.lock
 - `.github/` — 2 files; 2 subdirectories: scripts, workflows (2 top-level symbols)
@@ -3885,7 +3886,7 @@ Observations, not claims: nothing here says an acceptance criterion is met.
 - `docs/images/` — 2 files: caught.svg, logo-beige-on-black-1024.png
 - `src/` — 335 files, 25 test functions; 1 subdirectory: samt (1900 top-level symbols)
 - `src/samt/` — 335 files, 25 test functions; 2 subdirectories: agent_baselines, goldens; 43 files here (1900 top-level symbols)
-- `tests/` — 386 files, 3082 test functions; 2 subdirectories: fixtures, golden; 65 files here (3845 top-level symbols)
+- `tests/` — 386 files, 3083 test functions; 2 subdirectories: fixtures, golden; 65 files here (3846 top-level symbols)
 - `tests/fixtures/` — 234 files; 11 subdirectories: agents, deep, draft, gemini, golden, hooks, next, observe, pick, plain, probe; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 87 files, 117 test functions; 1 subdirectory: expected; 8 files here: __init__.py, test_agent_goldens.py, test_agents_measured.py, test_golden.py, test_investigated.py, test_next_recorded.py, test_observed.py, test_pick_recorded.py (200 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted
