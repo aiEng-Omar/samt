@@ -570,7 +570,7 @@ def check_body(
         # docs/boundaries/screens.md), whether this destination was ever
         # measured on the sample projects among them -- a fact about the
         # model, and nothing a verdict rests on.
-        permit_call(root, consent)
+        permit_call(root, consent, ask=talk.ask, say=talk.say)
         talk.either(
             details,
             beneath(check_screen(root, consent, before), aside).render(),
@@ -788,13 +788,95 @@ def typed_price(consent: Consent, model: str | None = None, root: Path = Path(".
     return ledger.typed(consent, selection.provider.name, model or resolve_model(root=root), selection.base_url)
 
 
-def permit_call(root: Path, consent: Consent) -> None:
-    """Every paid call the CLI makes asks this first. Typed at a terminal
-    (`setup.terminal`: a tty on stdin), it goes; otherwise `ledger.permit`
-    decides and a no is raised as `Held` with the reason, nothing spent."""
-    ok, why = ledger.permit(consent, ledger.today(root), terminal=setup_module.terminal(), wire=wire(root))
+def env_unconfirmed(root: Path, consent: Consent) -> tuple[str, ...]:
+    """What the project's `.env` sets about where a call made now would go
+    -- the provider, the base URL, the model, the row's key -- that the
+    destination recorded at `samt setup` does not hold (`ledger.unconfirmed_env`),
+    one line each; empty when the `.env` sets none of them, or only what
+    the record confirms. A name the shell exported is the shell's, never
+    the `.env`'s (`env.origin`). The key is held as its digest, never read
+    out."""
+    selection = selected(root)
+    named = [
+        name
+        for name in (providers.PROVIDER_ENV, providers.BASE_URL_ENV, proposer_module.MODEL_ENV)
+        if env_origin(name) is not None
+    ]
+    key_env = selection.provider.key_env
+    key = None
+    if key_env is not None and env_origin(key_env) is not None and os.environ.get(key_env):
+        # No digest without a binding key (setup never ran here): "", which
+        # matches no record, so the key is asked about rather than passed over.
+        key = keystore.digest(key_env, os.environ[key_env]) or ""
+    if not named and key is None:
+        return ()
+    return ledger.unconfirmed_env(wire(root), consent, named, key_env, key)
+
+
+ENV_QUESTION = "Send it there? Enter is no [y/N] "
+"""What a typed run asks when the project's `.env` names a destination the
+record does not hold (`permit_call`)."""
+
+def env_declined() -> str:
+    """Why nothing was sent after a no to `ENV_QUESTION`, and how not to be
+    asked: setup's door in the window's words there, the command at a
+    terminal (`screen.door`)."""
+    record = screen.door(
+        "samt setup",
+        terminal="`samt setup` at a terminal records a destination",
+        window="setup records a destination ({place})",
+    )
+    return f"not sent: the project's .env names where this call would go and you said no; {record}, and a run to it is not asked"
+
+
+def permit_call(
+    root: Path,
+    consent: Consent,
+    *,
+    ask: Callable[[str], str] | None = None,
+    say: Callable[..., None] = emit,
+    env: bool = True,
+) -> None:
+    """Every paid call the CLI makes asks this first. Off a terminal
+    `ledger.permit` decides and a no is raised as `Held` with the reason,
+    nothing spent. Typed at a terminal (`setup.terminal`: a tty on stdin) it
+    goes -- unless the project's `.env` names a provider, a base URL, a
+    model or a key the recorded destination does not hold
+    (`env_unconfirmed`; the security review of 2026-11-25, M2): then what
+    it set is said and `ENV_QUESTION` asked, and anything but a yes is
+    `Held`, nothing sent. Asked whatever the budget says, and before the
+    command's own screen and question, which follow a yes. `ask` and `say`
+    are the conversation's (`Talk`); `setup.read_line` and `emit` at a
+    terminal by default. `env` False for a call that sends no project text
+    (setup's probe: a fixed question, on the way to recording the
+    destination)."""
+    terminal = setup_module.terminal()
+    ok, why = ledger.permit(consent, ledger.today(root), terminal=terminal, wire=wire(root))
     if not ok:
         raise Held(why)
+    if not terminal or not env:
+        return
+    unconfirmed = env_unconfirmed(root, consent)
+    if not unconfirmed:
+        return
+    say(screen.Screen(ENV_TITLE, body=unconfirmed).render(), file=sys.stderr, flush=True)
+    try:
+        if ask is None or ask is read_line:
+            # At a terminal the question goes to stderr with the lines above
+            # it: stdout is the report's, and under `--json` a prompt
+            # there would break the document.
+            emit(ENV_QUESTION, end="", file=sys.stderr, flush=True)
+            answer = read_line("")
+        else:
+            answer = ask(ENV_QUESTION)
+    except EOFError:
+        answer = ""
+    if answer.strip().lower() not in ("y", "yes"):
+        raise Held(env_declined())
+
+
+ENV_TITLE = "this folder's .env names where the call goes, and the record does not hold it:"
+"""The title of the lines `permit_call` says before `ENV_QUESTION`."""
 
 
 def consent_for(root: Path, run_tests_flag: bool, *, say: Callable[..., None] = emit) -> tuple[Consent, bool]:
@@ -981,7 +1063,13 @@ def model_item(
     if why:
         text += f"; {doctor.source_words(selection)}"
     now = wire(root)
-    notes = [note for note in (selection.note, found.note if ours else None, ledger.key_words(now, consent)) if note]
+    key_env = selection.provider.key_env
+    # Always, when the key the call carries is the project's `.env`'s: a
+    # `.env` key outranks the one `samt setup` stored (M2 of the security
+    # review of 2026-11-25). Read from the environment and `env.origin`
+    # alone, so no store is opened to say it.
+    from_env = KEY_FROM_ENV if key_env and os.environ.get(key_env) and env_origin(key_env) is not None else None
+    notes = [note for note in (selection.note, found.note if ours else None, from_env, ledger.key_words(now, consent)) if note]
     if details:
         notes.extend(selection.passed)
     if details and ours and found.kind == "derived" and not found.confirmed:
@@ -992,6 +1080,9 @@ def model_item(
             notes.append(f"{limit} (a typed run still goes)")
     return text, tuple(notes)
 
+
+KEY_FROM_ENV = "key from ./.env"
+"""Beneath the `Model:` item whenever the call's key is the project's `.env`'s."""
 
 DERIVED_TAG = "the measured default"
 """Beside a derived model on the `Model:` item, whether or not a list confirmed it."""
@@ -1132,7 +1223,7 @@ def investigator(
     def investigate(snapshot: Snapshot, inputs: Inputs, opened: tuple[tuple[int, int], ...]) -> Proposed:
         model = resolve_model(root=root)
         flag = observe
-        permit_call(root, consent)
+        permit_call(root, consent, ask=talk.ask if talk is not None else None, say=talk.say if talk is not None else emit)
         while True:
             observing = deep_module.observing(destination(root), flag)
             def opening(full: bool) -> str:
@@ -5601,7 +5692,7 @@ def offer_probe(root: Path, consent: Consent, talk: Talk) -> None:
     if not setup_module.ask_probe(probing(talk, "checking the model, 1 call"), question):
         return
     try:
-        permit_call(root, consent)
+        permit_call(root, consent, env=False)
     except Held as exc:
         talk.say(f"samt: no probe: {exc}", file=sys.stderr)
         return
@@ -6768,7 +6859,7 @@ def measure_body(
         else:
             transcripts_at_words = str(transcripts_at)
         counted.append(f"the result goes to {measure_module.path()}; the transcripts to {transcripts_at_words}")
-        permit_call(root, consent)
+        permit_call(root, consent, ask=talk.ask, say=talk.say)
 
         def opening(full: bool) -> str:
             # The screen as it is said, and as `--details` says it (`Talk.either`).
@@ -8650,7 +8741,7 @@ def agents_body(
             body=tuple(body),
         )
     try:
-        permit_call(root, consent)
+        permit_call(root, consent, ask=talk.ask, say=talk.say)
     except Held as exc:
         talk.say(f"samt: no model call: {exc}", file=sys.stderr)
         raise typer.Exit(code=EXIT_NO_REPORT) from None
@@ -9918,7 +10009,7 @@ def next_body(
         )
     if total and model is not None:
         try:
-            permit_call(root, consent)
+            permit_call(root, consent, ask=talk.ask, say=talk.say)
         except Held as exc:
             talk.say(f"samt: no model call: {exc}", file=sys.stderr)
             raise typer.Exit(code=EXIT_NO_REPORT) from None

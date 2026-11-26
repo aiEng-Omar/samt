@@ -450,8 +450,18 @@ cap; CLAUDE.md keeps the rule's first clause and points here.
   The list grew on purpose with the table, and the lever to know about is
   `SAMT_BASE_URL`: a `.env` can point Samt at a different *server*, which is
   why `samt doctor` and the price line print the provider and its base URL
-  beside the model, before the first call. That line is the whole
-  protection for a typed run. For automatic work there is a second, found
+  beside the model, before the first call. That line was the whole
+  protection for a typed run until the security review of 2026-11-25
+  (M2): a `.env` is in the folder, which may be a branch someone else
+  wrote, so a typed run at a terminal whose provider, base URL, model or
+  key comes from the project's `.env` and is not what the destination
+  recorded at setup holds -- or with nothing recorded -- now says what the
+  `.env` set and asks `[y/N]` before anything is sent, whatever the budget
+  (`cli.permit_call`, `ledger.unconfirmed_env`; the window's `shift+c` runs
+  `samt check`'s body as the Report tab's conversation to ask it). A no is
+  `Held`, nothing sent. The screen says `key from ./.env` whenever the key
+  is the `.env`'s: it outranks the key setup stored. Setup's probe sends
+  a fixed question, no project text, and is not asked. For automatic work there is a second, found
   on 2026-10-08 when a free price for the local row covered any host a
   `.env` named: the destination — provider, model and endpoint — is
   confirmed at a terminal and sealed beside trust.json

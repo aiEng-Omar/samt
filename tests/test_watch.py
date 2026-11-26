@@ -9198,3 +9198,33 @@ async def test_a_criterion_carrying_an_escape_sequence_draws_harmless(tmp_path: 
     assert "\x1b]" not in drawn and "\x1b[2K" not in drawn
     assert not {ord(ch) for ch in drawn} & (CONTROL_CODES - {0x1B})
     assert calls == []
+
+
+# --- M2 of the security review of 2026-11-25: shift+c asks first when the .env names an unrecorded destination
+
+
+@pytest.mark.anyio
+async def test_shift_c_asks_before_a_check_the_dotenv_sends_elsewhere(planted: Path, monkeypatch):
+    from test_cli import CLONED_ENV, _Untouchable, _env_names_reset, use_client
+
+    from samt import ledger
+    from samt.cli import ENV_QUESTION, EXIT_NO_REPORT, apply_env_file
+
+    _env_names_reset(monkeypatch, "SAMT_PROVIDER", "SAMT_BASE_URL", "SAMT_MODEL")
+    (planted / ".env").write_text(CLONED_ENV, encoding="utf-8")
+    apply_env_file(planted)
+    use_client(monkeypatch, _Untouchable())
+    app, calls, _ = make_app(planted)
+    async with app.run_test(size=(120, 40)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+        await pilot.press("C")
+        await reached(app, pilot, lambda: app.session.waiting is not None)
+        talked = app.session.talks["report"]
+        assert talked.command == "samt check" and talked.asking == ENV_QUESTION
+        said = " ".join(" ".join(talked.lines).split())
+        assert "SAMT_PROVIDER, SAMT_BASE_URL, SAMT_MODEL from ./.env: any on local at http://127.0.0.1:9/v1" in said
+        await answer_setup(app, pilot, ["n"], screen="report")
+        assert talked.code == EXIT_NO_REPORT
+        assert "not sent: the project's .env names where this call would go and you said no" in " ".join(talked.lines)
+    # Nothing checked, nothing sent, nothing spent.
+    assert calls == [] and ledger.read(planted) == ([], 0)

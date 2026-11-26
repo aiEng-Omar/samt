@@ -50,7 +50,7 @@ import json
 import os
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from types import MappingProxyType
 from typing import Literal
@@ -529,6 +529,43 @@ def refusal(wire: Wire, consent: Consent) -> str | None:
     return None
 
 
+ENV_FILE_WORDS = "./.env"
+"""How a line names the project's `.env`: where the user is standing."""
+
+
+def unconfirmed_env(
+    wire: Wire, consent: Consent, named: Sequence[str], key_env: str | None, key: str | None
+) -> tuple[str, ...]:
+    """What the project's `.env` sets about this call that the record does
+    not hold, one line each; empty when it sets nothing, or nothing the
+    record does not already confirm. The question a typed run at a terminal
+    asks before sending anything (`cli.permit_call`; the security review of
+    2026-11-25, M2): a `.env` lives in the folder, which may be a branch
+    someone else wrote, and it can name the server (`SAMT_PROVIDER=local`
+    with `SAMT_BASE_URL`), the model, or a key that outranks the one stored.
+
+    `named` are the destination's names the `.env` set (`SAMT_PROVIDER`,
+    `SAMT_BASE_URL`, `SAMT_MODEL`): asked when the record holds no
+    destination or another than this call's. `key` is the digest of the
+    row's key (`key_env`) when the `.env` set it -- "" when there is no
+    binding key to digest it with -- and None when it did not: asked when
+    the record holds no key or another. Nothing recorded is nothing
+    confirmed."""
+    lines: list[str] = []
+    destination = consent.destination
+    if named and (destination is None or not destination.covers(wire.provider, wire.model, wire.base_url)):
+        recorded = (
+            "no destination is recorded for this folder"
+            if destination is None
+            else f"the one recorded is {destination.model} on {destination.provider} at {destination.base_url}"
+        )
+        lines.append(f"{', '.join(named)} from {ENV_FILE_WORDS}: {wire.where(endpoint=True)}; {recorded}")
+    if key is not None and key != consent.key_digest:
+        recorded = "no key is recorded for this folder" if consent.key_digest is None else "not the key recorded at samt setup"
+        lines.append(f"{key_env} from {ENV_FILE_WORDS}; {recorded}")
+    return tuple(lines)
+
+
 def allowed(consent: Consent, day: Day, *, wire: Wire | None = None) -> tuple[bool, str | None]:
     """May *automatic* paid work happen now? (yes/no, and why not.)
 
@@ -622,7 +659,10 @@ def permit(consent: Consent, day: Day, *, terminal: bool, wire: Wire | None = No
     asks first (protection 8).
 
     Typed at a terminal, yes: a person's act is never blocked, and the price
-    line naming the model, provider and endpoint is its protection. From a
+    line naming the model, provider and endpoint is its protection -- with
+    one question first where the project's `.env` names a destination the
+    record does not hold (`unconfirmed_env`, asked by `cli.permit_call`,
+    which a person answers; the security review of 2026-11-25, M2). From a
     process with no terminal -- a script, a coding agent's shell, an MCP
     client -- Samt cannot tell a person from an agent, so the call is an
     automatic action and `allowed` decides, `wire` in hand: it goes only to

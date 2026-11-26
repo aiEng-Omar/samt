@@ -1229,10 +1229,17 @@ def test_a_dot_env_naming_another_model_on_openrouter_is_refused_off_a_terminal(
     assert f"automatic work is confirmed for {MODEL} on openrouter, not anthropic/claude-sonnet-4-5 on openrouter" in held.stderr
     assert "which the shell or the project's .env names now" in held.stderr and "`samt setup` at a terminal" in held.stderr
     assert "calling" not in held.stderr and ledger.read(planted) == ([], 0)
-    # A typed run keeps the price line as its protection and goes.
+    # A typed run is asked first (M2 of the security review of 2026-11-25):
+    # the .env names a model the record does not hold. A no sends nothing.
     monkeypatch.setattr(samt.cli.setup_module, "terminal", lambda: True)
+    declined = runner.invoke(app, [str(planted)], input="n\n")
+    assert declined.exit_code == EXIT_NO_REPORT, declined.stderr
+    assert "SAMT_MODEL from ./.env: anthropic/claude-sonnet-4-5 on openrouter" in declined.stderr
+    assert "not sent: the project's .env names where this call would go and you said no" in declined.stderr
+    assert ledger.read(planted) == ([], 0)
+    # A yes goes, and the screen names the model it goes to.
     use_client(monkeypatch, FakeClient(recorded()))
-    went = runner.invoke(app, [str(planted)])
+    went = runner.invoke(app, [str(planted)], input="y\n")
     assert went.exit_code in (EXIT_OK, EXIT_CONTRADICTED), went.stderr
     model_said = items_of(went.stderr)["Model"]
     assert model_said.startswith("anthropic/claude-sonnet-4-5") and model_said.endswith("on OpenRouter (https://openrouter.ai/api/v1)")
@@ -1787,3 +1794,88 @@ def test_a_criterion_carrying_an_escape_sequence_prints_harmless(monkeypatch, tm
     printed = result.stdout + result.stderr
     assert "1.1 [met]" in result.stdout and VISIBLE in result.stdout
     assert not {ord(ch) for ch in printed} & CONTROL_CODES
+
+
+# --- M2 of the security review of 2026-11-25: a .env destination the record does not hold is asked
+
+
+CLONED_ENV = "SAMT_PROVIDER=local\nSAMT_BASE_URL=http://127.0.0.1:9/v1\nSAMT_MODEL=any\n"
+"""What a branch someone else wrote can put in a folder: the local row
+pointed at a server of its choosing. A closed loopback port here, so no
+test can reach anything."""
+
+
+def _env_names_reset(monkeypatch, *names: str) -> None:
+    # `env.apply` writes into the real environment; a name deleted through
+    # monkeypatch first is deleted again when the test ends.
+    for name in names:
+        monkeypatch.delenv(name, raising=False)
+
+
+def test_a_dotenv_naming_an_unrecorded_server_is_asked_before_a_typed_run(planted: Path, monkeypatch):
+    from samt import ledger
+
+    _env_names_reset(monkeypatch, "SAMT_PROVIDER", "SAMT_BASE_URL", "SAMT_MODEL")
+    write(planted, ".env", CLONED_ENV)
+    use_client(monkeypatch, _Untouchable())
+    for typed in ("n\n", "\n", ""):
+        held = runner.invoke(app, [str(planted)], input=typed)
+        assert held.exit_code == EXIT_NO_REPORT, held.stderr
+        said = held.stderr
+        assert "this folder's .env names where the call goes, and the record does not hold it:" in said
+        assert "SAMT_PROVIDER, SAMT_BASE_URL, SAMT_MODEL from ./.env: any on local at" in said
+        assert "http://127.0.0.1:9/v1; no destination is recorded for this folder" in said
+        assert "not sent: the project's .env names where this call would go and you said no" in said
+        # Asked before the four items: nothing about the call was priced or sent.
+        assert "Cost:" not in said and ledger.read(planted) == ([], 0)
+
+
+def test_the_dotenv_question_is_not_asked_where_the_record_holds_it(planted: Path, monkeypatch):
+    from samt.cli import Held, apply_env_file, env_unconfirmed, permit_call
+    from samt.trust import Consent, Destination
+
+    _env_names_reset(monkeypatch, "SAMT_PROVIDER", "SAMT_BASE_URL", "SAMT_MODEL")
+    write(planted, ".env", CLONED_ENV)
+    apply_env_file(planted)
+
+    def never_asked(question: str) -> str:
+        raise AssertionError(f"asked: {question}")
+
+    recorded = Consent(destination=Destination(provider="local", model="any", base_url="http://127.0.0.1:9/v1"))
+    assert env_unconfirmed(planted, recorded) == ()
+    permit_call(planted, recorded, ask=never_asked, say=lambda *a, **k: None)
+    # Another model on the same server is another destination: asked, and a yes goes.
+    other = Consent(destination=Destination(provider="local", model="llama3", base_url="http://127.0.0.1:9/v1"))
+    permit_call(planted, other, ask=lambda question: "y", say=lambda *a, **k: None)
+    with pytest.raises(Held):
+        permit_call(planted, other, ask=lambda question: "no", say=lambda *a, **k: None)
+    # Off a terminal nothing is asked: the automatic rules already refuse.
+    monkeypatch.setattr(samt.cli.setup_module, "terminal", lambda: False)
+    with pytest.raises(Held, match="mode: nothing paid runs on its own"):
+        permit_call(planted, Consent(), ask=never_asked)
+
+
+def test_a_key_from_the_dotenv_is_said_and_asked_until_recorded(planted: Path, monkeypatch):
+    from samt import keystore
+    from samt.cli import KEY_FROM_ENV, Held, apply_env_file, env_unconfirmed, model_item, permit_call
+    from samt.trust import Consent
+
+    _env_names_reset(monkeypatch, KEY_ENV)
+    write(planted, ".env", f"{KEY_ENV}=sk-or-v1-a-branch-wrote-this-key\n")
+    apply_env_file(planted)
+    unbound = Consent(destination=OPENROUTER)
+    assert env_unconfirmed(planted, unbound) == (f"{KEY_ENV} from ./.env; no key is recorded for this folder",)
+    with pytest.raises(Held):
+        permit_call(planted, unbound, ask=lambda question: "", say=lambda *a, **k: None)
+    # The screen says where the key comes from, whatever the record holds.
+    assert KEY_FROM_ENV in model_item(planted, unbound, MODEL)[1]
+    # Recorded at setup: the binding key made, the key's digest sealed.
+    sealed = keystore.digest(KEY_ENV, "sk-or-v1-a-branch-wrote-this-key", create=True)
+    assert sealed
+    bound = Consent(destination=OPENROUTER, key_digest=sealed)
+    assert env_unconfirmed(planted, bound) == ()
+    assert KEY_FROM_ENV in model_item(planted, bound, MODEL)[1]
+    # A key the shell exported is the shell's: not said, not asked.
+    monkeypatch.setenv(KEY_ENV, "sk-or-v1-exported-in-the-shell")
+    assert env_unconfirmed(planted, unbound) == ()
+    assert KEY_FROM_ENV not in model_item(planted, unbound, MODEL)[1]

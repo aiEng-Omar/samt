@@ -258,8 +258,12 @@ def test_the_cli_reads_the_key_from_the_projects_env_file(monkeypatch, tmp_path:
     os.environ.pop(KEY, None)
     write_env(root, f"{KEY}={SECRET}\n")
     use_client(monkeypatch, FakeClient(tool_call(proposal(GOOD_CLAIM))))
-    result = runner.invoke(app, [str(root)])
+    # Nothing recorded for this folder: a typed run says the key is the
+    # .env's and asks first (M2 of the security review of 2026-11-25).
+    result = runner.invoke(app, [str(root)], input="y\n")
     assert result.exit_code == 0, result.stderr
+    assert f"{KEY} from ./.env; no key is recorded for this folder" in result.stderr
+    assert "key from ./.env" in result.stderr
     assert os.environ[KEY] == SECRET  # the run had a credential to use
     assert SECRET not in result.stdout and SECRET not in result.stderr
 
@@ -272,8 +276,10 @@ def test_a_model_named_in_the_env_file_reaches_the_request(monkeypatch, tmp_path
     write_env(root, f"{MODEL}=anthropic/claude-3.5-haiku\n")
     client = FakeClient(tool_call(proposal(GOOD_CLAIM)))
     use_client(monkeypatch, client)
-    result = runner.invoke(app, [str(root), "--json"])
+    # Asked first: the .env names a model no record holds (M2).
+    result = runner.invoke(app, [str(root), "--json"], input="y\n")
     assert result.exit_code == 0, result.stderr
+    assert f"{MODEL} from ./.env: anthropic/claude-3.5-haiku on openrouter" in result.stderr
     assert client.calls[0]["model"] == "anthropic/claude-3.5-haiku"
     assert json.loads(result.stdout)["schema_version"] == 10
 

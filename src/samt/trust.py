@@ -89,7 +89,9 @@ class Destination(BaseModel):
     model, one endpoint, confirmed at a terminal by `samt setup` and sealed
     here. A model call from a process with no terminal goes only here; a
     `.env` or a shell naming any other is refused before the call, both
-    named. A typed run keeps the price line as its protection and goes.
+    named. A typed run keeps the price line as its protection and goes --
+    asked `[y/N]` first when the project's `.env` names a provider, base URL,
+    model or key this record does not hold (`cli.permit_call`).
 
     All three because each one moves the text. The row is the company; the
     endpoint is the server, which on the local row a project's `.env` may

@@ -21,7 +21,11 @@ provider, the model, and the two that choose the provider and — for a local
 server — its address. That last one is the lever to know about: a `.env` can
 point Samt at a different *server*, which is why `samt doctor` and the price
 line print the provider and its base URL beside the model before the first
-call. For a typed run that line is the whole protection. For automatic work
+call. For a typed run that line was the whole protection until the
+security review of 2026-11-25 (M2): now a typed run at a terminal whose
+provider, base URL, model or key comes from this file, and is not what the
+destination recorded at setup holds, says so and asks `[y/N]` before
+anything is sent (`cli.permit_call`). For automatic work
 there is a second: the destination (`trust.Destination`: one provider, one
 model, one endpoint) is confirmed at a terminal and sealed beside
 trust.json, so a `.env` naming another server or another model sends

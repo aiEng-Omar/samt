@@ -234,6 +234,7 @@ from samt.cli import (
     seal_body,
     sealed_tab,
     check_body,
+    env_unconfirmed,
     converse,
     doctor_body,
     first_run_body,
@@ -654,6 +655,27 @@ def next_run(run_tests: bool, timeout: float | None, checked: Callable[[Run], No
     command = "samt next" + (" --run-tests" if run_tests else "") + (f" --timeout {timeout:g}" if timeout is not None else "")
     return command, lambda root, talk: next_body(
         root, run_tests=run_tests, timeout=timeout, template=False, details=False, talk=talk, checked=checked
+    )
+
+
+def check_run(run_tests: bool, timeout: float | None, checked: Callable[[Run], None]) -> tuple[str, Callable[[Path, Talk], None]]:
+    """`shift+c` as the Report tab's conversation, when the project's `.env`
+    names a destination the record does not hold (`cli.env_unconfirmed`):
+    `samt check` with the window's flags and its body `cli.check_body`,
+    whose gate (`cli.permit_call`) says what the `.env` set and asks `[y/N]`
+    before anything is sent, as at the command line; a yes goes on to the
+    same screen and run, handed to `checked` once recorded."""
+    command = "samt check" + (" --run-tests" if run_tests else "") + (f" --timeout {timeout:g}" if timeout is not None else "")
+    return command, lambda root, talk: check_body(
+        root,
+        run_tests=run_tests,
+        timeout=timeout,
+        deep=False,
+        observe=None,
+        details=False,
+        json_output=False,
+        talk=talk,
+        checked=checked,
     )
 
 
@@ -5571,8 +5593,27 @@ class WatchApp(App[None]):
             self.session.note = f"automatic run held: {why}"
 
     def action_check(self) -> None:
+        if self._env_asks():
+            # The project's `.env` names a destination the record does not
+            # hold (M2 of the security review of 2026-11-25): the check runs
+            # as `samt check`'s body on the Report tab, whose gate says what
+            # the `.env` set and asks `[y/N]` before anything is sent.
+            self.session.on_open("phases")
+            self.session.on_pane_tab("phases", "report")
+            self._command(*check_run(self._typed_run_tests, self._typed_timeout, self._checked_from_thread))
+            return
         self._start(self.session.on_check_requested())
         self._render()
+
+    def _env_asks(self) -> bool:
+        """Would `shift+c` call a model whose destination the project's
+        `.env` names and the record does not hold? Unknown before the first
+        look counts as a call. Nothing in flight, and a goal to check."""
+        session = self.session
+        if session.busy is not None or FINAL_RESULT in session.missing or session.model_needed is False:
+            return False
+        consent, _ = load_trust(session.root)
+        return bool(env_unconfirmed(session.root, consent))
 
     def action_look(self) -> None:
         self._start(self.session.on_look_typed())
