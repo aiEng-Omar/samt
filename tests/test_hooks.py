@@ -601,7 +601,7 @@ SCRIPT_DIGESTS = {
     Baked("/home/u/.local/bin/samt", None): "cc58cf6436029f1bf8153fdc8ecb316fb975b9dcee994f94b4aa52b73fdabab0",
     Baked(None, "samt"): "6e559159bccd918f162f7f3f1f00134233b13517ec43a9b1dae31ecef6461c56",
 }
-"""sha256 of `script(which)` as it was at 136a48b, before the pre-commit
+"""sha256 of `script(which)` as it was at 43d73f9, before the pre-commit
 wrote anything: every hook already installed gets the change on upgrade with
 nothing reinstalled, so the script itself must not change."""
 

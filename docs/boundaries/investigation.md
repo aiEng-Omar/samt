@@ -20,7 +20,7 @@ for the answer key. Thirteen rules:
   execution", applied here), and Automatic mode never adds it on its own. The planned rule for observations, applied to the first agent
   with tools: off by default until measured. `--help` said *experimental*
   until a recorded live transcript passed the measure below; one did
-  (`tests/fixtures/deep/quoted.json`, commit b5f78ed), and the word is
+  (`tests/fixtures/deep/quoted.json`, commit 9c9a67f), and the word is
   gone. Typed-only stands.
 - **Only the open criteria, and never a goal code checks end to end.** The
   question is the one `full_run` already asks (`Anchoring.open`). Nothing
@@ -181,7 +181,7 @@ for the answer key. Thirteen rules:
   eight goldens, so the tests are measuring it. One live model is measured
   once: `test_record_deep_transcript`, the one sanctioned live run
   (`SAMT_RECORD=1`, up to five calls), recorded a transcript on the
-  `quoted` golden (`tests/fixtures/deep/quoted.json`, commit b5f78ed) —
+  `quoted` golden (`tests/fixtures/deep/quoted.json`, commit 9c9a67f) —
   two model calls, and both quotes the gate admitted are logic lines, not
   imports or filler — and its replay passes the same `stronger`, ends
   inside its budget and accuses nothing on the tree as it stands. Still

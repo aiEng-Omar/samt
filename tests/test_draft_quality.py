@@ -930,7 +930,7 @@ SCORED: dict[tuple[str, str], Metrics] = {
     # Recorded 2026-11-21 on the prompt of fix/trials-draft-next-window (a
     # line to reach is false today; one behaviour, one symbol; a principle
     # never a behaviour). Up from the 2026-11-11 runs on the prompt at
-    # 99aacda (run1 7/19, run2 10/19, tested 3/9 on both, leaks 2 on both,
+    # 141809c (run1 7/19, run2 10/19, tested 3/9 on both, leaks 2 on both,
     # one existence-only line in run2). run1 17/19, tested 5/9, leaks 1;
     # run2 13/19, tested 0/9, leaks 2; no inverted rule on either. Both
     # stay below the bar: behaviour recall under 0.9 (17/19 is 0.89) and a
@@ -947,7 +947,7 @@ SCORED: dict[tuple[str, str], Metrics] = {
 }
 """The recorded runs' metrics, pinned equal to what the transcripts derive
 (as `measure.MEASURED` is to its fixtures). The "before" runs of
-2026-10-27 were recorded on the prompt at 045b31f and are in
+2026-10-27 were recorded on the prompt at 7d98e7c and are in
 the plan, "The before table"; their transcripts no
 longer parse under this schema and were removed with their entries."""
 

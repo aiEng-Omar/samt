@@ -1,7 +1,7 @@
 """One real run of samt on its own repo, replayed: prose in backticks is not a symbol.
 
 `fixtures/self_run_20261001.json` is the `phases` of a full run recorded in
-this repo's history on 2026-10-01 (commit 5022a36): every criterion's text as
+this repo's history on 2026-10-01 (commit 187d113): every criterion's text as
 it stood, the claims the model sent, the verdicts the verifier issued. The
 report that run printed was wrong. 8.1 and 10.1 are command lines whose prose
 backticks keys and commands -- `r`, `!`, `samt .`, `[unexamined]`, `samt
