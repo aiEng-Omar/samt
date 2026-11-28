@@ -1,4 +1,4 @@
-# <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/aiEng-Omar/samt/main/docs/images/logo-dark-mode.png"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/aiEng-Omar/samt/main/docs/images/logo-light-mode.png"><img src="https://raw.githubusercontent.com/aiEng-Omar/samt/main/docs/images/logo-light-mode.png" alt="samt logo" height="40"></picture> samt
+# <img src="https://raw.githubusercontent.com/aiEng-Omar/samt/main/docs/images/logo.png" alt="samt logo" height="64"> samt
 
 **Your coding agent says it is done. samt checks whether it really is.**
 
