@@ -73,7 +73,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
-from samt import trust
+from samt import replace_file, trust
 
 SERVICE = "samt"
 """The service name every entry is stored under; the user name is the
@@ -396,7 +396,7 @@ def _write_private(path: Path, data: bytes) -> None:
         handle = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _FLAGS, 0o600)
         with os.fdopen(handle, "wb") as stream:
             stream.write(data)
-        os.replace(temp, path)
+        replace_file(temp, path)
     except OSError as exc:
         try:
             os.unlink(temp)

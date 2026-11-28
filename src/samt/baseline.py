@@ -53,7 +53,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from samt import reads, screen, trust
+from samt import reads, replace_file, screen, trust
 from samt.models import (
     ContainsEvidence,
     CriterionReport,
@@ -672,7 +672,7 @@ def write_bytes(path: Path, payload: bytes) -> None:
     temp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
     try:
         temp.write_bytes(payload)
-        os.replace(temp, path)
+        replace_file(temp, path)
     except OSError:
         try:
             temp.unlink()

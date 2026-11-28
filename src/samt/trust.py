@@ -67,6 +67,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from samt import replace_file
+
 APP = "samt"
 FILE = "trust.json"
 TRUST_VERSION = 1
@@ -505,6 +507,6 @@ def _write(trust: Trust, seals: _Seals) -> None:
         for target, content in ((where, payload), (where.with_name(SEAL), sealed)):
             temp = target.with_name(f"{target.name}.{os.getpid()}.tmp")
             temp.write_bytes(content)
-            os.replace(temp, target)
+            replace_file(temp, target)
     except OSError as exc:
         raise TrustError(f"{where} could not be written: {exc}") from None

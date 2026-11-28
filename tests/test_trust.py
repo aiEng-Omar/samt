@@ -218,6 +218,49 @@ def test_pause_all_wins_over_every_project_and_resume_all_clears_it(tmp_path):
     assert not load(a)[0].paused and not load(b)[0].paused and not trust.paused_all()
 
 
+def test_a_pause_lands_while_another_reader_has_the_seal_open(tmp_path):
+    # Found on 2026-11-28, `samt watch`'s test on a GitHub Windows runner:
+    # Windows refuses to replace a file another handle has open (WinError 5),
+    # where POSIX replaces it under the reader. The writer waits it out.
+    import threading
+
+    import samt
+
+    save(tmp_path, Consent(mode="balanced"), now=NOW)
+    seal = trust.path().with_name(trust.SEAL)
+    reader = open(seal, "rb")
+    threading.Timer(10 * samt.REPLACE_WAIT, reader.close).start()
+    try:
+        pause(tmp_path)
+    finally:
+        reader.close()
+    assert load(tmp_path)[0].paused
+
+
+def test_a_replace_refused_past_the_wait_or_off_windows_raises_as_os_replace_does(monkeypatch, tmp_path):
+    import samt
+
+    tries = []
+    raised: list[OSError] = [PermissionError(13, "Access is denied")]
+
+    def refused(source, target):
+        tries.append(1)
+        raise raised[0]
+
+    monkeypatch.setattr(os, "replace", refused)
+    monkeypatch.setattr(samt, "REPLACE_WAIT", 0)
+    with pytest.raises(PermissionError):
+        samt.replace_file(tmp_path / "a", tmp_path / "b")
+    # Windows waits a refusal out, so many tries; POSIX never refuses for a reader.
+    assert len(tries) == (samt.REPLACE_TRIES if sys.platform == "win32" else 1)
+    # Any other error is never waited on.
+    tries.clear()
+    raised[0] = FileNotFoundError(2, "gone")
+    with pytest.raises(FileNotFoundError):
+        samt.replace_file(tmp_path / "a", tmp_path / "b")
+    assert len(tries) == 1
+
+
 def test_pause_needs_a_project_or_all():
     with pytest.raises(TrustError, match="--all"):
         pause(None)

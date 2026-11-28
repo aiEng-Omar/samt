@@ -3728,6 +3728,7 @@ cannot be contradicted by a failing command.
 - 2026-11-28 -- `samt hooks` run by uvx says the hook runs uvx (found by the first public CI run's package job; offline, no model called), on the `fix/first-public-ci` branch: `src/samt/hooks.py` -- `runs` no longer counts a `samt` on PATH under a cache (`ephemeral`): uvx puts its own environment's launcher on the PATH of the samt it runs and of nothing else, so the status named that path, "NOT the samt printing this", where the hook falls through to `uvx --from samt samt`; `tests/test_hooks.py` -- new `test_status_run_by_uvx_says_the_hook_runs_uvx_not_the_launcher_uvx_put_on_its_path`.
 - 2026-11-28 -- the package job's hooks step checks what the status says (the first public CI run failed it on every system; offline, no model called), on the `fix/first-public-ci` branch: `.github/workflows/ci.yml` -- the project gets its own `.claude/` (a runner has no Claude Code, so no stop hook was installed); the counts are `(this samt)` once and `claude stop hook installed; runs the same` once, as `tests/test_hooks.py` pins, where it counted two; `said` counts a phrase in the status's words joined, since the screen wraps at 80 columns and a runner's venv path broke `(this samt)` across two lines; the cache check is an `if` and the settings file must exist, since bash -e never stopped at the `!`-negated grep.
 - 2026-11-28 -- the real-git ownership test runs git with no system or global config (it failed on every job of the first public CI run; offline, no model called), on the `fix/first-public-ci` branch: `tests/test_reads.py` -- `test_real_git_s_refusal_of_a_repository_another_user_owns_is_said_with_its_fix` sets `GIT_CONFIG_GLOBAL` to an empty file and `GIT_CONFIG_NOSYSTEM`, since every GitHub runner image trusts all folders (`safe.directory = *`) and git then never refused.
+- 2026-11-28 -- a file rewritten whole lands on Windows while another handle has it open (found by `samt watch`'s pause test on a GitHub Windows runner, WinError 5 on `trust.seal`; offline, no model called), on the `fix/first-public-ci` branch: `src/samt/__init__.py` -- new `replace_file`: `os.replace`, tried again on Windows every `REPLACE_WAIT` seconds, `REPLACE_TRIES` times, while it raises `PermissionError`; any other error, and the last refusal, raise as before; `src/samt/trust.py`, `ledger.py`, `keystore.py`, `vault.py`, `measure.py`, `history.py`, `baseline.py`, `bearing.py`, `draft.py` -- every temp-then-replace write uses it; `tests/test_trust.py` -- new `test_a_pause_lands_while_another_reader_has_the_seal_open` and `test_a_replace_refused_past_the_wait_or_off_windows_raises_as_os_replace_does`.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -3886,7 +3887,7 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 765 files in 193 directories; 3140 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
+- 765 files in 193 directories; 3142 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
 - languages by extension: 273 .json, 268 .py, 144 .md, 40 .txt, 10 (no extension), 6 .reflog, 3 .cs, 3 .php, 2 .java, 2 .rb, 2 .swift, 2 .ts, 2 .yml, 1 .example, 1 .kt, 1 .lock, 1 .png, 1 .prompt, 1 .svg, 1 .toml, 1 .tsx
 - `./` — 13 files here
 - `.github/` — 5 files; 2 subdirectories: scripts, workflows (6 top-level symbols)
@@ -3895,9 +3896,9 @@ Observations, not claims: nothing here says an acceptance criterion is met.
 - `docs/` — 25 files; 2 subdirectories: boundaries, images; 2 files here: guide.md, launch-notes.md
 - `docs/boundaries/` — 21 files
 - `docs/images/` — 2 files: caught.svg, logo.png
-- `src/` — 335 files, 25 test functions; 1 subdirectory: samt (1905 top-level symbols)
-- `src/samt/` — 335 files, 25 test functions; 2 subdirectories: agent_baselines, goldens; 43 files here (1905 top-level symbols)
-- `tests/` — 387 files, 3115 test functions; 2 subdirectories: fixtures, golden; 66 files here (3886 top-level symbols)
+- `src/` — 335 files, 25 test functions; 1 subdirectory: samt (1906 top-level symbols)
+- `src/samt/` — 335 files, 25 test functions; 2 subdirectories: agent_baselines, goldens; 43 files here (1906 top-level symbols)
+- `tests/` — 387 files, 3117 test functions; 2 subdirectories: fixtures, golden; 66 files here (3888 top-level symbols)
 - `tests/fixtures/` — 234 files; 11 subdirectories: agents, deep, draft, gemini, golden, hooks, next, observe, pick, plain, probe; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 87 files, 117 test functions; 1 subdirectory: expected; 8 files here: __init__.py, test_agent_goldens.py, test_agents_measured.py, test_golden.py, test_investigated.py, test_next_recorded.py, test_observed.py, test_pick_recorded.py (200 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted

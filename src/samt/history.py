@@ -80,7 +80,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from samt import languages, screen
+from samt import languages, replace_file, screen
 from samt.models import (
     CriterionReport,
     Report,
@@ -277,7 +277,7 @@ def write(
     temp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
     try:
         temp.write_bytes(payload)
-        os.replace(temp, path)
+        replace_file(temp, path)
     except OSError:
         try:
             temp.unlink()

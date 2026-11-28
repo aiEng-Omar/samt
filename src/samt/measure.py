@@ -69,7 +69,7 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from samt import trust
+from samt import replace_file, trust
 from samt.models import FINDING_KINDS, Finding, Observation, Report  # noqa: F401 -- FINDING_KINDS is re-exported
 from samt.providers import PROVIDERS
 from samt.trust import Destination, Price
@@ -1288,7 +1288,7 @@ def seal_transcript(path: Path, payload: bytes) -> str | None:
         where.parent.mkdir(parents=True, exist_ok=True)
         temp = where.with_name(f"{where.name}.{os.getpid()}.tmp")
         temp.write_bytes(content.encode("utf-8"))
-        os.replace(temp, where)
+        replace_file(temp, where)
     except OSError as exc:
         return f"{where} could not be written: {exc}"
     return None
@@ -1505,7 +1505,7 @@ def _write(measured: Measured, entries: Mapping[str, str], pairs: Mapping[str, s
         for target, content in ((where, payload), (where.with_name(SEAL), sealed)):
             temp = target.with_name(f"{target.name}.{os.getpid()}.tmp")
             temp.write_bytes((content + "\n").encode("utf-8"))
-            os.replace(temp, target)
+            replace_file(temp, target)
     except OSError as exc:
         raise trust.TrustError(f"{where} could not be written: {exc}") from None
     return where

@@ -68,7 +68,7 @@ from typing import Annotated, Any, Literal, Union
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from samt import screen
+from samt import replace_file, screen
 from samt.init import Runner, detect_runner
 from samt.languages import PROBED, for_path, probeable
 from samt.loader import FINAL_RESULT, PROJECT_STATE, unwritable
@@ -1272,7 +1272,7 @@ def write(root: Path, text: str, expected: bytes | None) -> None:
     try:
         with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as file:
             file.write(text)
-        os.replace(temp, path)
+        replace_file(temp, path)
     except OSError as exc:
         try:
             os.unlink(temp)

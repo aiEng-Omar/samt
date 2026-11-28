@@ -57,7 +57,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from samt import screen, trust
+from samt import replace_file, screen, trust
 from samt.trust import NO_LIMIT, Consent, Price
 
 DIRECTORY = "spend"
@@ -335,7 +335,7 @@ def _prune(where: Path, keep_days: int, now: datetime) -> str | None:
         ]
         temp = where.with_name(f"{where.name}.{os.getpid()}.tmp")
         temp.write_bytes(b"".join(line + b"\n" for line in kept))
-        os.replace(temp, where)
+        replace_file(temp, where)
     except (OSError, ValueError):
         return None  # pruning is a courtesy; the line is already written
     return None

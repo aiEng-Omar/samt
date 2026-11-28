@@ -53,7 +53,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from samt import replica, trust
+from samt import replace_file, replica, trust
 from samt.models import SEALED_ID, Phase, TestPassesEvidence, path_tokens, quoted_commands
 
 DIRECTORY = "sealed"
@@ -358,7 +358,7 @@ def _write(path: Path, payload: bytes) -> None:
     temp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
     try:
         temp.write_bytes(payload)
-        os.replace(temp, path)
+        replace_file(temp, path)
     except OSError:
         try:
             temp.unlink()

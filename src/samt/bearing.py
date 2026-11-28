@@ -60,7 +60,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from samt import languages, replica, trust
+from samt import languages, replace_file, replica, trust
 from samt.models import (
     ClaimResult,
     Inputs,
@@ -281,7 +281,7 @@ def write_turns(root: Path, turns: Mapping[str, int]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     partial = path.with_name(path.name + ".partial")
     partial.write_text(json.dumps({"project": trust.key(root), "turns": dict(turns)}, sort_keys=True), encoding="utf-8")
-    os.replace(partial, path)
+    replace_file(partial, path)
 
 
 def _suffix(path: str) -> str:
