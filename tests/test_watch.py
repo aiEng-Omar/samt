@@ -5403,6 +5403,9 @@ async def test_a_paragraph_pasted_at_the_description_arrives_whole(tmp_path: Pat
         await start_on_home(app, pilot, "draft")
         await answer_setup(app, pilot, ["y"], screen="home", end=False)
         await reached(app, pilot, lambda: app.session.waiting is not None and app.session.waiting.asking == "> ")
+        # The question waits before its field has focus: on a loaded runner
+        # `app.focused` was still the transcript (the first public CI run).
+        await reached(app, pilot, lambda: isinstance(app.focused, samt.watch.AnswerField))
         field = app.focused
         count = len(app.session.talks["home"].lines)
         field.post_message(Paste("a todo app\r\n\r\nthat keeps items\n    across restarts\n"))
