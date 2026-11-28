@@ -962,10 +962,17 @@ def test_git_that_cannot_answer_is_one_line_with_git_s_reason_and_its_fix(monkey
 @needs_git
 def test_real_git_s_refusal_of_a_repository_another_user_owns_is_said_with_its_fix(monkeypatch, tmp_path: Path):
     # git's own switch for its ownership check: the repository is taken as
-    # another user's, as WSL's /mnt/c or a shared drive can be.
+    # another user's, as WSL's /mnt/c or a shared drive can be. No system or
+    # global config: every GitHub runner image trusts all folders
+    # (`safe.directory = *`, in /etc/gitconfig on Ubuntu, --system on
+    # Windows, --global on macOS), and git then never refuses (the first
+    # public CI run, 2026-11-28).
     from samt.cli import with_ignores
 
     root = git_project(tmp_path / "project")
+    (tmp_path / "empty.gitconfig").write_bytes(b"")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "empty.gitconfig"))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
     monkeypatch.setenv("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1")
     told = with_ignores(root, take(root))
     assert told.ignored is None
