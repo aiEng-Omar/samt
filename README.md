@@ -1,12 +1,10 @@
-<img src="https://raw.githubusercontent.com/aiEng-Omar/samt/main/docs/images/logo-beige-on-black-1024.png" alt="samt logo" width="120">
-
-# samt
+# <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/aiEng-Omar/samt/main/docs/images/logo-dark-mode.png"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/aiEng-Omar/samt/main/docs/images/logo-light-mode.png"><img src="https://raw.githubusercontent.com/aiEng-Omar/samt/main/docs/images/logo-light-mode.png" alt="samt logo" height="40"></picture> samt
 
 **Your coding agent says it is done. samt checks whether it really is.**
 
-<img src="https://raw.githubusercontent.com/aiEng-Omar/samt/main/docs/images/caught.svg" alt="The samt window. The agent's notes say save() is done. The code has no save(). samt shows CONTRADICTED in red." width="100%">
+<img src="https://raw.githubusercontent.com/aiEng-Omar/samt/main/docs/images/caught.svg" alt="The samt window. The agent's notes say save() is done. The code has no save(). samt shows CONTRADICTED at the top." width="100%">
 
-*The agent's notes say `save()` is done. The code has no `save()`. samt says so, in red.*
+*The agent's notes say `save()` is done. The code has no `save()`. samt says so, at the top.*
 
 ## Start
 

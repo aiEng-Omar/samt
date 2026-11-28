@@ -28,9 +28,11 @@ def text() -> str:
 
 
 def links(markdown: str) -> list[str]:
-    """Every Markdown link target and every `<img src>` in the page."""
+    """Every Markdown link target, every `<img src>` and every `<source
+    srcset>` in the page."""
     found = re.findall(r"\]\(([^)\s]+)\)", markdown)
     found += re.findall(r'<img\s[^>]*src="([^"]+)"', markdown)
+    found += re.findall(r'<source\s[^>]*srcset="([^"]+)"', markdown)
     return found
 
 
