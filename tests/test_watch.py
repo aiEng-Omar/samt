@@ -8848,6 +8848,11 @@ def test_the_clock_moves_once_a_second_and_says_how_long_a_stage_has_run():
     assert clocked("Checking", 100.0, now=142.0) == "Checking · 0:42"
     s = session()
     s.on_started(Tier.CHECK)
+    # A start the clock can add to exactly: `time.monotonic()` counts from
+    # boot, and on a fresh runner `started_at + 61` crossed a power of two,
+    # rounded down, and read 1:00 (the first public CI run, 2026-11-28).
+    assert s.started_at is not None
+    s.started_at = 1000.0
     s.telling = "running the tests, 3 of 10"
     assert running_words(s, now=s.started_at + 42) == "Checking · running the tests, 3 of 10 · 0:42"
     s.after(Tier.CHECK)
@@ -8856,6 +8861,7 @@ def test_the_clock_moves_once_a_second_and_says_how_long_a_stage_has_run():
     # A command's verb, its stage, its clock; a question waiting has no clock.
     s.on_talk("agents", "samt agents")
     s.on_started(Tier.COMMAND)
+    s.started_at = 2000.0
     s.on_went("conformance, 1 of 3, round 2")
     assert running_words(s, now=s.started_at + 61) == "Agents · conformance, 1 of 3, round 2 · 1:01"
     s.on_asked("Run it? [y/N] ", False)
