@@ -191,14 +191,27 @@ jobs:
       # real; move the venv away and the hook names what it tried and passes;
       # install from a uvx run of the wheel and nothing under the cache is
       # written, the status saying the hook runs uvx.
+      # A runner has no Claude Code: the project's own `.claude/` is what
+      # makes `--install` write its stop hook beside the pre-commit. The
+      # status names what the first hook runs and says `runs the same` for
+      # the second (test_hooks pins it). It is a screen wrapped at 80
+      # columns, and a runner's venv path is long enough to break `(this
+      # samt)` across two lines (the first public runs, 2026-11-28): `said`
+      # counts a phrase in the screen's words joined, never per line. A
+      # check that must fail the step is an `if`: bash -e never stops at a
+      # `!`-negated command.
       - name: The installed hooks find samt, and say so when they cannot
         run: |
+          said() { tr -s ' \r\n' ' ' | grep -oF "$1" | wc -l | tr -d ' '; }
           cd "$RUNNER_TEMP/throwaway"
           git init -q project
+          mkdir project/.claude
           "$BIN/samt" sync --write project
           "$BIN/samt" hooks --install project
           "$BIN/samt" hooks project
-          test "$("$BIN/samt" hooks project | grep -c '(this samt)')" = 2
+          "$BIN/samt" hooks project > status.txt
+          test "$(said '(this samt)' < status.txt)" = 1
+          test "$(said 'claude stop hook installed; runs the same' < status.txt)" = 1
           (cd project && sh .git/hooks/pre-commit)
           mv "$RUNNER_TEMP/venv" "$RUNNER_TEMP/venv.away"
           (cd project && sh .git/hooks/pre-commit 2> ../hook.err; echo "exit $?" > ../hook.code)
@@ -209,9 +222,14 @@ jobs:
           uvx --from "$GITHUB_WORKSPACE"/dist/*.whl samt hooks --install project
           grep -q '^SAMT_UVX="samt"$' project/.git/hooks/pre-commit
           grep -q '^SAMT_LAUNCHER=""$' project/.git/hooks/pre-commit
-          ! grep -q 'archive-v0' project/.git/hooks/pre-commit project/.claude/settings.local.json
+          test -f project/.claude/settings.local.json
+          if grep -q 'archive-v0' project/.git/hooks/pre-commit project/.claude/settings.local.json; then
+            echo "::error::a hook names a path under uv's cache"; exit 1
+          fi
           uvx --from "$GITHUB_WORKSPACE"/dist/*.whl samt hooks project
-          test "$(uvx --from "$GITHUB_WORKSPACE"/dist/*.whl samt hooks project | grep -c 'runs uvx --from samt samt')" = 2
+          uvx --from "$GITHUB_WORKSPACE"/dist/*.whl samt hooks project > status.txt
+          test "$(said 'runs uvx --from samt samt' < status.txt)" = 1
+          test "$(said 'claude stop hook installed; runs the same' < status.txt)" = 1
 
       # The two runners this machine's suite cannot run (the plan, "Changed while building"): every image has Ruby and
       # PHP with Composer, so `rake test` and `composer test` run here for
