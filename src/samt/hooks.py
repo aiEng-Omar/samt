@@ -1512,8 +1512,15 @@ OLDER_INTERPRETER = (
 
 def runs(which: Baked) -> str:
     """The status words for a hook carrying `which`: what it would run from
-    here, and whether that is the samt printing this."""
-    found = resolve(which, programs.find("samt"), programs.find("uvx") is not None)
+    here, and whether that is the samt printing this. A `samt` on PATH under
+    a cache is not counted: `uvx` puts its own environment's launcher on the
+    PATH of the samt it runs, and of nothing else -- git and the agents
+    never see it, so the hook falls through to uvx (found by the package
+    job's first run, 2026-11-28)."""
+    on_path = programs.find("samt")
+    if on_path is not None and ephemeral(on_path):
+        on_path = None
+    found = resolve(which, on_path, programs.find("uvx") is not None)
     if found.kind == "none":
         return f"BROKEN: nothing to run -- tried {which.tried}; `samt hooks --install` rewrites it"
     if found.kind == "uvx":

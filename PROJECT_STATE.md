@@ -3725,6 +3725,7 @@ cannot be contradicted by a failing command.
 - 2026-11-27 -- step 9 of the plan, the public history's cut (offline, no model called, nothing pushed), on the `launch-cut` branch of a filtered copy: the history was rewritten with git-filter-repo so that the plans, the ideas list, the record of what shipped, CLAUDE.md and its test and fixtures are in no commit, and their names are rewritten in every file and commit message ("the plan", "the plans", "the ideas list", "the record of what shipped"), and so is the Windows account's home folder; five commits that touched only those files are gone, and every commit id changed. `CONTRIBUTING.md` -- new: setup and tests, recording a fixture, the one rule, the boundaries table (one row per file under `docs/boundaries/`), pull requests and where a security problem is reported; `tests/test_contributing.py` -- new: the table lists every file under `docs/boundaries/` and only those, once each; `PROJECT_STATE.md`, `docs/boundaries/investigation.md`, `tests/test_self_run.py`, `tests/test_hooks.py`, `tests/test_draft_quality.py` -- the commit ids they cite mapped to the rewritten ids (`68cf815`, a dropped commit, to its parent's, the same code), test data left as it was; `PROJECT_STATE.md` -- this line, and samt's part refreshed by `samt sync --write`.
 - 2026-11-27 -- the logo beside the title (offline, no model called), on the `readme-logo` branch: `docs/images/logo-dark-mode.png` -- new: the mark cut out of its black square, transparent, in its own three tones, cropped to the mark; `docs/images/logo-light-mode.png` -- new: the same cut, each tone darkened in its own hue to stand on white with the contrast it had on black; `docs/images/logo-beige-on-black-1024.png` -- removed; `README.md` -- the logo in the title line, a `<picture>` that picks by `prefers-color-scheme` with the light one as the `<img>` fallback, 40 px high; the picture's alt text and its caption say "at the top" where they said "in red"; `tests/test_readme.py` -- a `<source srcset>` counts as a link, so the logo's addresses are held to full https and to files that exist.
 - 2026-11-27 -- one logo for both themes (offline, no model called), on `main` as asked: `docs/images/logo.png` -- new: the original mark cut out of its black square in its own three tones, transparent, with a hairline outline in the waist's taupe (one CSS pixel at 64 px high) so the near-white tip shows on white; `docs/images/logo-dark-mode.png`, `docs/images/logo-light-mode.png` -- removed; `README.md` -- the title's `<picture>` replaced by one `<img>` of `logo.png`, 64 px high, beside the word samt.
+- 2026-11-28 -- `samt hooks` run by uvx says the hook runs uvx (found by the first public CI run's package job; offline, no model called), on the `fix/first-public-ci` branch: `src/samt/hooks.py` -- `runs` no longer counts a `samt` on PATH under a cache (`ephemeral`): uvx puts its own environment's launcher on the PATH of the samt it runs and of nothing else, so the status named that path, "NOT the samt printing this", where the hook falls through to `uvx --from samt samt`; `tests/test_hooks.py` -- new `test_status_run_by_uvx_says_the_hook_runs_uvx_not_the_launcher_uvx_put_on_its_path`.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -3878,12 +3879,12 @@ the draft offered with that key, `samt doctor`, `samt setup --show`,
 Non-negotiables, evidence types table, verdict names, scope boundaries: see CLAUDE.md.
 Never change without explicit approval.
 
-<!-- samt:derived begin 2026-11-27 -->
+<!-- samt:derived begin 2026-11-28 -->
 ## Derived from the disk
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 765 files in 193 directories; 3139 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
+- 765 files in 193 directories; 3140 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
 - languages by extension: 273 .json, 268 .py, 144 .md, 40 .txt, 10 (no extension), 6 .reflog, 3 .cs, 3 .php, 2 .java, 2 .rb, 2 .swift, 2 .ts, 2 .yml, 1 .example, 1 .kt, 1 .lock, 1 .png, 1 .prompt, 1 .svg, 1 .toml, 1 .tsx
 - `./` — 13 files here
 - `.github/` — 5 files; 2 subdirectories: scripts, workflows (6 top-level symbols)
@@ -3894,7 +3895,7 @@ Observations, not claims: nothing here says an acceptance criterion is met.
 - `docs/images/` — 2 files: caught.svg, logo.png
 - `src/` — 335 files, 25 test functions; 1 subdirectory: samt (1905 top-level symbols)
 - `src/samt/` — 335 files, 25 test functions; 2 subdirectories: agent_baselines, goldens; 43 files here (1905 top-level symbols)
-- `tests/` — 387 files, 3114 test functions; 2 subdirectories: fixtures, golden; 66 files here (3885 top-level symbols)
+- `tests/` — 387 files, 3115 test functions; 2 subdirectories: fixtures, golden; 66 files here (3886 top-level symbols)
 - `tests/fixtures/` — 234 files; 11 subdirectories: agents, deep, draft, gemini, golden, hooks, next, observe, pick, plain, probe; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 87 files, 117 test functions; 1 subdirectory: expected; 8 files here: __init__.py, test_agent_goldens.py, test_agents_measured.py, test_golden.py, test_investigated.py, test_next_recorded.py, test_observed.py, test_pick_recorded.py (200 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted

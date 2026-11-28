@@ -1540,6 +1540,29 @@ def test_what_the_install_bakes_for_each_way_samt_was_installed(monkeypatch, tmp
     assert which.launcher is None and "archive-v0" not in script(which) and "archive-v0" not in launch_line("claude", "sh", which)
 
 
+def test_status_run_by_uvx_says_the_hook_runs_uvx_not_the_launcher_uvx_put_on_its_path(monkeypatch, tmp_path):
+    # Found on 2026-11-28 by the package job: `uvx samt hooks` sees its own
+    # environment's `samt` on PATH, which no commit and no agent will, and the
+    # status named that path under the cache, "NOT the samt printing this".
+    from samt import hooks
+
+    root = project(tmp_path)
+    (root / PRE_COMMIT).write_text(script(Baked(None, "samt")), encoding="utf-8", newline="\n")
+    cache = tmp_path / "cache"
+    monkeypatch.setenv("UV_CACHE_DIR", str(cache))
+    for where in (cache / "archive-v0" / "Zz" / "bin" / "samt", tmp_path / "elsewhere" / "archive-v0" / "Yy" / "bin" / "samt"):
+        monkeypatch.setattr(
+            hooks.programs, "find", lambda name, *a, where=where, **k: {"samt": str(where), "uvx": "/usr/bin/uvx"}.get(name)
+        )
+        out = status_of(root)
+        assert "git pre-commit    installed; runs uvx --from samt samt:" in out
+        assert "archive-v0" not in out and "NOT the samt" not in out
+    # A samt on PATH outside any cache is still the one the hook runs first.
+    real = tmp_path / ".local" / "bin" / "samt"
+    monkeypatch.setattr(hooks.programs, "find", lambda name, *a, **k: {"samt": str(real), "uvx": "/usr/bin/uvx"}.get(name))
+    assert f"runs samt on PATH, {real.as_posix()}" in " ".join(status_of(root).split())
+
+
 OLD_INTERPRETER_SCRIPT = (
     f"#!/bin/sh\n{MARKER} -- written by `samt hooks --install`; `samt hooks --uninstall` removes it.\n"
     'SAMT_PYTHON="/nowhere/python"\n'
