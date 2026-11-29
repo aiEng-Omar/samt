@@ -1,6 +1,6 @@
 [project]
 name = "samt"
-version = "0.1.0rc1"
+version = "0.1.0rc2"
 description = "Your coding agent says it is done. samt checks whether it really is."
 readme = "README.md"
 license = "MIT"
