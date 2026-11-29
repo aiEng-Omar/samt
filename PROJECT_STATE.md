@@ -3734,6 +3734,7 @@ cannot be contradicted by a failing command.
 - 2026-11-28 -- the package version set to 0.1.0rc1 for a TestPyPI dry run (offline, no model called, no tag made), on `main`: `pyproject.toml` -- `version` from `0.1.0` to `0.1.0rc1`; `uv.lock` -- samt's entry relocked to `0.1.0rc1` by `uv lock`.
 - 2026-11-28 -- Home draws nothing on a window that has closed (it failed once on a Windows 3.12 runner in the tag's CI run; offline, no model called), on the `fix/home-after-close` branch: `src/samt/watch.py` -- `_render_home` returns when the app is no longer running, as `_render` and `_read_done` already did, so the steps worker ending at quit no longer queries `#home` on an emptied screen; `tests/test_watch.py` -- `test_home_s_step_read_that_comes_back_after_the_window_closed_is_kept_and_draws_nothing`.
 - 2026-11-29 -- the package version set to 0.1.0rc2 for the second TestPyPI dry run (the tag v0.1.0rc1 is not reused; offline, no model called, no tag made), on `main`: `pyproject.toml` -- `version` from `0.1.0rc1` to `0.1.0rc2`; `uv.lock` -- samt's entry relocked to `0.1.0rc2` by `uv lock`.
+- 2026-11-29 -- the package version set to 0.1.0 for the release to PyPI, after the TestPyPI dry run of 0.1.0rc2 (offline, no model called, no tag made), on `main`: `pyproject.toml` -- `version` from `0.1.0rc2` to `0.1.0`; `uv.lock` -- samt's entry relocked to `0.1.0` by `uv lock`.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
