@@ -7271,6 +7271,10 @@ class WatchApp(App[None]):
         """Home: the status over its rows (`views.home`). The rows are rebuilt
         only when they changed, the highlight kept where it was and never on
         a title."""
+        # The steps worker can end while the window closes, its screens
+        # already emptied (`_render`'s rule): the facts are in the session.
+        if not self.is_running:
+            return
         words, status, items = home(home_facts(self.session))
         self.query_one("#home", Static).update(status_renderable(words, status))
         top, self._home_top = self._home_top, False

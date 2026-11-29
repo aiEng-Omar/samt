@@ -3732,6 +3732,7 @@ cannot be contradicted by a failing command.
 - 2026-11-28 -- the window's paste test waits for the answer field's focus (it failed once on a loaded Windows runner in the first public CI run; offline, no model called), on the `fix/first-public-ci` branch: `tests/test_watch.py` -- `test_a_paragraph_pasted_at_the_description_arrives_whole` waits until `app.focused` is an `AnswerField` before taking it, as the two tests beside it already did; it had taken the transcript, which has no `value`.
 - 2026-11-28 -- the window's clock test starts its clock at exact values (it failed twice in the first public CI run; offline, no model called), on the `fix/first-public-ci` branch: `tests/test_watch.py` -- `test_the_clock_moves_once_a_second_and_says_how_long_a_stage_has_run` sets `started_at` to 1000.0 and 2000.0 after `on_started`: `time.monotonic()` counts from boot, and on a fresh runner `started_at + 61` crossed a power of two, rounded down, and read 1:00.
 - 2026-11-28 -- the package version set to 0.1.0rc1 for a TestPyPI dry run (offline, no model called, no tag made), on `main`: `pyproject.toml` -- `version` from `0.1.0` to `0.1.0rc1`; `uv.lock` -- samt's entry relocked to `0.1.0rc1` by `uv lock`.
+- 2026-11-28 -- Home draws nothing on a window that has closed (it failed once on a Windows 3.12 runner in the tag's CI run; offline, no model called), on the `fix/home-after-close` branch: `src/samt/watch.py` -- `_render_home` returns when the app is no longer running, as `_render` and `_read_done` already did, so the steps worker ending at quit no longer queries `#home` on an emptied screen; `tests/test_watch.py` -- `test_home_s_step_read_that_comes_back_after_the_window_closed_is_kept_and_draws_nothing`.
 
 ## Structure notes
 src-layout: package at `src/samt/`, built by `uv_build`, entry point
@@ -3890,7 +3891,7 @@ Never change without explicit approval.
 Written by `samt sync --write`; edits inside this block are overwritten.
 Observations, not claims: nothing here says an acceptance criterion is met.
 
-- 765 files in 193 directories; 3142 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
+- 765 files in 193 directories; 3143 test functions by name (`test_*`, Go `Test*`, `test*` in Java, C#, PHP, Kotlin, Swift)
 - languages by extension: 273 .json, 268 .py, 144 .md, 40 .txt, 10 (no extension), 6 .reflog, 3 .cs, 3 .php, 2 .java, 2 .rb, 2 .swift, 2 .ts, 2 .yml, 1 .example, 1 .kt, 1 .lock, 1 .png, 1 .prompt, 1 .svg, 1 .toml, 1 .tsx
 - `./` — 13 files here
 - `.github/` — 5 files; 2 subdirectories: scripts, workflows (6 top-level symbols)
@@ -3901,7 +3902,7 @@ Observations, not claims: nothing here says an acceptance criterion is met.
 - `docs/images/` — 2 files: caught.svg, logo.png
 - `src/` — 335 files, 25 test functions; 1 subdirectory: samt (1906 top-level symbols)
 - `src/samt/` — 335 files, 25 test functions; 2 subdirectories: agent_baselines, goldens; 43 files here (1906 top-level symbols)
-- `tests/` — 387 files, 3117 test functions; 2 subdirectories: fixtures, golden; 66 files here (3888 top-level symbols)
+- `tests/` — 387 files, 3118 test functions; 2 subdirectories: fixtures, golden; 66 files here (3889 top-level symbols)
 - `tests/fixtures/` — 234 files; 11 subdirectories: agents, deep, draft, gemini, golden, hooks, next, observe, pick, plain, probe; 2 files here: proposer_response.json, self_run_20261001.json
 - `tests/golden/` — 87 files, 117 test functions; 1 subdirectory: expected; 8 files here: __init__.py, test_agent_goldens.py, test_agents_measured.py, test_golden.py, test_investigated.py, test_next_recorded.py, test_observed.py, test_pick_recorded.py (200 top-level symbols)
 - 2 files listed but not outlined, so test functions there are not counted

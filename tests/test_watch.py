@@ -5982,6 +5982,27 @@ async def test_a_tab_s_read_that_comes_back_after_the_window_closed_is_kept_and_
     assert app.session.read["hooks"] == (samt.watch.READ_FAILED,) and "RuntimeError: bug" in app.session.crashes[-1]
 
 
+@pytest.mark.anyio
+async def test_home_s_step_read_that_comes_back_after_the_window_closed_is_kept_and_draws_nothing(planted: Path):
+    """Home's *Next step* facts, read again after a check on a worker of their
+    own, finishing as the window closes. Found under load on a Windows runner,
+    2026-11-28: `_render_home` queried `#home` on a screen already emptied, and
+    `NoMatches` failed a Phases test at its exit."""
+    from types import SimpleNamespace
+
+    from textual.worker import WorkerState
+
+    app, _, _ = make_app(planted)
+    async with app.run_test(size=(100, 36)) as pilot:
+        await settle(app, pilot, lambda: finished(app, Tier.LOOK) == 1)
+    assert not app.is_running
+    steps = app.session.steps
+    assert steps is not None
+    app.on_worker_state_changed(SimpleNamespace(state=WorkerState.SUCCESS, worker=SimpleNamespace(group="steps", result=steps)))
+    assert app.session.steps is steps
+    app._render_home()
+
+
 # --- the hooks from the Settings pane's Hooks tab (step 7) -------------------------
 #
 # Two rows under bare `samt hooks`' lines: install, through a list of the
