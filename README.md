@@ -4,6 +4,8 @@
 
 <img src="https://raw.githubusercontent.com/aiEng-Omar/samt/main/docs/images/caught.svg" alt="The samt window. The agent's notes say save() is done. The code has no save(). samt shows CONTRADICTED at the top." width="100%">
 
+📄 [Read the six-page overview (PDF)](https://github.com/aiEng-Omar/samt/releases/download/v0.1.0/samt-overview.pdf)
+
 *The agent's notes say `save()` is done. The code has no `save()`. samt says so, at the top.*
 
 ## Start
